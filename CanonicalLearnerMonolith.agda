@@ -1464,7 +1464,8 @@ appendList [] ys = ys
 appendList (x ∷ xs) ys = x ∷ appendList xs ys
 
 listZerosFixed : Nat -> List Int
-listZerosFixed n = map (λ _ -> fixedZero) (enumFromTo 1 n)
+listZerosFixed zero = []
+listZerosFixed (suc count) = fixedZero ∷ listZerosFixed count
 
 listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
@@ -1598,9 +1599,10 @@ networkRangeFrom start count =
 networkRange : Nat -> List Nat
 networkRange count = networkRangeFrom zero count
 
-networkReplicate : Nat -> a -> List a
-networkReplicate count value =
-  map (λ _ -> value) (networkRange count)
+networkReplicate : Nat -> Int -> List Int
+networkReplicate zero _ = []
+networkReplicate (suc count) value =
+  value ∷ networkReplicate count value
 
 networkSumNat : List Nat -> Nat
 networkSumNat [] = zero
@@ -2474,10 +2476,15 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
+basisCotangentFrom : Nat -> Nat -> Nat -> List Int
+basisCotangentFrom _ zero _ = []
+basisCotangentFrom index (suc remaining) selected =
+  (if index == selected then fixedOne else fixedZero) ∷
+  basisCotangentFrom (suc index) remaining selected
+
 basisCotangent : Nat -> Nat -> List Int
 basisCotangent width selected =
-  map (λ index -> if index == selected then fixedOne else fixedZero)
-    (networkRange width)
+  basisCotangentFrom zero width selected
 
 pufferEncoderCotangents :
   List ParamState -> List Int -> List Int -> Nat -> Nat -> List Int
@@ -3176,9 +3183,10 @@ uniformInitValue seed index fanIn =
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
-matrixMeanValuesFrom seed index fanIn slots =
-  map (λ offset -> uniformInitValue seed (index + offset) fanIn)
-    (networkRange slots)
+matrixMeanValuesFrom _ _ _ zero = []
+matrixMeanValuesFrom seed index fanIn (suc remaining) =
+  uniformInitValue seed index fanIn ∷
+  matrixMeanValuesFrom seed (suc index) fanIn remaining
 
 networkMeanValuesFrom :
   Int -> Nat -> List Nat -> List Nat -> List Int
@@ -3494,7 +3502,7 @@ learnerBendManifest = record
       ∷ quote networkReplicate
       ∷ quote enumFromTo
       ∷ quote takeNatCompat
-      ∷ quote map
+
       ∷ quote networkSumNat
       ∷ quote networkMaxNat
       ∷ quote networkEncoderSlots
