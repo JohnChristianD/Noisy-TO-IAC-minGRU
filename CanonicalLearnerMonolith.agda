@@ -2622,7 +2622,7 @@ minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
                    )
                  )
                ))
-  )))))))))))))
+  ))))))))))))))
 
 minGruCellBackwardUnits :
   List Int -> List Int -> List Int -> List Int -> List Int ->
@@ -2682,7 +2682,7 @@ minGruLayerBackward params shape noise
               inputGradient parameterGradient)
             (λ combinedInputGradient nextParameterGradient ->
               (previousGradient ,
-                (combinedInputGradient , nextParameterGradient))))
+                (combinedInputGradient , nextParameterGradient)))))
 
 minGruBackwardLayersFrom :
   List ParamState -> NetworkShape -> List Int ->
