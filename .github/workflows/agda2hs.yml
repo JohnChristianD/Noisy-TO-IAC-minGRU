@@ -103,7 +103,7 @@ jobs:
               2977044471
 
             let pufferCotangent primal =
-                  Learner.iterativeCotangentsQ32Approx
+                  Learner.iterativeCotangents
                     (Learner.CotPufferCandidate
                       (Learner.CotVar Learner.CotIndexZero primal))
                     [0] Learner.fixedOne
