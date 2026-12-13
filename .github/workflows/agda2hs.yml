@@ -118,6 +118,31 @@ jobs:
             assertEqual "PufferCandidate uses unit slope above zero"
               (pufferCotangent Learner.fixedOne)
               [Learner.fixedOne]
+            let pufferCandidateValue primal =
+                  Learner.evalCotExpr
+                    (Learner.CotPufferCandidate (Learner.CotConst primal))
+                sigmoidExpr primal =
+                  Learner.CotSigmoid
+                    (Learner.CotVar Learner.CotIndexZero primal)
+                sigmoidCotangent primal =
+                  Learner.iterativeCotangents
+                    (sigmoidExpr primal) [0] Learner.fixedOne
+            assertEqual "PufferCandidate negative branch value is sigmoid"
+              (pufferCandidateValue negativePrimal)
+              (Learner.sigmoidAff negativePrimal)
+            assertEqual "PufferCandidate at zero is right-branch value"
+              (pufferCandidateValue Learner.fixedZero)
+              (Learner.fixedRatio 1 2)
+            assertEqual "PufferCandidate positive branch is x plus one half"
+              (pufferCandidateValue Learner.fixedOne)
+              (Learner.fixedRatio 3 2)
+            assertEqual "MinGRU sigmoid gate at zero is one half"
+              (Learner.evalCotExpr
+                (Learner.CotSigmoid (Learner.CotConst Learner.fixedZero)))
+              (Learner.fixedRatio 1 2)
+            assertEqual "MinGRU sigmoid gate derivative at zero is one quarter"
+              (sigmoidCotangent Learner.fixedZero)
+              [Learner.fixedRatio 1 4]
 
             let reluExpr primal =
                   Learner.CotRelu
