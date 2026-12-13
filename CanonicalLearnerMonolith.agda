@@ -1763,20 +1763,6 @@ pufferCandidateAff : Int -> Int
 pufferCandidateAff x =
   if x < fixedZero then sigmoidAff x else fixedAdd x (fixedRatio 1 2)
 
-sigmoidJet : Int -> Int × Int
-sigmoidJet x = (sigmoidAff x , sigmoidSlopeAff x)
-
-pufferCandidateJet : Int -> Int × Int
-pufferCandidateJet x =
-  (pufferCandidateAff x ,
-    (if x < fixedZero then sigmoidSlopeAff x else fixedOne))
-
-mulCotangentPair : Int -> Int -> Int -> Int × Int
-mulCotangentPair dy left right = (fixedMul dy right , fixedMul dy left)
-
-{-# COMPILE AGDA2HS sigmoidJet #-}
-{-# COMPILE AGDA2HS pufferCandidateJet #-}
-{-# COMPILE AGDA2HS mulCotangentPair #-}
 
 {-
   Kelly's canonical full-Kelly log-wealth utility. The admissible domain is
@@ -3517,15 +3503,6 @@ learnerBendManifest = record
       ∷ quote networkDecoderOffset
       ∷ quote networkRecurrentOffset
       ∷ quote networkPufferMinimalShape
-      ∷ quote cotPufferEntityInputsFrom
-      ∷ quote cotPufferEntityInputs
-      ∷ quote cotReluVector
-      ∷ quote cotPufferEntityHiddenFrom
-      ∷ quote cotPufferEntityOutputFrom
-      ∷ quote cotMaxPairwise
-      ∷ quote cotMaxPoolRows
-      ∷ quote cotMaxPoolEntities
-      ∷ quote cotPufferMinimalEncoder
       ∷ quote ModelStepResult
       ∷ quote factorizedNoiseFactorsFrom
       ∷ quote factorizedNoiseFactors
@@ -3533,25 +3510,6 @@ learnerBendManifest = record
       ∷ quote factorizedNoiseRows
       ∷ quote factorizedMatrixNoise
       ∷ quote modelNoiseLayers
-      ∷ quote mapCotConst
-      ∷ quote cotLinearRowFrom
-      ∷ quote cotLinearRow
-      ∷ quote cotLinearVectorFrom
-      ∷ quote cotLinearVector
-      ∷ quote cotPufferEntityInputsFrom
-      ∷ quote cotPufferEntityInputs
-      ∷ quote cotReluVector
-      ∷ quote cotPufferEntityHiddenFrom
-      ∷ quote cotPufferEntityOutputFrom
-      ∷ quote cotMaxPairwise
-      ∷ quote cotMaxPoolRows
-      ∷ quote cotMaxPoolEntities
-      ∷ quote cotPufferMinimalEncoder
-      ∷ quote cotMinGruLayerUnits
-      ∷ quote cotMinGruLayerStep
-      ∷ quote cotMinGruLayers
-      ∷ quote cotMinGruSequenceStep
-      ∷ quote cotZerosExpr
       ∷ quote minGruInitialStates
       ∷ quote minGruSequenceFrom
       ∷ quote networkMaskBudgetsFrom
@@ -3636,8 +3594,6 @@ learnerBendManifest = record
       ∷ quote stoSignUpdateStream
       ∷ quote stoSignUpdateAfterParam
       ∷ quote stoSignUpdateAfterGradient
-      ∷ quote CotMul
-      ∷ quote TapeMul
       ∷ quote listLengthNat
       ∷ quote philox4x32Ten
       ∷ quote philoxWordsToInt
@@ -3684,26 +3640,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iRealInteger
       ∷ quote sigmoidSlopeAff
       ∷ quote pufferCandidateAff
-      ∷ quote cotTape
-      ∷ quote sigmoidJet
-      ∷ quote pufferCandidateJet
-      ∷ quote mulCotangentPair
-      ∷ quote cotZeros
-      ∷ quote cotangentAccumulate
-      ∷ quote cotangentWorklist
-      ∷ quote iterativeCotangents
-      ∷ quote cotIndexAtParam
-      ∷ quote cotIndexOfNat
-      ∷ quote cotParamValue
       ∷ quote paramWeights
-      ∷ quote cotNoisyWeight
-      ∷ quote cotFrameNoise
-      ∷ quote cotEncoderExpr
-      ∷ quote minGruSequenceStateExpr
       ∷ quote splitLastMinGruFrame
-      ∷ quote minGruSequenceOutputExpr
-      ∷ quote minGruSequenceQExpr
-      ∷ quote evalCotExpr
       ∷ quote minGruSequenceQValue
       ∷ quote minGruSequenceQValues
       ∷ quote minGruSequenceCotangents
@@ -3763,11 +3701,6 @@ learnerBendManifest = record
       ∷ quote ModelStepResult
       ∷ quote MinGruFrame
       ∷ quote SparseAction
-      ∷ quote CotIndex
-      ∷ quote CotExpr
-      ∷ quote CotTape
-      ∷ quote CotFuel
-      ∷ quote CotTapeResult
       ∷ quote Int
       ∷ quote Bool
       ∷ quote Integer
@@ -3805,30 +3738,6 @@ learnerBendManifest = record
       ∷ quote SparseInitReady
       ∷ quote SparseInitInvalidShape
       ∷ quote SparseInitMaskUnavailable
-      ∷ quote CotIndexZero
-      ∷ quote CotIndexSuc
-      ∷ quote CotConst
-      ∷ quote CotVar
-      ∷ quote CotAdd
-      ∷ quote CotNeg
-      ∷ quote CotMul
-      ∷ quote CotSigmoid
-      ∷ quote CotPufferCandidate
-      ∷ quote CotRelu
-      ∷ quote CotMax
-      ∷ quote TapeConst
-      ∷ quote TapeVar
-      ∷ quote TapeAdd
-      ∷ quote TapeNeg
-      ∷ quote TapeMul
-      ∷ quote TapeSigmoid
-      ∷ quote TapePufferCandidate
-      ∷ quote TapeRelu
-      ∷ quote TapeMax
-      ∷ quote CotFuelZero
-      ∷ quote CotFuelSuc
-      ∷ quote MkCotTapeResult
-      ∷ quote withCotTapeResult
       ∷ quote withPair
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
@@ -3848,6 +3757,62 @@ learnerBendManifest = record
       ∷ quote Agda.Primitive.lzero
       ∷ quote Agda.Primitive.lsuc
       ∷ quote Agda.Primitive._⊔_
+      ∷ quote linearWeight
+      ∷ quote linearRowFrom
+      ∷ quote linearRow
+      ∷ quote linearVectorFrom
+      ∷ quote linearVector
+      ∷ quote reluAff
+      ∷ quote reluSlopeAff
+      ∷ quote pufferCandidateSlope
+      ∷ quote reluVector
+      ∷ quote reluBackward
+      ∷ quote addIntVectors
+      ∷ quote addAtFixed
+      ∷ quote linearBackwardInputs
+      ∷ quote linearBackwardRows
+      ∷ quote linearBackward
+      ∷ quote splitTriple
+      ∷ quote pufferEntityInputsFrom
+      ∷ quote pufferEntityInputs
+      ∷ quote pufferEntityCache
+      ∷ quote pufferEntityCaches
+      ∷ quote pufferPoolSelect
+      ∷ quote poolFeatureFrom
+      ∷ quote poolFeature
+      ∷ quote poolFeaturesFrom
+      ∷ quote pufferMinimalEncoder
+      ∷ quote encoderForward
+      ∷ quote poolEntityGradientFrom
+      ∷ quote poolEntityGradient
+      ∷ quote pufferEntityBackward
+      ∷ quote pufferEntitiesBackward
+      ∷ quote encoderBackward
+      ∷ quote basisCotangent
+      ∷ quote pufferEncoderCotangents
+      ∷ quote minGruForwardUnits
+      ∷ quote minGruLayerForward
+      ∷ quote minGruLayersForward
+      ∷ quote minGruInitialStates
+      ∷ quote minGruFrameForward
+      ∷ quote minGruCellBackwardUnits
+      ∷ quote minGruLayerBackward
+      ∷ quote minGruBackwardLayers
+      ∷ quote reverseMinGruListFrom
+      ∷ quote reverseMinGruList
+      ∷ quote minGruSequenceFrom
+      ∷ quote splitLastMinGruFrame
+      ∷ quote minGruDecodeActions
+      ∷ quote minGruBackwardFrames
+      ∷ quote PufferEntityCache
+      ∷ quote EncoderCache
+      ∷ quote MinGruLayerCache
+      ∷ quote MinGruFrameCache
+      ∷ quote MkPufferEntityCache
+      ∷ quote GenericEncoderCache
+      ∷ quote PufferEncoderCache
+      ∷ quote MkMinGruLayerCache
+      ∷ quote MkMinGruFrameCache
       ∷ []
 
   ; contractionWhitelist =
@@ -3875,146 +3840,137 @@ learnerBendManifest = record
       ∷ quote SparseNetworkMask
       ∷ quote SparseNetworkMaskResult
       ∷ quote SparseInitResult
-      ∷ quote CotIndex
-      ∷ quote CotExpr
-      ∷ quote CotTape
-      ∷ quote CotFuel
-      ∷ quote CotTapeResult
+      ∷ quote PufferEntityCache
+      ∷ quote EncoderCache
+      ∷ quote MinGruLayerCache
+      ∷ quote MinGruFrameCache
       ∷ []
   ; cotangentRoots =
       quote minGruSequenceCotangents
-      ∷ quote minGruSequenceQExpr
+      ∷ quote pufferEncoderCotangents
       ∷ []
   ; cotangentWhitelist =
       quote minGruSequenceCotangents
-      ∷ quote minGruSequenceQExpr
-      ∷ quote minGruSequenceStateExpr
-      ∷ quote NetworkShape
-      ∷ quote withNetworkShape
+      ∷ quote pufferEncoderCotangents
+      ∷ quote paramWeights
+      ∷ quote linearWeight
+      ∷ quote linearRowFrom
+      ∷ quote linearRow
+      ∷ quote linearVectorFrom
+      ∷ quote linearVector
+      ∷ quote linearBackwardInputs
+      ∷ quote linearBackwardRows
+      ∷ quote linearBackward
+      ∷ quote reluAff
+      ∷ quote reluSlopeAff
+      ∷ quote reluVector
+      ∷ quote reluBackward
+      ∷ quote pufferCandidateAff
+      ∷ quote pufferCandidateSlope
+      ∷ quote sigmoidAff
+      ∷ quote sigmoidSlopeAff
+      ∷ quote addIntVectors
+      ∷ quote addAtFixed
+      ∷ quote splitTriple
+      ∷ quote pufferEntityInputsFrom
+      ∷ quote pufferEntityInputs
+      ∷ quote pufferEntityCache
+      ∷ quote pufferEntityCaches
+      ∷ quote pufferPoolSelect
+      ∷ quote poolFeatureFrom
+      ∷ quote poolFeature
+      ∷ quote poolFeaturesFrom
+      ∷ quote pufferMinimalEncoder
+      ∷ quote encoderForward
+      ∷ quote poolEntityGradientFrom
+      ∷ quote poolEntityGradient
+      ∷ quote pufferEntityBackward
+      ∷ quote pufferEntitiesBackward
+      ∷ quote encoderBackward
+      ∷ quote basisCotangent
+      ∷ quote minGruForwardUnits
+      ∷ quote minGruLayerForward
+      ∷ quote minGruLayersForward
+      ∷ quote minGruInitialStates
+      ∷ quote minGruFrameForward
+      ∷ quote minGruCellBackwardUnits
+      ∷ quote minGruLayerBackward
+      ∷ quote minGruBackwardLayers
+      ∷ quote reverseMinGruListFrom
+      ∷ quote reverseMinGruList
+      ∷ quote minGruSequenceFrom
+      ∷ quote splitLastMinGruFrame
+      ∷ quote minGruDecodeActions
+      ∷ quote minGruSequenceQValue
+      ∷ quote minGruSequenceQValues
+      ∷ quote minGruBackwardFrames
+      ∷ quote withMinGruFrame
+      ∷ quote withParam
+      ∷ quote withPair
+      ∷ quote split2
+      ∷ quote dupInt
+      ∷ quote networkPufferMinimalShape
       ∷ quote networkObservationDim
       ∷ quote networkHiddenDim
       ∷ quote networkRecurrentLayers
       ∷ quote networkActionCount
-      ∷ quote networkGruLayerSlots
-      ∷ quote networkRangeFrom
-      ∷ quote networkRange
-      ∷ quote networkReplicate
       ∷ quote networkEncoderSlots
       ∷ quote networkDecoderSlots
+      ∷ quote networkGruLayerSlots
+      ∷ quote networkDecoderOffset
       ∷ quote networkRecurrentOffset
-      ∷ quote networkPufferMinimalShape
-      ∷ quote split2
-      ∷ quote dupInt
-      ∷ quote cotPufferEntityInputsFrom
-      ∷ quote cotPufferEntityInputs
-      ∷ quote cotReluVector
-      ∷ quote cotPufferEntityHiddenFrom
-      ∷ quote cotPufferEntityOutputFrom
-      ∷ quote cotMaxPairwise
-      ∷ quote cotMaxPoolRows
-      ∷ quote cotMaxPoolEntities
-      ∷ quote cotPufferMinimalEncoder
-      ∷ quote mapCotConst
-      ∷ quote cotLinearRowFrom
-      ∷ quote cotLinearRow
-      ∷ quote cotLinearVectorFrom
-      ∷ quote cotLinearVector
-      ∷ quote cotMinGruLayerUnits
-      ∷ quote cotMinGruLayerStep
-      ∷ quote cotMinGruLayers
-      ∷ quote cotMinGruSequenceStep
-      ∷ quote cotZerosExpr
-      ∷ quote minGruInitialStates
-      ∷ quote minGruSequenceFrom
-      ∷ quote minGruSequenceOutputExpr
-      ∷ quote cotEncoderExpr
-      ∷ quote cotNoisyWeight
-      ∷ quote cotFrameNoise
-      ∷ quote cotIndexAtParam
-      ∷ quote cotIndexOfNat
-      ∷ quote cotParamValue
-      ∷ quote paramWeights
-      ∷ quote cotTape
-      ∷ quote sigmoidJet
-      ∷ quote pufferCandidateJet
-      ∷ quote mulCotangentPair
-      ∷ quote cotFuelAdd
-      ∷ quote withCotTapeResult
-      ∷ quote cotZeros
-      ∷ quote cotangentAccumulate
-      ∷ quote cotangentWorklist
-      ∷ quote iterativeCotangents
-      ∷ quote CotIndex
-      ∷ quote CotExpr
-      ∷ quote CotTape
-      ∷ quote CotFuel
-      ∷ quote CotTapeResult
-      ∷ quote CotConst
-      ∷ quote CotVar
-      ∷ quote CotAdd
-      ∷ quote CotNeg
-      ∷ quote CotSigmoid
-      ∷ quote CotPufferCandidate
-      ∷ quote CotRelu
-      ∷ quote CotMax
-      ∷ quote TapeConst
-      ∷ quote TapeVar
-      ∷ quote TapeAdd
-      ∷ quote TapeNeg
-      ∷ quote TapeSigmoid
-      ∷ quote TapePufferCandidate
-      ∷ quote TapeRelu
-      ∷ quote TapeMax
-      ∷ quote CotFuelZero
-      ∷ quote CotFuelSuc
-      ∷ quote MkCotTapeResult
-      ∷ quote sigmoidAff
-      ∷ quote pufferCandidateAff
-      ∷ quote Haskell.Prelude.lengthNat
-      ∷ quote split2
-      ∷ quote withPair
-      ∷ quote withParam
+      ∷ quote networkRange
+      ∷ quote networkRangeFrom
+      ∷ quote networkReplicate
+      ∷ quote networkSumNat
+      ∷ quote natLeBool
+      ∷ quote listAtFixed
+      ∷ quote listZerosFixed
+      ∷ quote listLengthNat
       ∷ quote appendList
-      ∷ quote withMinGruFrame
-      ∷ quote dupNat
-      ∷ quote CotMul
-      ∷ quote TapeMul
-      ∷ quote Haskell.Prelude.Num._+_
-      ∷ quote Haskell.Prelude.Ord._<_
-      ∷ quote Int
-      ∷ quote Bool
-      ∷ quote Integer
-      ∷ quote Nat
-      ∷ quote Double
-      ∷ quote List
-      ∷ quote _×_
-      ∷ quote zero
-      ∷ quote suc
-      ∷ quote hsExpDouble
-      ∷ quote hsLogDouble
-      ∷ quote hsLog1pDouble
-      ∷ quote sigmoidSlopeAff
+      ∷ quote fixedZero
+      ∷ quote fixedOne
+      ∷ quote fixedAdd
+      ∷ quote fixedSub
+      ∷ quote fixedMul
+      ∷ quote fixedDiv
+      ∷ quote fixedRatio
+      ∷ quote fixedSaturate
+      ∷ quote fixedScale
+      ∷ quote fixedScaleSquared
+      ∷ quote fixedExp
+      ∷ quote fixedLog
+      ∷ quote fixedLog1pFallback
       ∷ quote absAff
-      ∷ quote Haskell.Prelude.iNumNat
+      ∷ quote Haskell.Prelude._&&_
+      ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
-      ∷ quote Haskell.Prelude.iNumDouble
-      ∷ quote Haskell.Prelude.iNumberDouble
-      ∷ quote Haskell.Prelude.iFractionalDouble
-      ∷ quote Haskell.Prelude.iFloatingDouble
-      ∷ quote Haskell.Prelude.iEqDouble
-      ∷ quote Haskell.Prelude.iOrdDouble
-      ∷ quote Haskell.Prelude.iNumInteger
-      ∷ quote Haskell.Prelude.iEqInteger
-      ∷ quote Haskell.Prelude.iOrdInteger
-      ∷ quote Haskell.Prelude.iRealInteger
-      ∷ quote Haskell.Prelude.iIntegralInteger
-      ∷ quote Haskell.Prelude.iNumInt
-      ∷ quote dupInt
+      ∷ quote Haskell.Prelude.Eq._==_
+      ∷ quote Haskell.Prelude.Num._+_
+      ∷ quote Haskell.Prelude.Num._-_
+      ∷ quote Haskell.Prelude.Num._*_
+      ∷ quote Haskell.Prelude.Ord._<_
+      ∷ quote if_then_else_
+      ∷ quote Int
+      ∷ quote Bool
+      ∷ quote Nat
+      ∷ quote List
+      ∷ quote _×_
+      ∷ quote NetworkShape
+      ∷ quote ParamState
+      ∷ quote MinGruFrame
+      ∷ quote PufferEntityCache
+      ∷ quote EncoderCache
+      ∷ quote MinGruLayerCache
+      ∷ quote MinGruFrameCache
+      ∷ quote MkPufferEntityCache
+      ∷ quote GenericEncoderCache
+      ∷ quote PufferEncoderCache
+      ∷ quote MkMinGruLayerCache
+      ∷ quote MkMinGruFrameCache
       ∷ []
-
-
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.iFloatingDouble
@@ -4070,13 +4026,12 @@ learnerBendManifest = record
       ∷ quote SparseNetworkMask
       ∷ quote SparseNetworkMaskResult
       ∷ quote SparseInitResult
-      ∷ quote CotIndex
-      ∷ quote CotExpr
-      ∷ quote CotTape
-      ∷ quote CotFuel
-      ∷ quote CotTapeResult
       ∷ quote NoiseStream
       ∷ quote Haskell.Prim.Thunk.Thunk
+      ∷ quote PufferEntityCache
+      ∷ quote EncoderCache
+      ∷ quote MinGruLayerCache
+      ∷ quote MinGruFrameCache
       ∷ []
 
   ; dataConstructors =
@@ -4110,30 +4065,14 @@ learnerBendManifest = record
       ∷ quote SparseInitReady
       ∷ quote SparseInitInvalidShape
       ∷ quote SparseInitMaskUnavailable
-      ∷ quote CotIndexZero
-      ∷ quote CotIndexSuc
-      ∷ quote CotConst
-      ∷ quote CotVar
-      ∷ quote CotAdd
-      ∷ quote CotNeg
-      ∷ quote CotSigmoid
-      ∷ quote CotPufferCandidate
-      ∷ quote CotRelu
-      ∷ quote CotMax
-      ∷ quote TapeConst
-      ∷ quote TapeVar
-      ∷ quote TapeAdd
-      ∷ quote TapeNeg
-      ∷ quote TapeSigmoid
-      ∷ quote TapePufferCandidate
-      ∷ quote TapeRelu
-      ∷ quote TapeMax
-      ∷ quote CotFuelZero
-      ∷ quote CotFuelSuc
-      ∷ quote MkCotTapeResult
       ∷ quote NoiseNil
       ∷ quote NoiseCons
       ∷ quote Haskell.Prim.Thunk.delay
+      ∷ quote MkPufferEntityCache
+      ∷ quote GenericEncoderCache
+      ∷ quote PufferEncoderCache
+      ∷ quote MkMinGruLayerCache
+      ∷ quote MkMinGruFrameCache
       ∷ []
 
   ; trustedInstances =
