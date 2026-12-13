@@ -2324,11 +2324,20 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitTriple : List Int -> List Int × (List Int × List Int)
-splitTriple (first ∷ second ∷ third ∷ rest) =
-  withPair (splitTriple rest) (λ firsts (seconds , thirds) ->
-    (first ∷ firsts , (second ∷ seconds , third ∷ thirds)))
-splitTriple _ = ([] , ([] , []))
+splitAtNat : Nat -> List Int -> List Int × List Int
+splitAtNat zero values = [] , values
+splitAtNat (suc _) [] = [] , []
+splitAtNat (suc count) (value ∷ values) =
+  withPair (splitAtNat count values) (λ prefix suffix ->
+    (value ∷ prefix , suffix))
+
+{-# COMPILE AGDA2HS splitAtNat #-}
+
+splitTriple : Nat -> List Int -> List Int × (List Int × List Int)
+splitTriple width values =
+  withPair (splitAtNat width values) (λ candidates rest ->
+    withPair (splitAtNat width rest) (λ gates highways ->
+      (candidates , (gates , highways))))
 
 {-# COMPILE AGDA2HS splitTriple #-}
 
@@ -2537,7 +2546,7 @@ minGruLayerForward params shape noise layer previous input =
       projection =
         linearVector params noise (networkRecurrentOffset shape layer)
           hiddenWidth (3 * hiddenWidth) input
-  in withPair (splitTriple projection)
+  in withPair (splitTriple hiddenWidth projection)
        (λ candidates (gates , highways) ->
          withPair
            (minGruForwardUnits previous input candidates gates highways)
@@ -2634,7 +2643,7 @@ minGruLayerBackward :
 minGruLayerBackward params shape noise
   (MkMinGruLayerCache layer input previous projection)
   future outputGradient parameterGradient =
-  withPair (splitTriple projection)
+  withPair (splitTriple (networkHiddenDim shape) projection)
     (λ candidates (gates , highways) ->
       withPair
         (minGruCellBackwardUnits previous input candidates gates highways
@@ -3773,6 +3782,7 @@ learnerBendManifest = record
       ∷ quote linearBackwardInputs
       ∷ quote linearBackwardRows
       ∷ quote linearBackward
+      ∷ quote splitAtNat
       ∷ quote splitTriple
       ∷ quote pufferEntityInputsFrom
       ∷ quote pufferEntityInputs
@@ -3872,6 +3882,7 @@ learnerBendManifest = record
       ∷ quote sigmoidSlopeAff
       ∷ quote addIntVectors
       ∷ quote addAtFixed
+      ∷ quote splitAtNat
       ∷ quote splitTriple
       ∷ quote pufferEntityInputsFrom
       ∷ quote pufferEntityInputs
