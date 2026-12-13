@@ -2464,13 +2464,12 @@ minGruLayerForward params shape noise layer previous input =
       projection =
         linearVector params noise (networkRecurrentOffset shape layer)
           hiddenWidth (3 * hiddenWidth) input
-  in withPair (splitTriple hiddenWidth projection)
-       (λ candidates (gates , highways) ->
-         withPair
-           (minGruForwardUnits previous input candidates gates highways)
-           (λ nextStates output ->
-             (nextStates ,
-              (output , MkMinGruLayerCache layer input previous projection))))
+      (candidates , (gates , highways)) =
+        splitTriple hiddenWidth projection
+      (nextStates , output) =
+        minGruForwardUnits previous input candidates gates highways
+  in (nextStates ,
+      (output , MkMinGruLayerCache layer input previous projection))
 
 minGruLayersForward :
   List ParamState -> NetworkShape -> List Int -> Nat ->
