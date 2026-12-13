@@ -4851,6 +4851,13 @@ module ReflectionAudit where
     if nameMember fn wl then unlistedRefs wl fns
     else fn ∷ unlistedRefs wl fns
 
+  occurrenceText : List Occur -> ReflString
+  occurrenceText [] = ""
+  occurrenceText (□ ∷ occs) =
+    Agda.Builtin.String.primStringAppend "0" (occurrenceText occs)
+  occurrenceText (■ ∷ occs) =
+    Agda.Builtin.String.primStringAppend "1" (occurrenceText occs)
+
   @0 networkShapeIsReusableData :
     isCopyableDataType (def (quote NetworkShape) []) ≡ True
   networkShapeIsReusableData = refl
@@ -4929,7 +4936,9 @@ module ReflectionAudit where
                     strErr (primShowQName fn) ∷
                     strErr "; unlisted runtime references: " ∷
                     map (λ nm -> strErr (primShowQName nm))
-                      (unlistedRefs wl refs))
+                      (unlistedRefs wl refs) ++
+                    (strErr "; occurrence vector: " ∷
+                     strErr (occurrenceText occs) ∷ []))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
