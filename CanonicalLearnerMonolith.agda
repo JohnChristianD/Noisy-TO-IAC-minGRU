@@ -3906,6 +3906,7 @@ learnerBendManifest = record
       ∷ quote poolFeature
       ∷ quote poolFeaturesFrom
       ∷ quote pufferMinimalEncoder
+      ∷ quote pufferEncoderForward
       ∷ quote encoderForward
       ∷ quote poolEntityGradientFrom
       ∷ quote poolEntityGradient
@@ -4016,6 +4017,7 @@ learnerBendManifest = record
       ∷ quote poolFeature
       ∷ quote poolFeaturesFrom
       ∷ quote pufferMinimalEncoder
+      ∷ quote pufferEncoderForward
       ∷ quote encoderForward
       ∷ quote poolEntityGradientFrom
       ∷ quote poolEntityGradient
