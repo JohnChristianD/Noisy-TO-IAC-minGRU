@@ -1,7 +1,6 @@
 {-# OPTIONS
 --rewriting
 --confluence-check
---no-eta-equality
 --erased-funext
 --erasure
 --prop
@@ -67,12 +66,6 @@ hsLog1pDouble = log1p
 -}
 natLeBool : Nat -> Nat -> Bool
 natLeBool m n = m <= n
-
--- Enumerate a bounded natural range through the Prelude Enum instance.
-natTokens : Nat -> List Nat
-natTokens n = enumFromTo 1 n
-
-{-# COMPILE AGDA2HS natTokens #-}
 
 {-# COMPILE AGDA2HS natLeBool #-}
 
@@ -169,9 +162,9 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrt : List Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrt [] _ estimate = estimate
-fixedIntegerSqrt (_ ∷ fuel) value estimate =
+fixedIntegerSqrt : Nat -> Integer -> Integer -> Integer
+fixedIntegerSqrt zero _ estimate = estimate
+fixedIntegerSqrt (suc fuel) value estimate =
   let next = quot (estimate + quot value estimate) 2
   in if estimate <= next then estimate
      else fixedIntegerSqrt fuel value next
@@ -183,7 +176,7 @@ fixedSqrt value =
     let radicand = toInteger value * fixedScale
     in if radicand == 0 then fixedZero
        else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt (natTokens 128) radicand radicand)
+         (fixedIntegerSqrt 128 radicand radicand)
 
 {-
   sqrt((numerator/S)/(denominator/S)) with one wide radicand.
@@ -198,7 +191,7 @@ fixedSqrtRatio numerator denominator =
                (toInteger denominator)
     in if radicand == 0 then fixedZero
        else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt (natTokens 128) radicand radicand)
+         (fixedIntegerSqrt 128 radicand radicand)
 
 integerToDouble : Integer -> Double
 integerToDouble (Haskell.Prelude.Integer.pos value) = primNatToFloat value
@@ -1813,9 +1806,9 @@ normalPolarTry u v =
        in (True , (fixedMul u factor , fixedMul v factor))
 
 normalPolarAttempt :
-  List Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttempt [] _ _ _ _ _ _ _ = (fixedZero , fixedZero)
-normalPolarAttempt (_ ∷ fuel) key0 key1 episode stepIndex site baseBlock block =
+  Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttempt zero _ _ _ _ _ _ _ = (fixedZero , fixedZero)
+normalPolarAttempt (suc fuel) key0 key1 episode stepIndex site baseBlock block =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1839,7 +1832,7 @@ normalPolarAttempt (_ ∷ fuel) key0 key1 episode stepIndex site baseBlock block
 normalMarsagliaPolarPair :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int × Int
 normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex =
-  normalPolarAttempt (natTokens 32) key0 key1 episode stepIndex site
+  normalPolarAttempt 32 key0 key1 episode stepIndex site
     (pairIndex * 32) 0
 
 normalMarsagliaPolar :
@@ -3510,7 +3503,7 @@ learnerBendManifest = record
       ∷ quote networkReplicate
       ∷ quote networkReplicateNat
       ∷ quote networkReplicateIntList
-      ∷ quote enumFromTo
+      ∷ quote Haskell.Prim.Enum.Enum.enumFromTo
       ∷ quote takeNatCompat
 
       ∷ quote networkSumNat
@@ -3698,11 +3691,11 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
+      ∷ quote Haskell.Prim.Enum.Instances.iEnumNat
       ∷ quote Haskell.Prelude.iNumberInteger
        ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
-      ∷ quote natTokens
       ∷ quote divMod20
        ∷ quote divMod20From
       ∷ quote SparseMask
@@ -4062,6 +4055,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Integral.mod
        ∷ quote Haskell.Prelude.Integral.divMod
        ∷ quote Haskell.Prelude.Integral.toInteger
+       ∷ quote Haskell.Prim.Enum.Enum.enumFromTo
       ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote exp
@@ -4164,6 +4158,7 @@ learnerBendManifest = record
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
+      ∷ quote Haskell.Prim.Enum.Instances.iEnumNat
       ∷ quote Haskell.Prelude.iNumberInteger
       ∷ quote Haskell.Prelude.iEqInteger
       ∷ quote Haskell.Prelude.iEqNat
