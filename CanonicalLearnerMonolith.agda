@@ -4191,12 +4191,11 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.iIntegralInteger
        ∷ quote Haskell.Prelude.iNumInteger
        ∷ quote Haskell.Prelude.iOrdInteger
-      ∷ quote Haskell.Prelude.iNumDouble
+      ∷ quote iNumDouble
       ∷ quote Haskell.Prelude.iNumberDouble
       ∷ quote Haskell.Prelude.iEqDouble
       ∷ quote Haskell.Prelude.iOrdDouble
       ∷ quote Haskell.Prelude.iRealFracDouble
-      ∷ quote Haskell.Prim.Num.Instances.iNumDouble
       ∷ []
 
   ; trustedUniverses =
