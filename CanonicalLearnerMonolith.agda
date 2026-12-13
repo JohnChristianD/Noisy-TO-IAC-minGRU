@@ -1238,12 +1238,18 @@ xorWord32Step32 (acc , (left , (right , place))) _ =
   in (acc + contribution ,
       (leftQuotient , (rightQuotient , place + place)))
 
+xorWord32Steps32 :
+  Nat -> Nat × (Nat × (Nat × Nat)) ->
+  Nat × (Nat × (Nat × Nat))
+xorWord32Steps32 zero state = state
+xorWord32Steps32 (suc remaining) state =
+  xorWord32Steps32 remaining (xorWord32Step32 state zero)
+
 xorWord32 : Word -> Word -> Word
 xorWord32 left right =
   let (result , _) =
-        foldl' xorWord32Step32
+        xorWord32Steps32 32
           (0 , (word32Nat left , (word32Nat right , 1)))
-          (enumFromTo 0 31)
   in word32 result
 
 philoxMulHiLo32 : Word -> Word -> Word × Word
@@ -1266,23 +1272,14 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
            (lo1 ,
              (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))))
 
-philoxRoundStep32 :
-  Word -> Word ->
-  Nat × (Word × (Word × (Word × Word))) ->
-  Nat ->
-  Nat × (Word × (Word × (Word × Word)))
-philoxRoundStep32 key0 key1 (round , counter) _ =
-  (round + 1 , philoxRound32 key0 key1 round counter)
-
 philoxRounds32 :
   Nat -> Word -> Word -> Nat ->
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
-philoxRounds32 rounds key0 key1 round counter =
-  if rounds == 0 then counter
-  else
-    snd (foldl' (philoxRoundStep32 key0 key1)
-      (round , counter) (enumFromTo 1 rounds))
+philoxRounds32 zero _ _ _ counter = counter
+philoxRounds32 (suc remaining) key0 key1 round counter =
+  philoxRounds32 remaining key0 key1 (suc round)
+    (philoxRound32 key0 key1 round counter)
 
 philox4x32Core :
   Word -> Word -> Word -> Word -> Word -> Word ->
@@ -1303,7 +1300,6 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 {-# COMPILE AGDA2HS xorWord32 #-}
 {-# COMPILE AGDA2HS philoxMulHiLo32 #-}
 {-# COMPILE AGDA2HS philoxRound32 #-}
-{-# COMPILE AGDA2HS philoxRoundStep32 #-}
 {-# COMPILE AGDA2HS philoxRounds32 #-}
 {-# COMPILE AGDA2HS philox4x32Core #-}
 
@@ -1472,13 +1468,11 @@ listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed index fallback values =
-  snd (foldl' advance (values , fallback) (enumFromTo 0 index))
-  where
-    advance : List Int × Int -> Nat -> List Int × Int
-    advance ([] , result) _ = ([] , result)
-    advance ((value ∷ rest) , result) position =
-      if position == index then (rest , value) else (rest , result)
+listAtFixed zero fallback [] = fallback
+listAtFixed zero _ (value ∷ _) = value
+listAtFixed (suc _) fallback [] = fallback
+listAtFixed (suc index) fallback (_ ∷ values) =
+  listAtFixed index fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
@@ -2958,15 +2952,16 @@ initialParamStates _ _ = []
 
 {-# COMPILE AGDA2HS initialParamStates #-}
 
--- A single pass computes exact quotient and remainder by twenty.
+-- A structural pass computes exact quotient and remainder by twenty.
+divMod20From : Nat -> Nat -> Nat -> Nat × Nat
+divMod20From zero quotient remainder = quotient , remainder
+divMod20From (suc remaining) quotient remainder =
+  if remainder == 19
+    then divMod20From remaining (suc quotient) zero
+    else divMod20From remaining quotient (suc remainder)
+
 divMod20 : Nat -> Nat × Nat
-divMod20 n = foldl advance (zero , zero) (natTokens n)
-  where
-    advance : Nat × Nat -> Nat -> Nat × Nat
-    advance (quotient , remainder) _ =
-      if remainder == 19
-        then (quotient + 1 , zero)
-        else (quotient , remainder + 1)
+divMod20 n = divMod20From n zero zero
 
 {-# COMPILE AGDA2HS divMod20 #-}
 
@@ -3635,7 +3630,6 @@ learnerBendManifest = record
       ∷ quote philox4x32Core
       ∷ quote philoxRounds32
       ∷ quote philoxRound32
-      ∷ quote philoxRoundStep32
       ∷ quote philoxMulHiLo32
       ∷ quote xorWord32
       ∷ quote xorWord32Step32
