@@ -3710,10 +3710,35 @@ learnerBendManifest = record
       ∷ []
 
   ; contractionWhitelist =
+      -- Immutable Data values are reusable; type parameters must also be Data.
+      -- NoiseStream and Thunk are deliberately omitted because they carry closures.
       quote Int
       ∷ quote Bool
       ∷ quote Integer
       ∷ quote Nat
+      ∷ quote Double
+      ∷ quote Word
+      ∷ quote ⊤
+      ∷ quote List
+      ∷ quote _×_
+      ∷ quote AffPair
+      ∷ quote Hyper
+      ∷ quote NetworkShape
+      ∷ quote ParamState
+      ∷ quote Model
+      ∷ quote ModelStepResult
+      ∷ quote MinGruFrame
+      ∷ quote SparseAction
+      ∷ quote SparseMask
+      ∷ quote SparseMaskResult
+      ∷ quote SparseNetworkMask
+      ∷ quote SparseNetworkMaskResult
+      ∷ quote SparseInitResult
+      ∷ quote CotIndex
+      ∷ quote CotExpr
+      ∷ quote CotTape
+      ∷ quote CotFuel
+      ∷ quote CotTapeResult
       ∷ []
   ; chadRoots =
       quote minGruSequenceCotangents
@@ -4173,6 +4198,28 @@ module ReflectionAudit where
   isVisibleArg (arg-info hidden _)    = False
   isVisibleArg (arg-info instance′ _) = False
 
+  {-
+    Bend-style Data boundary: a whitelisted immutable type is reusable.
+    Parameterized containers are reusable only when every type argument is
+    itself whitelisted Data. Type variables and function/Thunk types stay
+    affine; in particular NoiseStream is intentionally absent from the list.
+  -}
+  mutual
+    isCopyableDataType : Term -> Bool
+    isCopyableDataType (def nm es) =
+      nameMember nm (contractionWhitelist learnerBendManifest) &&
+      isCopyableDataTypeArgs es
+    isCopyableDataType _ = False
+
+    isCopyableDataTypeArgs : List (Arg Term) -> Bool
+    isCopyableDataTypeArgs [] = True
+    isCopyableDataTypeArgs (arg _ ty ∷ es) =
+      (isSortOrLevel ty || isCopyableDataType ty) &&
+      isCopyableDataTypeArgs es
+
+  isCopyableDomain : Arg Refl.Type -> Bool
+  isCopyableDomain (arg _ ty) = isCopyableDataType ty
+
   auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
   auditNatEq zero    (suc _) = False
@@ -4254,7 +4301,11 @@ module ReflectionAudit where
   peelTel ((_ Σ, dom) ∷ ts) (c ∷ cs) with peelTel ts cs
   ... | (occs , (okRest , remCs)) with isErasedDomain dom
   ...   | True  = (□ ∷ occs , (okRest && auditNatEq c zero , remCs))
-  ...   | False = ((if auditNatEq c (suc zero) then ■ else □) ∷ occs , (okRest && natLe c (suc zero) , remCs))
+  ...   | False with isCopyableDomain dom
+  ...     | True  = (□ ∷ occs , (okRest , remCs))
+  ...     | False =
+        ((if auditNatEq c (suc zero) then ■ else □) ∷ occs ,
+         (okRest && natLe c (suc zero) , remCs))
 
   isPrimitiveCopyBoundary : Name -> Bool
   isPrimitiveCopyBoundary fn = copyBoundaryMember fn (copyPolicy learnerBendManifest)
