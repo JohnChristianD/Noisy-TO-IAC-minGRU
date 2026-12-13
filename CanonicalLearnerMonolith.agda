@@ -2521,10 +2521,10 @@ minGruSequenceFrom params shape states (frame ∷ []) =
 minGruSequenceFrom params shape states (frame ∷ nextFrame ∷ frames) =
   withPair (minGruFrameForward params shape states frame)
     (λ nextStates (cache , _) ->
-      withPair
-        (minGruSequenceFrom params shape nextStates (nextFrame ∷ frames))
-        (λ finalStates (caches , finalOutput) ->
-          (finalStates , (cache ∷ caches , finalOutput)))
+      let restResult =
+            minGruSequenceFrom params shape nextStates (nextFrame ∷ frames)
+      in fst restResult ,
+           (cache ∷ fst (snd restResult) , snd (snd restResult)))
 
 splitLastMinGruFrame :
   List MinGruFrame -> List MinGruFrame × MinGruFrame
