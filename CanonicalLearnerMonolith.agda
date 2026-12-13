@@ -3861,7 +3861,7 @@ learnerBendManifest = record
       ∷ quote Double
       ∷ quote Word
       ∷ quote ⊤
-∷ quote ⊥
+      ∷ quote ⊥
       ∷ quote List
       ∷ quote _×_
       ∷ quote AffPair
