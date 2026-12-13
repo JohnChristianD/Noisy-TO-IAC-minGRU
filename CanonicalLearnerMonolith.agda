@@ -1604,6 +1604,16 @@ networkReplicate zero _ = []
 networkReplicate (suc count) value =
   value ∷ networkReplicate count value
 
+networkReplicateNat : Nat -> Nat -> List Nat
+networkReplicateNat zero _ = []
+networkReplicateNat (suc count) value =
+  value ∷ networkReplicateNat count value
+
+networkReplicateIntList : Nat -> List Int -> List (List Int)
+networkReplicateIntList zero _ = []
+networkReplicateIntList (suc count) values =
+  values ∷ networkReplicateIntList count values
+
 networkSumNat : List Nat -> Nat
 networkSumNat [] = zero
 networkSumNat (value ∷ values) =
@@ -1638,12 +1648,12 @@ networkMatrixSlots shape =
   then
     96 ∷ (16 * networkHiddenDim shape) ∷
     networkDecoderSlots shape ∷
-    networkReplicate (networkRecurrentLayers shape)
+    networkReplicateNat (networkRecurrentLayers shape)
       (networkGruLayerSlots shape)
   else
     networkEncoderSlots shape ∷
     networkDecoderSlots shape ∷
-    networkReplicate (networkRecurrentLayers shape)
+    networkReplicateNat (networkRecurrentLayers shape)
       (networkGruLayerSlots shape)
 
 {-
@@ -1656,12 +1666,12 @@ networkMaskSlots shape =
   then
     96 ∷ (16 * networkHiddenDim shape) ∷
     networkDecoderSlots shape ∷
-    networkReplicate (3 * networkRecurrentLayers shape)
+    networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
   else
     networkEncoderSlots shape ∷
     networkDecoderSlots shape ∷
-    networkReplicate (3 * networkRecurrentLayers shape)
+    networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
 
 networkMatrixFanIns : NetworkShape -> List Nat
@@ -1669,12 +1679,12 @@ networkMatrixFanIns shape =
   if networkPufferMinimalShape shape
   then
     6 ∷ 16 ∷ networkHiddenDim shape ∷
-    networkReplicate (networkRecurrentLayers shape)
+    networkReplicateNat (networkRecurrentLayers shape)
       (networkHiddenDim shape)
   else
     networkObservationDim shape ∷
     networkHiddenDim shape ∷
-    networkReplicate (networkRecurrentLayers shape)
+    networkReplicateNat (networkRecurrentLayers shape)
       (networkHiddenDim shape)
 
 networkWeightCount : NetworkShape -> Nat
@@ -1697,6 +1707,8 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkRangeFrom #-}
 {-# COMPILE AGDA2HS networkRange #-}
 {-# COMPILE AGDA2HS networkReplicate #-}
+{-# COMPILE AGDA2HS networkReplicateNat #-}
+{-# COMPILE AGDA2HS networkReplicateIntList #-}
 {-# COMPILE AGDA2HS networkSumNat #-}
 {-# COMPILE AGDA2HS networkMaxNat #-}
 {-# COMPILE AGDA2HS networkEncoderSlots #-}
@@ -2570,7 +2582,7 @@ minGruLayersForward params shape noise layer
 
 minGruInitialStates : NetworkShape -> List (List Int)
 minGruInitialStates shape =
-  networkReplicate (networkRecurrentLayers shape)
+  networkReplicateIntList (networkRecurrentLayers shape)
     (listZerosFixed (networkHiddenDim shape))
 
 minGruFrameForward :
@@ -2791,7 +2803,7 @@ minGruSequenceCotangents params shape frames action =
               minGruBackwardFrames params shape
                 (reverseMinGruList caches)
                 (reverseMinGruList
-                  (networkReplicate (networkRecurrentLayers shape)
+                  (networkReplicateIntList (networkRecurrentLayers shape)
                     (listZerosFixed (networkHiddenDim shape))))
                 outputGradient decoderParameterGradient))))
 
@@ -3500,6 +3512,8 @@ learnerBendManifest = record
       ∷ quote networkRangeFrom
       ∷ quote networkRange
       ∷ quote networkReplicate
+      ∷ quote networkReplicateNat
+      ∷ quote networkReplicateIntList
       ∷ quote enumFromTo
       ∷ quote takeNatCompat
 
@@ -3941,6 +3955,8 @@ learnerBendManifest = record
       ∷ quote networkRange
       ∷ quote networkRangeFrom
       ∷ quote networkReplicate
+      ∷ quote networkReplicateNat
+      ∷ quote networkReplicateIntList
       ∷ quote networkSumNat
       ∷ quote natLeBool
       ∷ quote listAtFixed
