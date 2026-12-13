@@ -2622,13 +2622,13 @@ composeCotangentHom first second = record
       CotangentMonoidHom.cotangentHomMap second
         (CotangentMonoidHom.cotangentHomMap first x)
   ; cotangentHomZero =
-      trans
+      Metatheory.eqTrans
         (icMapCong
           (CotangentMonoidHom.cotangentHomMap second)
           (CotangentMonoidHom.cotangentHomZero first))
         (CotangentMonoidHom.cotangentHomZero second)
   ; cotangentHomPlus = λ x y ->
-      trans
+      Metatheory.eqTrans
         (icMapCong
           (CotangentMonoidHom.cotangentHomMap second)
           (CotangentMonoidHom.cotangentHomPlus first x y))
