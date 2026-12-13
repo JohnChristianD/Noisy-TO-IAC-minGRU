@@ -4639,6 +4639,28 @@ module ReflectionAudit where
     refsPolType (con c es) = c ∷ refsTypeArgs es
     refsPolType _          = []
 
+  unlistedRefs : List Name -> List Name -> List Name
+  unlistedRefs _ [] = []
+  unlistedRefs wl (fn ∷ fns) =
+    if nameMember fn wl then unlistedRefs wl fns
+    else fn ∷ unlistedRefs wl fns
+
+  @0 networkShapeIsReusableData :
+    isCopyableDataType (def (quote NetworkShape) []) ≡ True
+  networkShapeIsReusableData = refl
+
+  @0 hyperIsReusableData :
+    isCopyableDataType (def (quote Hyper) []) ≡ True
+  hyperIsReusableData = refl
+
+  @0 intIsReusableData :
+    isCopyableDataType (def (quote Int) []) ≡ True
+  intIsReusableData = refl
+
+  @0 noiseStreamIsAffine :
+    isCopyableDataType (def (quote NoiseStream) []) ≡ False
+  noiseStreamIsAffine = refl
+
   isSet0DataSig : Refl.Type -> Bool
   isSet0DataSig (agda-sort s) = isZeroSort s
   isSet0DataSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
@@ -4688,7 +4710,12 @@ module ReflectionAudit where
                else if not acycOK then
                  typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                else if not affineOK then
-                 typeError (strErr "Affine-use violation in " ∷ strErr (primShowQName fn) ∷ [])
+                 typeError
+                   (strErr "Affine-use violation in " ∷
+                    strErr (primShowQName fn) ∷
+                    strErr "; unlisted runtime references: " ∷
+                    map (λ nm -> strErr (primShowQName nm))
+                      (unlistedRefs wl refs))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
