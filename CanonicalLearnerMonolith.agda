@@ -2414,18 +2414,19 @@ pufferMinimalEncoder params noise observation hiddenWidth =
 encoderForward :
   List ParamState -> NetworkShape -> List Int -> List Int ->
   List Int × EncoderCache
-encoderForward params shape noise observation =
-  if networkPufferMinimalShape shape
-  then
-    let entities = pufferEntityCaches params noise
-          (networkHiddenDim shape) (pufferEntityInputs observation)
-    in withPair (poolFeaturesFrom (networkRange (networkHiddenDim shape)) entities)
-         (λ output winners ->
-           output , PufferEncoderCache entities winners)
-  else
-    (linearVector params noise zero
-       (networkObservationDim shape) (networkHiddenDim shape) observation ,
-     GenericEncoderCache observation)
+encoderForward params shape noise observation
+  with networkPufferMinimalShape shape
+... | True =
+  let entities = pufferEntityCaches params noise
+        (networkHiddenDim shape) (pufferEntityInputs observation)
+  in withPair
+       (poolFeaturesFrom (networkRange (networkHiddenDim shape)) entities)
+       (λ output winners ->
+         output , PufferEncoderCache entities winners)
+... | False =
+  (linearVector params noise zero
+     (networkObservationDim shape) (networkHiddenDim shape) observation ,
+   GenericEncoderCache observation)
 
 poolEntityGradientFrom :
   Nat -> Nat -> List Nat -> List Int -> List Int
