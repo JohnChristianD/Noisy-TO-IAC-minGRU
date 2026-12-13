@@ -1442,7 +1442,8 @@ philoxFirstCentered key0 key1 episode stepIndex site block =
 
 
 absAff : Int -> Int
-absAff value = abs value
+absAff value =
+  if value < fixedZero then fixedSub fixedZero value else value
 
 minFixed : Int -> Int -> Int
 minFixed left right = if left < right then left else right
