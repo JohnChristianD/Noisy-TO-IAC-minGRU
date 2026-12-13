@@ -3590,6 +3590,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Integral.quot
       ∷ quote Haskell.Prelude.Integral.toInteger
       ∷ quote Haskell.Prelude.iIntegralInt
+      ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote if_then_else_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote primFloatTimes
@@ -3778,6 +3779,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
+      ∷ quote Haskell.Prelude.Num.fromInteger
       ∷ quote Haskell.Prelude.Eq._==_
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
@@ -3995,6 +3997,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
+      ∷ quote Haskell.Prelude.Num.fromInteger
+      ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote if_then_else_
       ∷ quote Int
@@ -4132,6 +4136,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iEqInt
       ∷ quote Haskell.Prelude.iOrdInt
        ∷ quote Haskell.Prelude.iIntegralInt
+       ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.iNumDouble
       ∷ quote Haskell.Prelude.iNumberDouble
       ∷ quote Haskell.Prelude.iEqDouble
