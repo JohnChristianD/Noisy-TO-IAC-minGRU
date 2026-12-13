@@ -4542,14 +4542,15 @@ module ReflectionAudit where
     nameMember nm (runtimeDataTypes learnerBendManifest) || isContractionType nm
 
   {-
-    Thunk is the one manifest-listed affine runtime record whose signature is
-    intentionally universe-polymorphic. Admit this exact record at the
-    universe gate, then keep auditing its constructor and positivity below.
-    Its absence from contractionWhitelist keeps it affine.
+    These two manifest-listed lazy runtime types carry size-indexed closures.
+    Their signatures are universe-polymorphic, so admit only these exact
+    names at the universe gate. Their constructors and positivity remain
+    audited below; neither type belongs to contractionWhitelist.
   -}
-  isUniversePolymorphicAffineRecord : Name -> Bool
-  isUniversePolymorphicAffineRecord nm =
-    primQNameEquality nm (quote Haskell.Prim.Thunk.Thunk)
+  isUniversePolymorphicAffineRuntimeType : Name -> Bool
+  isUniversePolymorphicAffineRuntimeType nm =
+    primQNameEquality nm (quote Haskell.Prim.Thunk.Thunk) ||
+    primQNameEquality nm (quote NoiseStream)
 
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
@@ -4936,7 +4937,7 @@ module ReflectionAudit where
           else
             Refl.withReconstructed True (getType fn)
               >>=TC \ ty ->
-                if not (isSet0DataSig ty)
+                if not (isSet0DataSig ty || isUniversePolymorphicAffineRuntimeType fn)
                   then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , cs)
       caseDef (record-type c _) =
@@ -4945,7 +4946,7 @@ module ReflectionAudit where
           else
             Refl.withReconstructed True (getType fn)
               >>=TC \ ty ->
-                if not (isSet0DataSig ty || isUniversePolymorphicAffineRecord fn)
+                if not (isSet0DataSig ty || isUniversePolymorphicAffineRuntimeType fn)
                   then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
