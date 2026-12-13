@@ -3661,7 +3661,7 @@ initModelValid observation hiddenWidth layers actions h seed =
                           (networkWeightCount weightShape)
                           (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
                           (sparseNetworkMaskBuild maskSeed maskShape)))
-                  else SparseInitInvalidShape)))))))
+                  else SparseInitInvalidShape))))))))
 
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
 initModel (MkNetworkShape observation hiddenWidth layers actions) h seed =
