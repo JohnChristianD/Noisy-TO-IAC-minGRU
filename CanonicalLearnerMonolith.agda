@@ -3657,7 +3657,7 @@ initModel shape h seed =
                     (networkWeightCount weightShape)
                     (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
                     (sparseNetworkMaskBuild maskSeed maskShape))))
-            else SparseInitInvalidShape)))))
+            else SparseInitInvalidShape))))
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
