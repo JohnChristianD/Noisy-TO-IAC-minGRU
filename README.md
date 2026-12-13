@@ -139,6 +139,8 @@ For D=66, the encoder caches each entity's input, first-layer ReLU output, secon
 
 This is the same explicit reverse-time recurrence and encoder gradient routing as PufferLib's MinGRU cell, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
 
+This is a hand-derived reverse-mode scan for this concrete recurrent learner, not Vákár, Plotkin and Lucatelli Nunes' categorical iterative-CHAD construction. The present formalization does not yet define iteration-extensive indexed categories, fibred iteration via parameterized initial algebras, or the generic structure-preserving correctness theorem.
+
 
 ## Church thesis and quote operators: scope
 
