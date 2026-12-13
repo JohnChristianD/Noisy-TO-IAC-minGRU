@@ -2690,24 +2690,36 @@ minGruCellBackwardUnits
   (highwayPre ∷ highwayPres)
   (stateGradient ∷ stateGradients)
   (outputGradient ∷ outputGradients) =
-  withPair
-    (minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
-      stateGradient outputGradient)
-    (λ previousGradient
-       (inputGradient , (candidateGradient , (gateGradient , highwayGradient))) ->
-      withPair
-        (minGruCellBackwardUnits previousStates inputs candidatePres gatePres
-          highwayPres stateGradients outputGradients)
-        (λ previousGradients
-           (inputGradients , (candidateGradients , (gateGradients , highwayGradients))) ->
-          ( previousGradient ∷ previousGradients
-          , ( inputGradient ∷ inputGradients
-            , ( candidateGradient ∷ candidateGradients
-              , ( gateGradient ∷ gateGradients
-                , highwayGradient ∷ highwayGradients )
-              )
-            )
-          )))
+  let unitBackward =
+        minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
+          stateGradient outputGradient
+      previousGradient = fst unitBackward
+      inputAndCandidateGradients = snd unitBackward
+      inputGradient = fst inputAndCandidateGradients
+      candidateGateHighwayGradients = snd inputAndCandidateGradients
+      candidateGradient = fst candidateGateHighwayGradients
+      gateHighwayGradients = snd candidateGateHighwayGradients
+      gateGradient = fst gateHighwayGradients
+      highwayGradient = snd gateHighwayGradients
+      recursiveBackward =
+        minGruCellBackwardUnits previousStates inputs candidatePres gatePres
+          highwayPres stateGradients outputGradients
+      previousGradients = fst recursiveBackward
+      inputAndCandidateGradientLists = snd recursiveBackward
+      inputGradients = fst inputAndCandidateGradientLists
+      candidateGateHighwayGradientLists = snd inputAndCandidateGradientLists
+      candidateGradients = fst candidateGateHighwayGradientLists
+      gateHighwayGradientLists = snd candidateGateHighwayGradientLists
+      gateGradients = fst gateHighwayGradientLists
+      highwayGradients = snd gateHighwayGradientLists
+  in ( previousGradient ∷ previousGradients
+     , ( inputGradient ∷ inputGradients
+       , ( candidateGradient ∷ candidateGradients
+         , ( gateGradient ∷ gateGradients
+           , highwayGradient ∷ highwayGradients )
+         )
+       )
+     )
 minGruCellBackwardUnits _ _ _ _ _ _ _ =
   [] , ([] , ([] , ([] , [])))
 
