@@ -4885,8 +4885,8 @@ module ReflectionAudit where
       if nameMember f (copyEliminators learnerBendManifest)
         then
           let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-          in (if ok && nameMember f wl then [] else f ∷ []) ++
-             auditTermShapeBadElims wl erasedIdxs es
+          in appendNames (if ok && nameMember f wl then [] else f ∷ [])
+             (auditTermShapeBadElims wl erasedIdxs es)
         else if isRawDup f || not (nameMember f wl)
           then f ∷ auditTermShapeBadElims wl erasedIdxs es
           else auditTermShapeBadElims wl erasedIdxs es
@@ -4894,8 +4894,8 @@ module ReflectionAudit where
       auditTermShapeBadHeads wl (shiftIdxs erasedIdxs) body
     auditTermShapeBadHeads _ _ (pat-lam [] _) = []
     auditTermShapeBadHeads wl erasedIdxs (pat-lam (c ∷ cs) es) =
-      auditTermShapeBadElims wl erasedIdxs es ++
-      auditTermShapeBadClauses wl erasedIdxs (c ∷ cs)
+      appendNames (auditTermShapeBadElims wl erasedIdxs es)
+        (auditTermShapeBadClauses wl erasedIdxs (c ∷ cs))
     auditTermShapeBadHeads _ _ (lit _) = []
     auditTermShapeBadHeads _ _ (meta _ _) = []
     auditTermShapeBadHeads _ _ unknown = []
@@ -4918,8 +4918,8 @@ module ReflectionAudit where
           innerErased =
             appendNats (collectErasedIdxs zero revTel)
               (shiftNIdxs (listLen tel) outerErased)
-      in auditTermShapeBadHeads wl innerErased body ++
-         auditTermShapeBadClauses wl outerErased cs
+      in appendNames (auditTermShapeBadHeads wl innerErased body)
+         (auditTermShapeBadClauses wl outerErased cs)
 
     -- Pattern-only traversal, so an inner pat-lam rejection is reported
     -- separately from ordinary body/reference failure.
