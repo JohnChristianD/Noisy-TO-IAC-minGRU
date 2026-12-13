@@ -16,6 +16,7 @@ open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
+open import Agda.Builtin.Word public using (Word64)
 open import Haskell.Prelude public
 open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
@@ -48,7 +49,6 @@ module PublicAgdaPrimitive = Agda.Primitive
 module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
-module PublicBuiltinWord = Agda.Builtin.Word
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
@@ -4084,7 +4084,7 @@ learnerBendManifest = record
       ∷ quote _×_
       ∷ quote Double
       ∷ quote Word
-      ∷ quote PublicBuiltinWord.Word64
+      ∷ quote Agda.Builtin.Word.Word64
       ∷ quote ⊥
       ∷ quote Agda.Primitive.Level
       ∷ quote IsTrue
