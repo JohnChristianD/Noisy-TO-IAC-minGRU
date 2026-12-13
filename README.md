@@ -9,7 +9,7 @@ This is a specific on-policy SARSA adaptation of q-Munchausen and NoisyNet compo
 The learner runtime defaults to signed `Int` with one Q32.32 representation for every fractional quantity. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters are stored as Q32.32 `Int`. Philox keys/seeds also use `Int`, but remain raw key words rather than fixed-point values.
 
 - `Haskell.Prelude.Int`: Q32.32 learner values and signed Philox key words.
-- `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, worklist indices and shared cotangent handles.
+- `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
 - `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, square roots and fused L₂ numerators.
 - `Haskell.Prelude.Bool`: flags and masks.
 - `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log` and `log1p`; it is not learner state.
@@ -22,7 +22,9 @@ The `Hyper` record centralizes discount, trace decay, policy temperature, Muncha
 
 Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes all four output lanes in order before advancing the block counter. The next block remains deferred until demanded by another parameter update. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
-The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed whitelist includes scalar values and selected learner, container and cotangent-AST types. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and closure-bearing `NoiseStream`/`Thunk` values are affine. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache, container and cotangent records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and closure-bearing `NoiseStream`/`Thunk` values are affine. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+
+The certificate invokes this audit on the learner's declared runtime and reverse-mode roots. Unlisted types default to affine. Reusability of named record types is an explicit manifest claim, not inferred automatically from every future field; changing a registered record's fields requires reviewing its Data eligibility.
 
 
 ## PufferLib MinGRU/highway architecture
@@ -135,7 +137,9 @@ Here (z=\sigma(v)), (s=\sigma(q)), and (\tilde h) is PufferCandidate. Its deriva
 
 For D=66, the encoder caches each entity's input, first-layer ReLU output, second-layer output, and feature-wise max-pool winner. Backpropagation routes each pooled feature's gradient only through its winning entity, then reverses the 16→H and 6→16 matrices. Strict-greater selection keeps the first entity on ties, matching PufferLib.
 
-This is the same explicit reverse-time recurrence and encoder gradient routing used by PufferLib's MinGRU training path, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
+This is the same explicit reverse-time recurrence and encoder gradient routing as PufferLib's MinGRU cell, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
+
+This is a hand-derived reverse-mode scan for this concrete recurrent learner, not Vákár, Plotkin and Lucatelli Nunes' categorical iterative-CHAD construction. The present formalization does not yet define iteration-extensive indexed categories, fibred iteration via parameterized initial algebras, or the generic structure-preserving correctness theorem.
 
 ## Church thesis and quote operators: scope
 
