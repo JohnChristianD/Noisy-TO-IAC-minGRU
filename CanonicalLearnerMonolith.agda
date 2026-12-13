@@ -1,7 +1,6 @@
 {-# OPTIONS
 --rewriting
 --confluence-check
---erased-funext
 --erasure
 --prop
 --no-projection-like
@@ -16,8 +15,7 @@ open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public
-open import Agda.Builtin.Erased.Funext public
-open import Haskell.Prim public hiding (↑_)
+open import Haskell.Prim public
 
 {-
   Keep the runtime-relevant reflection surface explicit and collision-free.
@@ -48,7 +46,6 @@ module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
-module PublicErasedFunext = Agda.Builtin.Erased.Funext
 
 {-# FOREIGN AGDA2HS
 import Numeric (log1p)
@@ -1952,129 +1949,73 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
-data NoiseStream (@0 i : Size) : Set where
-  NoiseNil : NoiseStream i
-  NoiseCons : Int -> (⊤ → Thunk NoiseStream i) -> NoiseStream i
+optimizerNoiseFromWords :
+  Bool -> Nat -> List Word -> List Int
+optimizerNoiseFromWords anti zero _ = []
+optimizerNoiseFromWords anti (suc count) [] = []
+optimizerNoiseFromWords anti (suc count) (word ∷ words) =
+  split2 dupBool anti (λ antiHead antiTail →
+    let uniform = philoxWord32CenteredFixed word
+        noise = if antiHead then fixedSub fixedZero uniform else uniform
+    in noise ∷ optimizerNoiseFromWords antiTail count words)
 
-{-# COMPILE AGDA2HS NoiseStream #-}
+{-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
-mutual
-  optimizerNoiseFromFourth :
-    ∀ {@0 i : Size} ->
-    Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat ->
-    Word -> NoiseStream i
-  optimizerNoiseFromFourth key0 key1 episode stepIndex site anti
-    block count word =
-    split2 dupNat count (λ _ countTail ->
-      if countTail < 1 then NoiseNil else λ {{countPositive}} →
-        split2 dupBool anti (λ antiHead antiTail →
-          let uniform = philoxWord32CenteredFixed word
-              noise = if antiHead then fixedSub fixedZero uniform else uniform
-          in NoiseCons noise
-               (λ _ → λ where
-                 .Thunk.force →
-                   optimizerNoiseStreamFrom
-                     key0 key1 episode stepIndex site antiTail
-                     (suc block)
-                     ((countTail - 1) {{falseEvidence countPositive}})
-        )))
-  
-  optimizerNoiseFromThird :
-    ∀ {@0 i : Size} ->
-    Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat ->
-    Word -> Word -> NoiseStream i
-  optimizerNoiseFromThird key0 key1 episode stepIndex site anti
-    block count word2 word3 =
-    split2 dupNat count (λ _ countTail ->
-      if countTail < 1 then NoiseNil else λ {{countPositive}} →
-        split2 dupBool anti (λ antiHead antiTail →
-          let uniform = philoxWord32CenteredFixed word2
-              noise = if antiHead then fixedSub fixedZero uniform else uniform
-          in NoiseCons noise
-               (λ _ → λ where
-                 .Thunk.force →
-                   optimizerNoiseFromFourth
-                     key0 key1 episode stepIndex site antiTail block
-                     ((countTail - 1) {{falseEvidence countPositive}})
-                     word3
-        )))
-  
-  optimizerNoiseFromSecond :
-    ∀ {@0 i : Size} ->
-    Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat ->
-    Word -> Word -> Word -> NoiseStream i
-  optimizerNoiseFromSecond key0 key1 episode stepIndex site anti
-    block count word1 word2 word3 =
-    split2 dupNat count (λ _ countTail ->
-      if countTail < 1 then NoiseNil else λ {{countPositive}} →
-        split2 dupBool anti (λ antiHead antiTail →
-          let uniform = philoxWord32CenteredFixed word1
-              noise = if antiHead then fixedSub fixedZero uniform else uniform
-          in NoiseCons noise
-               (λ _ → λ where
-                 .Thunk.force →
-                   optimizerNoiseFromThird
-                     key0 key1 episode stepIndex site antiTail block
-                     ((countTail - 1) {{falseEvidence countPositive}})
-                     word2 word3
-        )))
-  
-  optimizerNoiseFromFirst :
-    ∀ {@0 i : Size} ->
-    Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat ->
-    Word -> Word -> Word -> Word -> NoiseStream i
-  optimizerNoiseFromFirst key0 key1 episode stepIndex site anti
-    block count word0 word1 word2 word3 =
-    split2 dupNat count (λ _ countTail ->
-      if countTail < 1 then NoiseNil else λ {{countPositive}} →
-        split2 dupBool anti (λ antiHead antiTail →
-          let uniform = philoxWord32CenteredFixed word0
-              noise = if antiHead then fixedSub fixedZero uniform else uniform
-          in NoiseCons noise
-               (λ _ → λ where
-                 .Thunk.force →
-                   optimizerNoiseFromSecond
-                     key0 key1 episode stepIndex site antiTail block
-                     ((countTail - 1) {{falseEvidence countPositive}})
-                     word1 word2 word3
-        )))
-  
-  optimizerNoiseStreamFrom :
-    ∀ {@0 i : Size} ->
-    Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> NoiseStream i
-  optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block count =
-    split2 dupNat count (λ countGuard countStream →
-      if countGuard < 1 then NoiseNil else λ {{countPositive}} →
-        split2 dupInt key0 (λ key0Core key0Tail →
-        split2 dupInt key1 (λ key1Core key1Tail →
-        split2 dupNat episode (λ episodeCore episodeTail →
-        split2 dupNat stepIndex (λ stepCore stepTail →
-        split2 dupNat site (λ siteCore siteTail →
-        split2 dupNat block (λ blockCore blockTail →
-          let words = philox4x32Core
-                (intToWord32 key0Core) (intToWord32 key1Core)
-                (word32 episodeCore) (word32 stepCore)
-                (word32 siteCore) (word32 blockCore)
-          in optimizerNoiseFromFirst
-               key0Tail key1Tail episodeTail stepTail siteTail anti
-               blockTail countStream
-               (philoxFirstWord words)
-               (philoxSecondWord words)
-               (philoxThirdWord words)
-               (philoxFourthWord words)
-        )))))))
-{-# COMPILE AGDA2HS optimizerNoiseFromFourth #-}
-{-# COMPILE AGDA2HS optimizerNoiseFromThird #-}
-{-# COMPILE AGDA2HS optimizerNoiseFromSecond #-}
-{-# COMPILE AGDA2HS optimizerNoiseFromFirst #-}
+optimizerNoiseBlock :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
+  split2 dupInt key0 (λ key0Core key0Tail →
+  split2 dupInt key1 (λ key1Core key1Tail →
+  split2 dupNat episode (λ episodeCore episodeTail →
+  split2 dupNat stepIndex (λ stepCore stepTail →
+  split2 dupNat site (λ siteCore siteTail →
+  split2 dupNat block (λ blockCore blockTail →
+    let words = philox4x32Core
+          (intToWord32 key0Core) (intToWord32 key1Core)
+          (word32 episodeCore) (word32 stepCore)
+          (word32 siteCore) (word32 blockCore)
+    in optimizerNoiseFromWords anti count
+         (philoxFirstWord words ∷
+          philoxSecondWord words ∷
+          philoxThirdWord words ∷
+          philoxFourthWord words ∷ [])
+  ))))))
+
+{-# COMPILE AGDA2HS optimizerNoiseBlock #-}
+
+optimizerNoiseStreamFrom :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block zero = []
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
+  (suc zero) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block (suc zero)
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
+  (suc (suc zero)) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block
+      (suc (suc zero))
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
+  (suc (suc (suc zero))) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block
+      (suc (suc (suc zero)))
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
+  (suc (suc (suc (suc count)))) =
+    appendList
+      (optimizerNoiseBlock key0 key1 episode stepIndex site anti block 4)
+      (optimizerNoiseStreamFrom
+        key0 key1 episode stepIndex site anti (suc block) count)
 {-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
 
 optimizerNoiseStream :
-  ∀ {@0 i : Size} ->
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> NoiseStream i
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List Int
 optimizerNoiseStream key0 key1 episode stepIndex site anti count =
   optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti zero count
 {-# COMPILE AGDA2HS optimizerNoiseStream #-}
+
+{-
+  The finite demand-driven optimizer noise list is built blockwise.
+  Each four-lane Philox block is exposed as a lazy Haskell list; later blocks
+  are not evaluated unless the optimizer consumes their tail.
+-}
 
 {-
   Algebraic decoupled-L2 fusion:
@@ -2084,20 +2025,20 @@ optimizerNoiseStream key0 key1 episode stepIndex site anti count =
 -}
 stoSignUpdateStream :
   Int -> Integer -> Integer ->
-  List ParamState -> List Int -> NoiseStream ∞ -> List ParamState
+  List ParamState -> List Int -> List Int -> List ParamState
 stoSignUpdateStream _ _ _ [] _ _ = []
 stoSignUpdateStream _ _ _ (_ ∷ _) [] _ = []
-stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) NoiseNil = []
+stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) [] = []
 stoSignUpdateStream beta2 l2Retention l2StepNumerator
   (MkParam weight trace oldEnvelope ∷ ps)
-  (gradient ∷ gradients) (NoiseCons noise tail) =
+  (gradient ∷ gradients) (noise ∷ noises) =
   let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
       direction = fixedAdd gradient (fixedMul envelope noise)
       nextWeight =
         fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
   in MkParam nextWeight trace envelope ∷
      stoSignUpdateStream beta2 l2Retention l2StepNumerator
-       ps gradients (force (tail tt))
+       ps gradients noises
 
 uniformForPolicy :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Int
@@ -3624,17 +3565,12 @@ learnerBendManifest = record
       ∷ quote modelNoiseVector
       ∷ quote optimizerNoiseStream
       ∷ quote optimizerNoiseStreamFrom
-      ∷ quote optimizerNoiseFromFirst
-      ∷ quote optimizerNoiseFromSecond
-      ∷ quote optimizerNoiseFromThird
-      ∷ quote optimizerNoiseFromFourth
+      ∷ quote optimizerNoiseBlock
+      ∷ quote optimizerNoiseFromWords
       ∷ quote philoxThirdWord
       ∷ quote philoxFourthWord
       ∷ quote stoSignUpdateStream
       ∷ quote maxFixed
-      ∷ quote NoiseStream
-      ∷ quote NoiseNil
-      ∷ quote NoiseCons
       ∷ quote listLengthNat
       ∷ quote philox4x32Ten
       ∷ quote philoxWordsToInt
@@ -3803,9 +3739,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
       ∷ quote if_then_else_
-      ∷ quote Haskell.Prim.Thunk.Thunk
-      ∷ quote Haskell.Prim.Thunk.delay
-      ∷ quote Haskell.Prim.Thunk.force
       ∷ quote Haskell.Prelude.iNumInt
       ∷ quote Haskell.Prelude.iNumberInt
       ∷ quote Haskell.Prelude.iEqInt
@@ -3875,7 +3808,7 @@ learnerBendManifest = record
 
   ; contractionWhitelist =
       -- Immutable Data values are reusable; type parameters must also be Data.
-      -- NoiseStream and Thunk are deliberately omitted because they carry closures.
+      -- The optimizer uses a lazy List spine of reusable scalar values.
       quote Int
       ∷ quote Bool
       ∷ quote Integer
@@ -4123,8 +4056,6 @@ learnerBendManifest = record
       ∷ quote SparseNetworkMask
       ∷ quote SparseNetworkMaskResult
       ∷ quote SparseInitResult
-      ∷ quote NoiseStream
-      ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote PufferEntityCache
       ∷ quote EncoderCache
       ∷ quote MinGruLayerCache
@@ -4164,9 +4095,6 @@ learnerBendManifest = record
       ∷ quote SparseInitReady
       ∷ quote SparseInitInvalidShape
       ∷ quote SparseInitMaskUnavailable
-      ∷ quote NoiseNil
-      ∷ quote NoiseCons
-      ∷ quote Haskell.Prim.Thunk.delay
       ∷ quote MkPufferEntityCache
       ∷ quote GenericEncoderCache
       ∷ quote PufferEncoderCache
@@ -4391,8 +4319,8 @@ module ReflectionAudit where
   {-
     Bend-style Data boundary: a whitelisted immutable type is reusable.
     Parameterized containers are reusable only when every type argument is
-    itself whitelisted Data. Type variables and function/Thunk types stay
-    affine; in particular NoiseStream is intentionally absent from the list.
+    itself whitelisted Data. Function values remain affine; the optimizer
+    stream uses the ordinary lazy List spine with reusable Int elements.
   -}
   mutual
     isCopyableDataType : Term -> Bool
@@ -4543,17 +4471,6 @@ module ReflectionAudit where
   isAllowedRuntimeData : Name -> Bool
   isAllowedRuntimeData nm =
     nameMember nm (runtimeDataTypes learnerBendManifest) || isContractionType nm
-
-  {-
-    These two manifest-listed lazy runtime types carry size-indexed closures.
-    Their signatures are universe-polymorphic, so admit only these exact
-    names at the universe gate. Their constructors and positivity remain
-    audited below; neither type belongs to contractionWhitelist.
-  -}
-  isUniversePolymorphicAffineRuntimeType : Name -> Bool
-  isUniversePolymorphicAffineRuntimeType nm =
-    primQNameEquality nm (quote Haskell.Prim.Thunk.Thunk) ||
-    primQNameEquality nm (quote NoiseStream)
 
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
@@ -4868,14 +4785,6 @@ module ReflectionAudit where
     isCopyableDataType (def (quote ⊥) []) ≡ True
   emptyIsReusableData = refl
 
-  @0 noiseStreamIsAffine :
-    isCopyableDataType (def (quote NoiseStream) []) ≡ False
-  noiseStreamIsAffine = refl
-
-  @0 thunkIsAffine :
-    isCopyableDataType (def (quote Haskell.Prim.Thunk.Thunk) []) ≡ False
-  thunkIsAffine = refl
-
   isSet0DataSig : Refl.Type -> Bool
   isSet0DataSig (agda-sort s) = isZeroSort s
   isSet0DataSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
@@ -4940,7 +4849,7 @@ module ReflectionAudit where
           else
             Refl.withReconstructed True (getType fn)
               >>=TC \ ty ->
-                if not (isSet0DataSig ty || isUniversePolymorphicAffineRuntimeType fn)
+                if not (isSet0DataSig ty)
                   then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , cs)
       caseDef (record-type c _) =
@@ -4949,7 +4858,7 @@ module ReflectionAudit where
           else
             Refl.withReconstructed True (getType fn)
               >>=TC \ ty ->
-                if not (isSet0DataSig ty || isUniversePolymorphicAffineRuntimeType fn)
+                if not (isSet0DataSig ty)
                   then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
