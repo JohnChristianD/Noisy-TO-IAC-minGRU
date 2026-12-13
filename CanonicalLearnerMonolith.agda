@@ -1,6 +1,7 @@
 {-# OPTIONS
 --rewriting
 --confluence-check
+--erased-funext
 --erasure
 --prop
 --no-projection-like
@@ -15,7 +16,8 @@ open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public
-open import Haskell.Prim public
+open import Agda.Builtin.Erased.Funext public
+open import Haskell.Prim.Thunk public hiding (↑_)
 
 {-
   Keep the runtime-relevant reflection surface explicit and collision-free.
@@ -46,6 +48,8 @@ module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
+module PublicErasedFunext = Agda.Builtin.Erased.Funext
+module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
 import Numeric (log1p)
