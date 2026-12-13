@@ -2351,9 +2351,9 @@ pufferEntityInputs _ = []
 pufferEntityCache :
   List ParamState -> List Int -> Nat -> List Int -> PufferEntityCache
 pufferEntityCache params noise hiddenWidth input =
-  let hidden = reluVector (linearVector params noise zero 6 16 input)
-      output = linearVector params noise 96 16 hiddenWidth hidden
-  in MkPufferEntityCache input hidden output
+  let hiddenValues = reluVector (linearVector params noise zero 6 16 input)
+      output = linearVector params noise 96 16 hiddenWidth hiddenValues
+  in MkPufferEntityCache input hiddenValues output
 
 pufferEntityCaches :
   List ParamState -> List Int -> Nat -> List (List Int) ->
@@ -2438,13 +2438,13 @@ pufferEntityBackward :
   List ParamState -> List Int -> Nat -> List Nat -> List Int ->
   PufferEntityCache -> List Int -> List Int
 pufferEntityBackward params noise entityIndex winners outputGradient
-  (MkPufferEntityCache input hidden _) parameterGradient =
+  (MkPufferEntityCache input hiddenValues _) parameterGradient =
   withPair
-    (linearBackward params noise 96 16 zero hidden
+    (linearBackward params noise 96 16 zero hiddenValues
       (poolEntityGradient entityIndex winners outputGradient)
-      (listZerosFixed (listLengthNat hidden)) parameterGradient)
+      (listZerosFixed (listLengthNat hiddenValues)) parameterGradient)
     (λ hiddenGradient secondGradient ->
-      let reluGradient = reluBackward hidden hiddenGradient
+      let reluGradient = reluBackward hiddenValues hiddenGradient
       in snd
         (linearBackward params noise zero 6 zero input reluGradient
           (listZerosFixed (listLengthNat input)) secondGradient))
@@ -2721,10 +2721,10 @@ minGruDecodeActions :
   List ParamState -> List Int -> NetworkShape -> List Int ->
   List Nat -> List Int
 minGruDecodeActions _ _ _ _ [] = []
-minGruDecodeActions params noise shape hidden (action ∷ actions) =
+minGruDecodeActions params noise shape hiddenValues (action ∷ actions) =
   linearRow params noise (networkDecoderOffset shape)
-    (networkHiddenDim shape) action hidden ∷
-  minGruDecodeActions params noise shape hidden actions
+    (networkHiddenDim shape) action hiddenValues ∷
+  minGruDecodeActions params noise shape hiddenValues actions
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
@@ -2732,10 +2732,10 @@ minGruSequenceQValue params shape frames action =
   withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
     withPair
       (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-      (λ _ (_ , hidden) ->
+      (λ _ (_ , hiddenValues) ->
         withMinGruFrame lastFrame (λ _ noise ->
           linearRow params noise (networkDecoderOffset shape)
-            (networkHiddenDim shape) action hidden)))
+            (networkHiddenDim shape) action hiddenValues)))
 
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame -> List Nat ->
@@ -2744,9 +2744,9 @@ minGruSequenceQValues params shape frames actions =
   withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
     withPair
       (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-      (λ _ (_ , hidden) ->
+      (λ _ (_ , hiddenValues) ->
         withMinGruFrame lastFrame (λ _ noise ->
-          minGruDecodeActions params noise shape hidden actions)))
+          minGruDecodeActions params noise shape hiddenValues actions)))
 
 minGruBackwardFrames :
   List ParamState -> NetworkShape -> List MinGruFrameCache ->
@@ -2774,11 +2774,11 @@ minGruSequenceCotangents params shape frames action =
   withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
     withPair
       (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-      (λ _ (caches , hidden) ->
+      (λ _ (caches , hiddenValues) ->
         withMinGruFrame lastFrame (λ _ noise ->
           withPair
             (linearBackward params noise (networkDecoderOffset shape)
-              (networkHiddenDim shape) action hidden (fixedOne ∷ [])
+              (networkHiddenDim shape) action hiddenValues (fixedOne ∷ [])
               (listZerosFixed (networkHiddenDim shape))
               (listZerosFixed (listLengthNat params)))
             (λ outputGradient decoderParameterGradient ->
