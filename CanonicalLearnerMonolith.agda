@@ -3889,6 +3889,10 @@ learnerBendManifest = record
   ; runtimeWhitelist =
       quote initModel
       ∷ quote initModelFromDimensions
+      ∷ quote Haskell.Prim.if_then_else_
+      ∷ quote Haskell.Prim.Bool._&&_
+      ∷ quote Agda.Builtin.FromNat.Number.fromNat
+      ∷ quote Haskell.Prim.iNumberNat
       ∷ quote stepModelConnected
       ∷ quote stepModelConnectedCRN
       ∷ quote stepModelRaw
@@ -4535,7 +4539,8 @@ learnerBendManifest = record
       ∷ []
 
   ; trustedInstances =
-      quote Haskell.Prelude.iNumNat
+      quote Haskell.Prim.iNumberNat
+      ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
