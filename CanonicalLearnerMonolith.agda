@@ -2511,8 +2511,8 @@ minGruFrameForward params shape previousStates
 
 prependMinGruCache :
   MinGruFrameCache ->
-  List ParamState × (List MinGruFrameCache × List Int) ->
-  List ParamState × (List MinGruFrameCache × List Int)
+  List (List Int) × (List MinGruFrameCache × List Int) ->
+  List (List Int) × (List MinGruFrameCache × List Int)
 prependMinGruCache cache (states , (caches , output)) =
   states , (cache ∷ caches , output)
 
@@ -2520,8 +2520,8 @@ prependMinGruCache cache (states , (caches , output)) =
 
 minGruSequenceFromAfter :
   List ParamState -> NetworkShape -> List MinGruFrame ->
-  List ParamState × (MinGruFrameCache × List Int) ->
-  List ParamState × (List MinGruFrameCache × List Int)
+  List (List Int) × (MinGruFrameCache × List Int) ->
+  List (List Int) × (List MinGruFrameCache × List Int)
 minGruSequenceFromAfter params shape []
   (nextStates , (cache , output)) =
   nextStates , (cache ∷ [] , output)
@@ -3571,6 +3571,8 @@ learnerBendManifest = record
       ∷ quote modelNoiseLayers
       ∷ quote minGruInitialStates
       ∷ quote minGruSequenceFrom
+      ∷ quote minGruSequenceFromAfter
+      ∷ quote prependMinGruCache
       ∷ quote networkMaskBudgetsFrom
       ∷ quote networkMaskBudgets
       ∷ quote networkBudgetRetainedCount
