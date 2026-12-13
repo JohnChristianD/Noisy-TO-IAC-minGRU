@@ -3353,34 +3353,40 @@ updateTrueOnlineTransition h key0 key1 episode stepIndex site anti
 {-# COMPILE AGDA2HS clearDutchTraces #-}
 {-# COMPILE AGDA2HS updateTrueOnlineTransition #-}
 
-stepModelRaw :
-  Hyper -> Model ->
-  Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int ->
-  Bool -> Bool -> ModelStepResult
-stepModelRaw h model key0 key1 episode stepIndex noiseSite
-  observation reward terminal anti =
+stepModelTerminal :
+  Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int -> Bool ->
+  ModelStepResult
+stepModelTerminal h model key0 key1 episode stepIndex noiseSite reward anti =
   withModel model (λ shape params history previousActionGap qOld
     hasPending previousAction ->
-    if terminal then
-      (let currentQ =
-             if hasPending
-               then minGruSequenceQValue params shape history previousAction
-               else fixedZero
-           currentGradient =
-             if hasPending
-               then minGruSequenceCotangents params shape history previousAction
-               else listZerosFixed (listLengthNat params)
-           paramsUpdated =
-             if hasPending
-               then updateTrueOnlineTransition h key0 key1 episode stepIndex
-                      noiseSite anti reward currentQ previousActionGap qOld
-                      fixedZero fixedZero currentGradient params
-               else params
-       in ModelStepReady
-            (MkModel shape (clearDutchTraces paramsUpdated) []
-              fixedZero fixedZero False 0))
-    else if listLengthNat observation == networkObservationDim shape then
+    let currentQ =
+          if hasPending
+          then minGruSequenceQValue params shape history previousAction
+          else fixedZero
+        currentGradient =
+          if hasPending
+          then minGruSequenceCotangents params shape history previousAction
+          else listZerosFixed (listLengthNat params)
+        paramsUpdated =
+          if hasPending
+          then updateTrueOnlineTransition h key0 key1 episode stepIndex
+                 noiseSite anti reward currentQ previousActionGap qOld
+                 fixedZero fixedZero currentGradient params
+          else params
+    in ModelStepReady
+         (MkModel shape (clearDutchTraces paramsUpdated) []
+           fixedZero fixedZero False 0))
+
+{-# COMPILE AGDA2HS stepModelTerminal #-}
+
+stepModelNonterminal :
+  Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int -> Bool -> ModelStepResult
+stepModelNonterminal h model key0 key1 episode stepIndex noiseSite
+  observation reward anti =
+  withModel model (λ shape params history previousActionGap qOld
+    hasPending previousAction ->
+    if listLengthNat observation == networkObservationDim shape then
       withHyper h (λ _ _ tau _ _ _ _ _ _ ->
         let noiseVector =
               modelNoiseVector key0 key1 episode zero noiseSite shape anti
@@ -3421,7 +3427,23 @@ stepModelRaw h model key0 key1 episode stepIndex noiseSite
       ModelStepObservationSizeMismatch
         (networkObservationDim shape) (listLengthNat observation))
 
+{-# COMPILE AGDA2HS stepModelNonterminal #-}
+
+stepModelRaw :
+  Hyper -> Model ->
+  Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int ->
+  Bool -> Bool -> ModelStepResult
+stepModelRaw h model key0 key1 episode stepIndex noiseSite
+  observation reward True anti =
+  stepModelTerminal h model key0 key1 episode stepIndex noiseSite reward anti
+stepModelRaw h model key0 key1 episode stepIndex noiseSite
+  observation reward False anti =
+  stepModelNonterminal h model key0 key1 episode stepIndex noiseSite
+    observation reward anti
+
 {-# COMPILE AGDA2HS stepModelRaw #-}
+
 
 stepModelConnected :
   (@0 semantics : CanonicalLearnerSemantics) ->
@@ -3501,6 +3523,8 @@ learnerBendManifest = record
       ∷ quote stepModelConnected
       ∷ quote stepModelConnectedCRN
       ∷ quote stepModelRaw
+      ∷ quote stepModelTerminal
+      ∷ quote stepModelNonterminal
       ∷ quote listZerosFixed
       ∷ quote modelAction
       ∷ quote withModel
