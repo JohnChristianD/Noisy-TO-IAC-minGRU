@@ -3641,23 +3641,24 @@ finishSparseInit observation hiddenWidth layers actions h seed total retained
 
 {-# COMPILE AGDA2HS finishSparseInit #-}
 
+initModelValid :
+  Nat -> Nat -> Nat -> Nat -> Hyper -> Int -> SparseInitResult
+initModelValid observation hiddenWidth layers actions h seed =
+  withThreeNetworkShapes observation hiddenWidth layers actions
+    (λ weightShape budgetShape maskShape ->
+      split2 dupInt seed (λ initSeed maskSeed ->
+        finishSparseInit observation hiddenWidth layers actions h initSeed
+          (networkWeightCount weightShape)
+          (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
+          (sparseNetworkMaskBuild maskSeed maskShape)))
+
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
 initModel shape h seed =
   withNetworkShape shape (λ observation hiddenWidth layers actions ->
-    split2 dupNat observation (λ checkObservation shapeObservation ->
-      split2 dupNat hiddenWidth (λ checkWidth shapeWidth ->
-        split2 dupNat layers (λ checkLayers shapeLayers ->
-          split2 dupNat actions (λ checkActions shapeActions ->
-            if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
-               natLeBool 1 checkLayers && natLeBool 1 checkActions
-            then withThreeNetworkShapes shapeObservation shapeWidth shapeLayers shapeActions
-              (λ weightShape budgetShape maskShape ->
-                split2 dupInt seed (λ initSeed maskSeed ->
-                  finishSparseInit observation hiddenWidth layers actions h initSeed
-                    (networkWeightCount weightShape)
-                    (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
-                    (sparseNetworkMaskBuild maskSeed maskShape))))
-            else SparseInitInvalidShape))))
+    if natLeBool 1 observation && natLeBool 1 hiddenWidth &&
+       natLeBool 1 layers && natLeBool 1 actions
+    then initModelValid observation hiddenWidth layers actions h seed
+    else SparseInitInvalidShape)
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
@@ -3665,6 +3666,7 @@ initModel shape h seed =
 {-# COMPILE AGDA2HS matrixSigmaValues #-}
 {-# COMPILE AGDA2HS networkSigmaValuesFrom #-}
 {-# COMPILE AGDA2HS networkSigmaValues #-}
+{-# COMPILE AGDA2HS initModelValid #-}
 {-# COMPILE AGDA2HS initModel #-}
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
@@ -3879,6 +3881,7 @@ learnerBendManifest : BendManifest
 learnerBendManifest = record
   { runtimeRoots =
       quote initModel
+      ∷ quote initModelValid
       ∷ quote stepModelConnectedCRN
       ∷ quote modelAction
       ∷ []
