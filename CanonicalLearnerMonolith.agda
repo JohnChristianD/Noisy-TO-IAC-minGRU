@@ -58,8 +58,6 @@ module PublicErasedPropext = Agda.Builtin.Erased.Propext
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicThunk = Haskell.Prim.Thunk
 
-
-
 {-# FOREIGN AGDA2HS
 import Numeric (log1p)
 
