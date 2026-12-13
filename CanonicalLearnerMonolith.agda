@@ -1964,22 +1964,15 @@ optimizerNoiseFromWords anti (suc count) (word ∷ words) =
 optimizerNoiseBlock :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
 optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
-  split2 dupInt key0 (λ key0Core key0Tail →
-  split2 dupInt key1 (λ key1Core key1Tail →
-  split2 dupNat episode (λ episodeCore episodeTail →
-  split2 dupNat stepIndex (λ stepCore stepTail →
-  split2 dupNat site (λ siteCore siteTail →
-  split2 dupNat block (λ blockCore blockTail →
-    let words = philox4x32Core
-          (intToWord32 key0Core) (intToWord32 key1Core)
-          (word32 episodeCore) (word32 stepCore)
-          (word32 siteCore) (word32 blockCore)
-    in optimizerNoiseFromWords anti count
-         (philoxFirstWord words ∷
-          philoxSecondWord words ∷
-          philoxThirdWord words ∷
-          philoxFourthWord words ∷ [])
-  ))))))
+  let words = philox4x32Core
+        (intToWord32 key0) (intToWord32 key1)
+        (word32 episode) (word32 stepIndex)
+        (word32 site) (word32 block)
+  in optimizerNoiseFromWords anti count
+       (philoxFirstWord words ∷
+        philoxSecondWord words ∷
+        philoxThirdWord words ∷
+        philoxFourthWord words ∷ [])
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
@@ -1999,10 +1992,20 @@ optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
       (suc (suc (suc zero)))
 optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
   (suc (suc (suc (suc count)))) =
+  split2 dupInt key0 (λ key0Head key0Tail →
+  split2 dupInt key1 (λ key1Head key1Tail →
+  split2 dupNat episode (λ episodeHead episodeTail →
+  split2 dupNat stepIndex (λ stepHead stepTail →
+  split2 dupNat site (λ siteHead siteTail →
+  split2 dupBool anti (λ antiHead antiTail →
+  split2 dupNat block (λ blockHead blockTail →
     appendList
-      (optimizerNoiseBlock key0 key1 episode stepIndex site anti block 4)
+      (optimizerNoiseBlock
+        key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
       (optimizerNoiseStreamFrom
-        key0 key1 episode stepIndex site anti (suc block) count)
+        key0Tail key1Tail episodeTail stepTail siteTail antiTail
+        (suc blockTail) count)
+  )))))))
 {-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
 
 optimizerNoiseStream :
