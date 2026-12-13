@@ -3992,6 +3992,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.toInteger
       ∷ quote Haskell.Prelude.quot
       ∷ quote Haskell.Prelude.iIntegralInt
+      ∷ ∷ quote Haskell.Prelude.iIntegralInteger
       ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.Integer.pos
@@ -4155,6 +4156,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iEqInt
       ∷ quote Haskell.Prelude.iOrdInt
        ∷ quote Haskell.Prelude.iIntegralInt
+       ∷ ∷ quote Haskell.Prelude.iIntegralInteger
        ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.iNumDouble
       ∷ quote Haskell.Prelude.iNumberDouble
