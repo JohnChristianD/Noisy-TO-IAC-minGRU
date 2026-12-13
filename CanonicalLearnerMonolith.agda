@@ -5031,6 +5031,16 @@ module ReflectionAudit where
       in if copyable then popLamUnrestricted result else popLam0 result
     auditCopyCallbackTerm _ _ _ (_ ∷ _) _ = ([] , False)
 
+    auditCopyCallbackJoin :
+      ArgInfo -> Bool -> (List Nat × Bool) -> (List Nat × Bool) ->
+      (List Nat × Bool)
+    auditCopyCallbackJoin info requireVisible (leftCounts , leftOK)
+      (rightCounts , rightOK) =
+      ( vecAdd leftCounts rightCounts
+      , leftOK && rightOK &&
+        (if requireVisible then isVisibleArg info else True)
+      )
+
     auditCopyCallbackSpine :
       List Name -> List Nat -> List Nat -> List Bool -> List (Arg Term) ->
       (List Nat × Bool)
@@ -5038,18 +5048,18 @@ module ReflectionAudit where
     auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags
       (arg info term ∷ es) with isRuntimeArg info
     ... | False = auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags es
-    ... | True =
-      if (not (isVisibleArg info)) && isTypeLevelArg erasedIdxs term
-        then auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags es
-      else if hasRuntimeArg es
-        then
-          let (c1 , ok1) = auditTermVec wl erasedIdxs copyableIdxs False term
-              (c2 , ok2) = auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags es
-          in (vecAdd c1 c2 , ok1 && ok2)
-        else
-          let (c1 , ok1) = auditCopyCallbackTerm wl erasedIdxs copyableIdxs flags term
-              (c2 , ok2) = auditElimsVec wl erasedIdxs copyableIdxs False es
-          in (vecAdd c1 c2 , ok1 && ok2 && isVisibleArg info)
+    ... | True with (not (isVisibleArg info)) && isTypeLevelArg erasedIdxs term
+    ...   | True =
+      auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags es
+    ...   | False with hasRuntimeArg es
+    ...     | True =
+      auditCopyCallbackJoin info False
+        (auditTermVec wl erasedIdxs copyableIdxs False term)
+        (auditCopyCallbackSpine wl erasedIdxs copyableIdxs flags es)
+    ...     | False =
+      auditCopyCallbackJoin info True
+        (auditCopyCallbackTerm wl erasedIdxs copyableIdxs flags term)
+        (auditElimsVec wl erasedIdxs copyableIdxs False es)
 
     auditElimsVec :
       List Name -> List Nat -> List Nat -> Bool -> List (Arg Term) ->
