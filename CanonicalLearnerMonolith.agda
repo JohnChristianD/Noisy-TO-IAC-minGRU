@@ -2058,11 +2058,14 @@ stoSignUpdateStream beta2 l2Retention l2StepNumerator
      stoSignUpdateStream beta2 l2Retention l2StepNumerator
        ps gradients noises
 
+antitheticUnitFixed : Int -> Int
+antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
+
 uniformForPolicy :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Int
 uniformForPolicy key0 key1 episode stepIndex site anti =
   let raw = philoxFirstUnit key0 key1 episode stepIndex (site + 99) 0
-  in if anti then fixedSub fixedOne raw else raw
+  in if anti then antitheticUnitFixed raw else raw
 
 {-# COMPILE AGDA2HS normalMarsagliaPolarPair #-}
 {-# COMPILE AGDA2HS normalMarsagliaPolar #-}
@@ -2070,6 +2073,7 @@ uniformForPolicy key0 key1 episode stepIndex site anti =
 {-# COMPILE AGDA2HS modelNoiseVector #-}
 
 {-# COMPILE AGDA2HS stoSignUpdateStream #-}
+{-# COMPILE AGDA2HS antitheticUnitFixed #-}
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
 
@@ -3943,6 +3947,7 @@ learnerBendManifest = record
       ∷ quote trueOnlineLossGradient
       ∷ quote clearDutchTraces
       ∷ quote updateTrueOnlineTransition
+      ∷ quote antitheticUnitFixed
       ∷ quote uniformForPolicy
       ∷ quote Hyper
       ∷ quote NetworkShape
