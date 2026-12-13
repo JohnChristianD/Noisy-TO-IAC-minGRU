@@ -2087,15 +2087,15 @@ stoSignUpdateStream _ _ _ [] _ _ = []
 stoSignUpdateStream _ _ _ (_ ∷ _) [] _ = []
 stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) NoiseNil = []
 stoSignUpdateStream beta2 l2Retention l2StepNumerator
-  (p ∷ ps) (gradient ∷ gradients) (NoiseCons noise tail) =
-  withParam p (λ weight trace oldEnvelope →
-    let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
-        direction = fixedAdd gradient (fixedMul envelope noise)
-        nextWeight =
-          fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
-    in MkParam nextWeight trace envelope ∷
-       stoSignUpdateStream beta2 l2Retention l2StepNumerator
-         ps gradients (force (tail tt)))
+  (MkParam weight trace oldEnvelope ∷ ps)
+  (gradient ∷ gradients) (NoiseCons noise tail) =
+  let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
+      direction = fixedAdd gradient (fixedMul envelope noise)
+      nextWeight =
+        fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
+  in MkParam nextWeight trace envelope ∷
+     stoSignUpdateStream beta2 l2Retention l2StepNumerator
+       ps gradients (force (tail tt))
 
 uniformForPolicy :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Int
