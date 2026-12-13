@@ -2746,34 +2746,28 @@ minGruBackwardLayersAfterRecursive previousStateGradient
   (previousStateGradient ∷ previousStateGradients ,
     (encoderGradient , finalParameterGradient))
 
-mutual
-  minGruBackwardLayersFromAfterLayer :
-    List ParamState -> NetworkShape -> List Int ->
-    List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
-    List Int × (List Int × List Int) ->
-    List (List Int) × (List Int × List Int)
-  minGruBackwardLayersFromAfterLayer params shape noise caches stateGradients
-    outputGradient parameterGradient
-    (previousStateGradient , (inputGradient , nextParameterGradient)) =
-    minGruBackwardLayersAfterRecursive previousStateGradient
-      (minGruBackwardLayersFrom params shape noise caches stateGradients
-        inputGradient nextParameterGradient)
-
-  minGruBackwardLayersFrom :
-    List ParamState -> NetworkShape -> List Int ->
-    List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
-    List (List Int) × (List Int × List Int)
-  minGruBackwardLayersFrom _ _ _ [] [] outputGradient parameterGradient =
-    [] , (outputGradient , parameterGradient)
-  minGruBackwardLayersFrom params shape noise
-    (cache ∷ caches) (stateGradient ∷ stateGradients)
-    outputGradient parameterGradient =
-    minGruBackwardLayersFromAfterLayer params shape noise caches stateGradients
-      outputGradient parameterGradient
-      (minGruLayerBackward params shape noise cache stateGradient
-        outputGradient parameterGradient)
-  minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
-    [] , (outputGradient , parameterGradient)
+minGruBackwardLayersFrom :
+  List ParamState -> NetworkShape -> List Int ->
+  List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
+  List (List Int) × (List Int × List Int)
+minGruBackwardLayersFrom _ _ _ [] [] outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
+minGruBackwardLayersFrom params shape noise
+  (cache ∷ caches) (stateGradient ∷ stateGradients)
+  outputGradient parameterGradient =
+  let layerBackward =
+        minGruLayerBackward params shape noise cache stateGradient
+          outputGradient parameterGradient
+      previousStateGradient = fst layerBackward
+      inputAndParameterGradient = snd layerBackward
+      inputGradient = fst inputAndParameterGradient
+      nextParameterGradient = snd inputAndParameterGradient
+      recursiveResult =
+        minGruBackwardLayersFrom params shape noise caches stateGradients
+          inputGradient nextParameterGradient
+  in minGruBackwardLayersAfterRecursive previousStateGradient recursiveResult
+minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
 
 minGruBackwardLayers :
   List ParamState -> NetworkShape -> List Int ->
@@ -2886,7 +2880,6 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
 {-# COMPILE AGDA2HS minGruLayerBackward #-}
 {-# COMPILE AGDA2HS minGruBackwardLayersAfterRecursive #-}
-{-# COMPILE AGDA2HS minGruBackwardLayersFromAfterLayer #-}
 {-# COMPILE AGDA2HS minGruBackwardLayersFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardLayers #-}
 {-# COMPILE AGDA2HS minGruFrameBackwardAfterLayers #-}
@@ -3978,7 +3971,6 @@ learnerBendManifest = record
       ∷ quote minGruFrameForward
       ∷ quote minGruCellBackwardUnit
       ∷ quote minGruBackwardLayersAfterRecursive
-      ∷ quote minGruBackwardLayersFromAfterLayer
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
       ∷ quote minGruFrameBackwardAfterFrame
@@ -4093,7 +4085,6 @@ learnerBendManifest = record
       ∷ quote minGruFrameForward
       ∷ quote minGruCellBackwardUnit
       ∷ quote minGruBackwardLayersAfterRecursive
-      ∷ quote minGruBackwardLayersFromAfterLayer
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
       ∷ quote minGruFrameBackwardAfterFrame
