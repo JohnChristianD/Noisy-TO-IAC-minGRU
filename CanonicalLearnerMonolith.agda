@@ -4636,7 +4636,7 @@ module ReflectionAudit where
   ... | zero = firstClauseAuditFailure wl allowDup cs
   ... | failure = failure
 
-  clauseAuditStatusMessage : Nat -> String
+  clauseAuditStatusMessage : Nat -> ReflString
   clauseAuditStatusMessage zero = "none"
   clauseAuditStatusMessage (suc zero) = "pattern audit"
   clauseAuditStatusMessage (suc (suc zero)) = "body/reference audit"
