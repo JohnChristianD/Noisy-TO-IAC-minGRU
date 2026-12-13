@@ -2137,6 +2137,8 @@ data CotExpr : Set where
   CotMul : CotExpr -> CotExpr -> CotExpr
   CotSigmoid : CotExpr -> CotExpr
   CotPufferCandidate : CotExpr -> CotExpr
+  CotRelu : CotExpr -> CotExpr
+  CotMax : CotExpr -> CotExpr -> CotExpr
 
 {-# COMPILE AGDA2HS CotExpr #-}
 
@@ -2148,6 +2150,8 @@ data CotTape : Set where
   TapeMul : CotTape -> CotTape -> Int -> Int -> CotTape
   TapeSigmoid : CotTape -> Int -> CotTape
   TapePufferCandidate : CotTape -> Int -> CotTape
+  TapeRelu : CotTape -> Int -> CotTape
+  TapeMax : CotTape -> CotTape -> Bool -> CotTape
 
 {-# COMPILE AGDA2HS CotTape #-}
 
@@ -2201,6 +2205,18 @@ cotTape (CotPufferCandidate expr) =
     withPair (pufferCandidateJet value) (λ candidate slope ->
       MkCotTapeResult (TapePufferCandidate tape slope)
         (CotFuelSuc fuel) candidate))
+cotTape (CotRelu expr) =
+  withCotTapeResult (cotTape expr) (λ tape fuel value ->
+    MkCotTapeResult (TapeRelu tape value)
+      (CotFuelSuc fuel)
+      (if fixedZero < value then value else fixedZero))
+cotTape (CotMax left right) =
+  withCotTapeResult (cotTape left) (λ leftTape leftFuel leftValue ->
+    withCotTapeResult (cotTape right) (λ rightTape rightFuel rightValue ->
+      let chooseLeft = if leftValue < rightValue then False else True
+          value = if chooseLeft then leftValue else rightValue
+      in MkCotTapeResult (TapeMax leftTape rightTape chooseLeft)
+           (CotFuelSuc (cotFuelAdd leftFuel rightFuel)) value))
 
 {-# COMPILE AGDA2HS cotTape #-}
 
@@ -2269,6 +2285,18 @@ cotangentWorklist (CotFuelSuc fuel) acc arena
         nextRef = listLengthNat arena
     in cotangentWorklist fuel acc (appendList arena (value ∷ []))
          ((child , nextRef) ∷ work)
+cotangentWorklist (CotFuelSuc fuel) acc arena
+  ((TapeRelu child primal , ref) ∷ work) =
+    let slope = if fixedZero < primal then fixedOne else fixedZero
+        value = fixedMul (listAtFixed ref fixedZero arena) slope
+        nextRef = listLengthNat arena
+    in cotangentWorklist fuel acc (appendList arena (value ∷ []))
+         ((child , nextRef) ∷ work)
+cotangentWorklist (CotFuelSuc fuel) acc arena
+  ((TapeMax left right chooseLeft , ref) ∷ work) =
+    if chooseLeft
+    then cotangentWorklist fuel acc arena ((left , ref) ∷ work)
+    else cotangentWorklist fuel acc arena ((right , ref) ∷ work)
 
 {-# COMPILE AGDA2HS cotangentWorklist #-}
 
@@ -3511,6 +3539,8 @@ learnerBendManifest = record
       ∷ quote CotMul
       ∷ quote CotSigmoid
       ∷ quote CotPufferCandidate
+      ∷ quote CotRelu
+      ∷ quote CotMax
       ∷ quote TapeConst
       ∷ quote TapeVar
       ∷ quote TapeAdd
@@ -3518,6 +3548,8 @@ learnerBendManifest = record
       ∷ quote TapeMul
       ∷ quote TapeSigmoid
       ∷ quote TapePufferCandidate
+      ∷ quote TapeRelu
+      ∷ quote TapeMax
       ∷ quote CotFuelZero
       ∷ quote CotFuelSuc
       ∷ quote MkCotTapeResult
@@ -3610,12 +3642,16 @@ learnerBendManifest = record
       ∷ quote CotNeg
       ∷ quote CotSigmoid
       ∷ quote CotPufferCandidate
+      ∷ quote CotRelu
+      ∷ quote CotMax
       ∷ quote TapeConst
       ∷ quote TapeVar
       ∷ quote TapeAdd
       ∷ quote TapeNeg
       ∷ quote TapeSigmoid
       ∷ quote TapePufferCandidate
+      ∷ quote TapeRelu
+      ∷ quote TapeMax
       ∷ quote CotFuelZero
       ∷ quote CotFuelSuc
       ∷ quote MkCotTapeResult
@@ -3768,12 +3804,16 @@ learnerBendManifest = record
       ∷ quote CotNeg
       ∷ quote CotSigmoid
       ∷ quote CotPufferCandidate
+      ∷ quote CotRelu
+      ∷ quote CotMax
       ∷ quote TapeConst
       ∷ quote TapeVar
       ∷ quote TapeAdd
       ∷ quote TapeNeg
       ∷ quote TapeSigmoid
       ∷ quote TapePufferCandidate
+      ∷ quote TapeRelu
+      ∷ quote TapeMax
       ∷ quote CotFuelZero
       ∷ quote CotFuelSuc
       ∷ quote MkCotTapeResult
