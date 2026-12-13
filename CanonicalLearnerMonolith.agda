@@ -55,6 +55,7 @@ module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
 import Numeric (log1p)
+import Data.Bits (xor, shiftR, (.&.))
 
 hsLog1pDouble :: Double -> Double
 hsLog1pDouble = log1p
@@ -1181,14 +1182,13 @@ split2Spec duplicate duplicateSpec x k =
 
   Pure Agda specification of Random123 Philox4x32-10. Each 32-bit lane is
   carried by Agda2HS-supported Word64; the lane invariant is maintained by
-  word32. Missing bitwise operations remain ordinary Agda functions.
+  word32. Agda definitions specify XOR and high/low multiplication, while
+  extraction uses native Data.Bits and machine-Word operations.
   The 128-bit counter is addressed directly; RandomGen.split is not involved.
   ============================================================================
 -}
 
 {-# FOREIGN AGDA2HS
-import Data.Bits (xor, shiftR, (.&.))
-
 word32 :: Natural -> Word
 word32 value = fromIntegral (value `mod` 4294967296)
 
