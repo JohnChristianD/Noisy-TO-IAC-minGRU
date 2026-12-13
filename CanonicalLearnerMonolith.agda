@@ -4775,3 +4775,6 @@ module ReflectionAudit where
                arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
 open ReflectionAudit public
+
+@0 learnerBendCertificate : BendCertificate
+learnerBendCertificate = deriveBend
