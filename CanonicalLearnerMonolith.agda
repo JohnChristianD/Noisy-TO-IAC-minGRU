@@ -3875,13 +3875,11 @@ learnerBendManifest : BendManifest
 learnerBendManifest = record
   { runtimeRoots =
       quote initModel
-      ∷ quote initModelValid
       ∷ quote stepModelConnectedCRN
       ∷ quote modelAction
       ∷ []
   ; runtimeWhitelist =
       quote initModel
-      ∷ quote initModelValid
       ∷ quote stepModelConnected
       ∷ quote stepModelConnectedCRN
       ∷ quote stepModelRaw
