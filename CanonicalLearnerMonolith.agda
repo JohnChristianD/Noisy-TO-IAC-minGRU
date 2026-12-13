@@ -3522,6 +3522,8 @@ learnerBendManifest = record
       ∷ quote fixedSqrt
       ∷ quote fixedSqrtRatio
       ∷ quote fixedToDouble
+      ∷ quote Haskell.Prelude.Fractional._/_
+      ∷ quote Haskell.Prelude.iFractionalDouble
       ∷ quote integerToDouble
       ∷ quote fixedFromDouble
       ∷ quote iNumDouble
@@ -4010,7 +4012,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
       ∷ quote Haskell.Prelude.RealFrac.truncate
-      ∷ quote Haskell.Prelude._/_
+      ∷ quote Haskell.Prelude.Fractional._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
        ∷ quote Haskell.Prelude.Integral.mod
