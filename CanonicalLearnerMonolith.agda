@@ -4070,9 +4070,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote Haskell.Prim.Ord.Ord._<_
-      ∷ quote Haskell.Prim.Ord.Ord._>_
-      ∷ quote Haskell.Prim.RealFrac.RealFrac.truncate
+      ∷ quote Haskell.Prelude.truncate
       ∷ quote Haskell.Prelude._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
