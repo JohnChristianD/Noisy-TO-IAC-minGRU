@@ -5131,6 +5131,13 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup (lubOccsFlex acc o1) cs
     in (res , ok1 && okR)
 
+  occurrenceErrorParts : List Occur -> List ErrorPart
+  occurrenceErrorParts [] = []
+  occurrenceErrorParts (□ ∷ occs) =
+    strErr " [zero-or-duplicate]" ∷ occurrenceErrorParts occs
+  occurrenceErrorParts (■ ∷ occs) =
+    strErr " [exactly-one]" ∷ occurrenceErrorParts occs
+
   auditTopClauses : List Name -> Bool -> List Clause -> (List Occur × Bool)
   auditTopClauses _ _ [] = ([] , False)
   auditTopClauses _ _ (absurd-clause _ _ ∷ _) = ([] , False)
@@ -5407,7 +5414,10 @@ module ReflectionAudit where
                else if not acycOK then
                  typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                else if not affineOK then
-                 typeError (strErr "Affine-use violation in " ∷ strErr (primShowQName fn) ∷ [])
+                 typeError
+                   (strErr "Affine-use violation in " ∷
+                    strErr (primShowQName fn) ∷
+                    occurrenceErrorParts occs)
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
