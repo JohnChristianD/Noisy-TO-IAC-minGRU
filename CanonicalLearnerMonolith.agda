@@ -3654,6 +3654,9 @@ learnerBendManifest = record
       ∷ quote xorBit32
       ∷ quote word32
       ∷ quote Haskell.Prelude.integerToWord
+       ∷ quote Haskell.Prim.Tuple._×_.fst
+       ∷ quote Haskell.Prim.Tuple._×_.snd
+       ∷ quote Haskell.Prim.Integral.Integral.divMod
        ∷ quote _,_
        ∷ quote Agda.Builtin.Word.Word64
       ∷ quote word32Nat
