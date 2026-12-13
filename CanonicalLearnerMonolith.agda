@@ -16,7 +16,6 @@ open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
-open import Agda.Builtin.Word public using (Word64)
 open import Haskell.Prelude public
 open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
@@ -1173,7 +1172,7 @@ split2Spec duplicate duplicateSpec x k =
   SECTION II. PHILOX4X32-10
 
   Pure Agda specification of Random123 Philox4x32-10. Each 32-bit lane is
-  carried by Agda2HS-supported Word64; the lane invariant is maintained by
+  carried by Agda2HS-supported Word; the lane invariant is maintained by
   word32. Agda definitions specify XOR and high/low multiplication, while
   extraction uses native Data.Bits and machine-Word operations.
   The 128-bit counter is addressed directly; RandomGen.split is not involved.
@@ -3650,7 +3649,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude._×_.snd
        ∷ quote Haskell.Prelude.Integral.divMod
        ∷ quote _,_
-       ∷ quote Agda.Builtin.Word.Word64
+       ∷ quote Word
       ∷ quote word32Nat
       ∷ quote word32Odd
       ∷ quote word32Half
@@ -4081,7 +4080,7 @@ learnerBendManifest = record
       ∷ quote Double
       ∷ quote Agda.Primitive.Level
       ∷ quote Integer
-       ∷ quote Agda.Builtin.Word.Word64
+       ∷ quote Word
       ∷ quote Integer
       ∷ []
 
@@ -4090,7 +4089,7 @@ learnerBendManifest = record
       ∷ quote _×_
       ∷ quote Double
       ∷ quote Word
-      ∷ quote Agda.Builtin.Word.Word64
+      ∷ quote Word
       ∷ quote ⊥
       ∷ quote Agda.Primitive.Level
       ∷ quote IsTrue
