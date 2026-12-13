@@ -1202,7 +1202,7 @@ philoxWord32ToInt :: Word -> Int
 philoxWord32ToInt = fromIntegral
 
 xorWord32 :: Word -> Word -> Word
-xorWord32 = xor
+xorWord32 left right = (left .&. 0xffffffff) `xor` (right .&. 0xffffffff)
 
 philoxMulHiLo32 :: Word -> Word -> (Word, Word)
 philoxMulHiLo32 left right =
