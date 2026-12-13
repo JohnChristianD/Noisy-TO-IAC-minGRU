@@ -3641,19 +3641,26 @@ finishSparseInit observation hiddenWidth layers actions h seed total retained
 
 {-# COMPILE AGDA2HS finishSparseInit #-}
 
+initModelFromDimensions :
+  Nat -> Nat -> Nat -> Nat -> Hyper -> Int -> SparseInitResult
+initModelFromDimensions observation hiddenWidth layers actions h seed =
+  if natLeBool 1 observation && natLeBool 1 hiddenWidth &&
+     natLeBool 1 layers && natLeBool 1 actions
+  then split2 dupInt seed (λ initSeed maskSeed ->
+    withThreeNetworkShapes observation hiddenWidth layers actions
+      (λ weightShape budgetShape maskShape ->
+        finishSparseInit observation hiddenWidth layers actions h initSeed
+          (networkWeightCount weightShape)
+          (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
+          (sparseNetworkMaskBuild maskSeed maskShape)))
+  else SparseInitInvalidShape
+
+{-# COMPILE AGDA2HS initModelFromDimensions #-}
+
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
 initModel shape h seed =
   withNetworkShape shape (λ observation hiddenWidth layers actions ->
-    if natLeBool 1 observation && natLeBool 1 hiddenWidth &&
-       natLeBool 1 layers && natLeBool 1 actions
-    then split2 dupInt seed (λ initSeed maskSeed ->
-      withThreeNetworkShapes observation hiddenWidth layers actions
-        (λ weightShape budgetShape maskShape ->
-          finishSparseInit observation hiddenWidth layers actions h initSeed
-            (networkWeightCount weightShape)
-            (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
-            (sparseNetworkMaskBuild maskSeed maskShape)))
-    else SparseInitInvalidShape)
+    initModelFromDimensions observation hiddenWidth layers actions h seed)
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
@@ -3875,6 +3882,7 @@ learnerBendManifest : BendManifest
 learnerBendManifest = record
   { runtimeRoots =
       quote initModel
+      ∷ quote initModelFromDimensions
       ∷ quote stepModelConnectedCRN
       ∷ quote modelAction
       ∷ []
