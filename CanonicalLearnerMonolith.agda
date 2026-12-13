@@ -1245,6 +1245,8 @@ xorWord32Steps32 zero state = state
 xorWord32Steps32 (suc remaining) state =
   xorWord32Steps32 remaining (xorWord32Step32 state zero)
 
+{-# COMPILE AGDA2HS xorWord32Steps32 #-}
+
 xorWord32 : Word -> Word -> Word
 xorWord32 left right =
   let (result , _) =
@@ -2488,6 +2490,8 @@ basisCotangentFrom index (suc remaining) selected =
   (if index == selected then fixedOne else fixedZero) ∷
   basisCotangentFrom (suc index) remaining selected
 
+{-# COMPILE AGDA2HS basisCotangentFrom #-}
+
 basisCotangent : Nat -> Nat -> List Int
 basisCotangent width selected =
   basisCotangentFrom zero width selected
@@ -2959,6 +2963,8 @@ divMod20From (suc remaining) quotient remainder =
   if remainder == 19
     then divMod20From remaining (suc quotient) zero
     else divMod20From remaining quotient (suc remainder)
+
+{-# COMPILE AGDA2HS divMod20From #-}
 
 divMod20 : Nat -> Nat × Nat
 divMod20 n = divMod20From n zero zero
@@ -3636,6 +3642,7 @@ learnerBendManifest = record
       ∷ quote philoxMulHiLo32
       ∷ quote xorWord32
       ∷ quote xorWord32Step32
+       ∷ quote xorWord32Steps32
       ∷ quote xorBit32
       ∷ quote word32
       ∷ quote word32Nat
@@ -3690,6 +3697,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote natTokens
       ∷ quote divMod20
+       ∷ quote divMod20From
       ∷ quote SparseMask
       ∷ quote SparseMaskResult
       ∷ quote sparseMaskBits
@@ -3818,6 +3826,7 @@ learnerBendManifest = record
       ∷ quote pufferEntitiesBackward
       ∷ quote encoderBackward
       ∷ quote basisCotangent
+       ∷ quote basisCotangentFrom
       ∷ quote pufferEncoderCotangents
       ∷ quote minGruForwardUnits
       ∷ quote minGruLayerForward
@@ -3918,6 +3927,7 @@ learnerBendManifest = record
       ∷ quote pufferEntitiesBackward
       ∷ quote encoderBackward
       ∷ quote basisCotangent
+       ∷ quote basisCotangentFrom
       ∷ quote minGruForwardUnits
       ∷ quote minGruLayerForward
       ∷ quote minGruLayersForward
