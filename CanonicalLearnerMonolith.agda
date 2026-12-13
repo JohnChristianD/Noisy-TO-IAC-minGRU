@@ -2492,19 +2492,36 @@ minGruInitialStates shape =
   networkReplicateIntList (networkRecurrentLayers shape)
     (listZerosFixed (networkHiddenDim shape))
 
+minGruFrameForwardAfterLayers :
+  List Int -> List Int -> EncoderCache ->
+  List (List Int) × (List MinGruLayerCache × List Int) ->
+  List (List Int) × (MinGruFrameCache × List Int)
+minGruFrameForwardAfterLayers observation noise encoderCache
+  (nextStates , (layerCaches , output)) =
+  (nextStates ,
+   (MkMinGruFrameCache (MkMinGruFrame observation noise)
+     encoderCache layerCaches , output))
+
+{-# COMPILE AGDA2HS minGruFrameForwardAfterLayers #-}
+
+minGruFrameForwardAfterEncoder :
+  List ParamState -> NetworkShape -> List (List Int) ->
+  List Int -> List Int -> (List Int × EncoderCache) ->
+  List (List Int) × (MinGruFrameCache × List Int)
+minGruFrameForwardAfterEncoder params shape previousStates observation noise
+  (encoded , encoderCache) =
+  minGruFrameForwardAfterLayers observation noise encoderCache
+    (minGruLayersForward params shape noise zero previousStates encoded)
+
+{-# COMPILE AGDA2HS minGruFrameForwardAfterEncoder #-}
+
 minGruFrameForward :
   List ParamState -> NetworkShape -> List (List Int) -> MinGruFrame ->
   List (List Int) × (MinGruFrameCache × List Int)
 minGruFrameForward params shape previousStates
   (MkMinGruFrame observation noise) =
-  withPair (encoderForward params shape noise observation)
-    (λ encoded encoderCache →
-      withPair
-        (minGruLayersForward params shape noise zero previousStates encoded)
-        (λ nextStates (layerCaches , output) →
-          (nextStates ,
-           (MkMinGruFrameCache (MkMinGruFrame observation noise)
-             encoderCache layerCaches , output))))
+  minGruFrameForwardAfterEncoder params shape previousStates observation noise
+    (encoderForward params shape noise observation)
 
 {-# COMPILE AGDA2HS minGruFrameForward #-}
 
@@ -3880,6 +3897,8 @@ learnerBendManifest = record
       ∷ quote minGruLayerForward
       ∷ quote minGruLayersForward
       ∷ quote minGruInitialStates
+      ∷ quote minGruFrameForwardAfterLayers
+      ∷ quote minGruFrameForwardAfterEncoder
       ∷ quote minGruFrameForward
       ∷ quote minGruCellBackwardUnit
       ∷ quote minGruBackwardLayersFrom
@@ -4605,10 +4624,7 @@ module ReflectionAudit where
     auditPattern _ (Refl.var _)    = True
     auditPattern _ (Refl.lit _)    = True
     auditPattern _ (Refl.dot _)    = False
-    auditPattern wl (Refl.proj f) =
-      nameMember f wl &&
-      (primQNameEquality f (quote Haskell.Prelude._×_.fst) ||
-       primQNameEquality f (quote Haskell.Prelude._×_.snd))
+    auditPattern _ (Refl.proj _)   = False
     auditPattern _ (Refl.absurd _) = False
 
     auditPatterns : List Name -> List (Arg Refl.Pattern) -> Bool
@@ -4701,86 +4717,6 @@ module ReflectionAudit where
           (ccs , cok)            = auditClausesVec wl outerErased allowDup cs
       in (vecMax outerCs ccs , pok && bok && inOk && cok)
 
-  mutual
-    -- Structural audit without the lambda binder-count check. Used only to
-    -- distinguish nested affine-use failures from malformed reflected terms.
-    auditTermShape : List Name -> List Nat -> Term -> Bool
-    auditTermShape wl erasedIdxs (var _ es) =
-      auditElimsShape wl erasedIdxs es
-    auditTermShape wl erasedIdxs (con c es) =
-      nameMember c wl && isAllowedDataCon c &&
-      auditElimsShape wl erasedIdxs es
-    auditTermShape wl erasedIdxs (def f es) =
-      if nameMember f (copyEliminators learnerBendManifest)
-        then (let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-              in ok && nameMember f wl)
-        else if isRawDup f then False
-        else nameMember f wl && auditElimsShape wl erasedIdxs es
-    auditTermShape wl erasedIdxs (lam _ (Refl.abs _ body)) =
-      auditTermShape wl (shiftIdxs erasedIdxs) body
-    auditTermShape _ _ (pat-lam [] _) = False
-    auditTermShape wl erasedIdxs (pat-lam (c ∷ cs) es) =
-      auditElimsShape wl erasedIdxs es &&
-      auditClausesShape wl erasedIdxs (c ∷ cs)
-    auditTermShape _ _ (lit _) = True
-    auditTermShape _ _ (meta _ _) = False
-    auditTermShape _ _ unknown = False
-    auditTermShape _ _ (Refl.pi _ _) = False
-    auditTermShape _ _ (agda-sort _) = False
-
-    auditElimsShape : List Name -> List Nat -> List (Arg Term) -> Bool
-    auditElimsShape _ _ [] = True
-    auditElimsShape wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
-    ... | False = auditElimsShape wl erasedIdxs es
-    ... | True =
-      if (not (isVisibleArg info)) && isTypeLevelArg erasedIdxs term
-        then auditElimsShape wl erasedIdxs es
-        else auditTermShape wl erasedIdxs term &&
-             auditElimsShape wl erasedIdxs es
-
-    auditClausesShape : List Name -> List Nat -> List Clause -> Bool
-    auditClausesShape _ _ [] = True
-    auditClausesShape _ _ (absurd-clause _ _ ∷ _) = False
-    auditClausesShape wl outerErased (clause tel ps body ∷ cs) =
-      auditPatterns wl ps &&
-      let revTel = reverseList tel
-          innerErased =
-            appendNats (collectErasedIdxs zero revTel)
-              (shiftNIdxs (listLen tel) outerErased)
-      in auditTermShape wl innerErased body &&
-         auditClausesShape wl outerErased cs
-
-    -- Pattern-only traversal, so an inner pat-lam rejection is reported
-    -- separately from ordinary body/reference failure.
-    patternAuditTerm : List Name -> Term -> Bool
-    patternAuditTerm wl (var _ es) = patternAuditElims wl es
-    patternAuditTerm wl (con _ es) = patternAuditElims wl es
-    patternAuditTerm wl (def _ es) = patternAuditElims wl es
-    patternAuditTerm wl (lam _ (Refl.abs _ body)) =
-      patternAuditTerm wl body
-    patternAuditTerm _ (pat-lam [] _) = False
-    patternAuditTerm wl (pat-lam (c ∷ cs) es) =
-      patternAuditElims wl es && patternAuditClauses wl (c ∷ cs)
-    patternAuditTerm _ (lit _) = True
-    patternAuditTerm _ (meta _ _) = True
-    patternAuditTerm _ unknown = True
-    patternAuditTerm _ (Refl.pi _ _) = True
-    patternAuditTerm _ (agda-sort _) = True
-
-    patternAuditElims : List Name -> List (Arg Term) -> Bool
-    patternAuditElims _ [] = True
-    patternAuditElims wl (arg info term ∷ es) with isRuntimeArg info
-    ... | False = patternAuditElims wl es
-    ... | True = patternAuditTerm wl term && patternAuditElims wl es
-
-    patternAuditClauses : List Name -> List Clause -> Bool
-    patternAuditClauses _ [] = True
-    patternAuditClauses _ (absurd-clause _ _ ∷ _) = False
-    patternAuditClauses wl (clause _ ps body ∷ cs) =
-      auditPatterns wl ps &&
-      patternAuditTerm wl body &&
-      patternAuditClauses wl cs
-
   mergeOcc : Occur -> Occur -> Occur
   mergeOcc □ □ = □
   mergeOcc _ _ = ■
@@ -4805,16 +4741,9 @@ module ReflectionAudit where
         revTel                 = reverseList tel
         erasedIdxs             = collectErasedIdxs zero revTel
         (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
-        shapeOK                = auditTermShape wl erasedIdxs body
-        nestedPatternsOK       = patternAuditTerm wl body
         (_ , (inOk , remCs))   = peelTel revTel bcs
     in if not pok then suc zero
-       else if not bok then
-         if not nestedPatternsOK then
-           suc (suc (suc (suc (suc (suc (suc zero))))))
-         else if shapeOK then
-           suc (suc (suc (suc (suc (suc zero)))))
-         else suc (suc zero)
+       else if not bok then suc (suc zero)
        else if not inOk then suc (suc (suc zero))
        else if not (allZeroCounts remCs) then suc (suc (suc (suc zero)))
        else zero
@@ -4832,9 +4761,7 @@ module ReflectionAudit where
   clauseAuditStatusMessage (suc (suc zero)) = "body/reference audit"
   clauseAuditStatusMessage (suc (suc (suc zero))) = "affine binder-use limit"
   clauseAuditStatusMessage (suc (suc (suc (suc zero)))) = "unconsumed outer occurrence"
-  clauseAuditStatusMessage (suc (suc (suc (suc (suc zero))))) = "absurd clause"
-  clauseAuditStatusMessage (suc (suc (suc (suc (suc (suc zero)))))) = "nested affine binder-use limit"
-  clauseAuditStatusMessage _ = "nested pattern audit"
+  clauseAuditStatusMessage _ = "absurd clause"
 
   auditTopClausesAcc : List Name -> Bool -> List Occur -> List Clause -> (List Occur × Bool)
   auditTopClausesAcc _ _ acc [] = (acc , True)
