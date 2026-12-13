@@ -4832,8 +4832,7 @@ module ReflectionAudit where
       auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
-        then (let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-              in ok && nameMember f wl)
+        then auditCopyPairShape wl erasedIdxs es && nameMember f wl
         else if isRawDup f then False
         else nameMember f wl && auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (lam _ (Refl.abs _ body)) =
@@ -4857,6 +4856,28 @@ module ReflectionAudit where
         then auditElimsShape wl erasedIdxs es
         else auditTermShape wl erasedIdxs term &&
              auditElimsShape wl erasedIdxs es
+
+    {-
+      Structural copy-boundary check. Unlike auditCopyPairSpine, this does not
+      run affine binder counts inside the continuation; auditTermVec owns that.
+    -}
+    auditCopyPairShape : List Name -> List Nat -> List (Arg Term) -> Bool
+    auditCopyPairShape _ _ [] = False
+    auditCopyPairShape wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
+    ... | False = auditCopyPairShape wl erasedIdxs es
+    ... | True with isVisibleArg info
+    ...   | False =
+      isTypeLevelArg erasedIdxs term &&
+      auditCopyPairShape wl erasedIdxs es
+    ...   | True =
+      auditCopyArgumentShape wl erasedIdxs term &&
+      auditElimsShape wl erasedIdxs es
+
+    auditCopyArgumentShape : List Name -> List Nat -> Term -> Bool
+    auditCopyArgumentShape wl erasedIdxs (def adapter args) =
+      nameMember adapter wl && isRawDup adapter &&
+      auditElimsShape wl erasedIdxs args
+    auditCopyArgumentShape _ _ _ = False
 
     auditClausesShape : List Name -> List Nat -> List Clause -> Bool
     auditClausesShape _ _ [] = True
