@@ -2509,22 +2509,40 @@ minGruFrameForward params shape previousStates
 {-# COMPILE AGDA2HS minGruFrameForward #-}
 
 
+prependMinGruCache :
+  MinGruFrameCache ->
+  List ParamState × (List MinGruFrameCache × List Int) ->
+  List ParamState × (List MinGruFrameCache × List Int)
+prependMinGruCache cache (states , (caches , output)) =
+  states , (cache ∷ caches , output)
+
+{-# COMPILE AGDA2HS prependMinGruCache #-}
+
+minGruSequenceFromAfter :
+  List ParamState -> NetworkShape -> List MinGruFrame ->
+  List ParamState × (MinGruFrameCache × List Int) ->
+  List ParamState × (List MinGruFrameCache × List Int)
+minGruSequenceFromAfter params shape []
+  (nextStates , (cache , output)) =
+  nextStates , (cache ∷ [] , output)
+minGruSequenceFromAfter params shape (frame ∷ frames)
+  (nextStates , (cache , _)) =
+  prependMinGruCache cache
+    (minGruSequenceFromAfter params shape frames
+      (minGruFrameForward params shape nextStates frame))
+
+{-# COMPILE AGDA2HS minGruSequenceFromAfter #-}
+
 minGruSequenceFrom :
   List ParamState -> NetworkShape -> List (List Int) ->
   List MinGruFrame ->
   List (List Int) × (List MinGruFrameCache × List Int)
 minGruSequenceFrom _ _ states [] = states , ([] , [])
-minGruSequenceFrom params shape states (frame ∷ []) =
-  let frameResult = minGruFrameForward params shape states frame
-  in fst frameResult ,
-     (fst (snd frameResult) ∷ [] , snd (snd frameResult))
-minGruSequenceFrom params shape states (frame ∷ nextFrame ∷ frames) =
-  let frameResult = minGruFrameForward params shape states frame
-      restResult =
-        minGruSequenceFrom params shape (fst frameResult) (nextFrame ∷ frames)
-  in fst restResult ,
-     (fst (snd frameResult) ∷ fst (snd restResult) , snd (snd restResult))
+minGruSequenceFrom params shape states (frame ∷ frames) =
+  minGruSequenceFromAfter params shape frames
+    (minGruFrameForward params shape states frame)
 
+{-# COMPILE AGDA2HS minGruSequenceFrom #-}
 splitLastMinGruFrame :
   List MinGruFrame -> List MinGruFrame × MinGruFrame
 splitLastMinGruFrame [] = [] , MkMinGruFrame [] []
@@ -3872,6 +3890,8 @@ learnerBendManifest = record
       ∷ quote reverseMinGruListFrom
       ∷ quote reverseMinGruList
       ∷ quote minGruSequenceFrom
+      ∷ quote minGruSequenceFromAfter
+      ∷ quote prependMinGruCache
       ∷ quote splitLastMinGruFrame
       ∷ quote minGruDecodeActions
       ∷ quote minGruBackwardFrames
@@ -3977,6 +3997,8 @@ learnerBendManifest = record
       ∷ quote reverseMinGruListFrom
       ∷ quote reverseMinGruList
       ∷ quote minGruSequenceFrom
+      ∷ quote minGruSequenceFromAfter
+      ∷ quote prependMinGruCache
       ∷ quote splitLastMinGruFrame
       ∷ quote minGruDecodeActions
       ∷ quote minGruSequenceQValue
