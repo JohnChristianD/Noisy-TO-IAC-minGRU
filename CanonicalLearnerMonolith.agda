@@ -2,6 +2,7 @@
 --rewriting
 --confluence-check
 --no-eta-equality
+--erasure
 --prop
 --no-projection-like
 --no-fast-reduce
