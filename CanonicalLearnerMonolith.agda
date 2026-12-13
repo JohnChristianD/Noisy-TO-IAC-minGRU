@@ -2797,7 +2797,6 @@ minGruSequenceCotangents params shape frames action =
                 minGruBackwardFrames params shape frameCaches outputGradient
                   decoderParameterGradient))))
 
-{-# COMPILE AGDA2HS minGruSequenceFrom #-}
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
 {-# COMPILE AGDA2HS reverseMinGruListFrom #-}
 {-# COMPILE AGDA2HS reverseMinGruList #-}
