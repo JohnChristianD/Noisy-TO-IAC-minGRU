@@ -3951,6 +3951,10 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iIntegralInteger
       ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote Haskell.Prelude.iFractionalDouble
+      ∷ quote iNumDouble
+      ∷ quote iOrdDouble
+      ∷ quote iRealFracDouble
+      ∷ quote truncate
       ∷ quote Haskell.Prelude.Integer.pos
       ∷ quote Haskell.Prelude.Integer.negsuc
       ∷ quote primFloatNegate
@@ -4005,7 +4009,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote Haskell.Prelude.truncate
+      ∷ quote truncate
       ∷ quote Haskell.Prelude._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
@@ -4124,8 +4128,8 @@ learnerBendManifest = record
       ∷ quote iNumDouble
       ∷ quote Haskell.Prelude.iNumberDouble
       ∷ quote Haskell.Prelude.iEqDouble
-      ∷ quote Haskell.Prelude.iOrdDouble
-      ∷ quote Haskell.Prelude.iRealFracDouble
+      ∷ quote iOrdDouble
+      ∷ quote iRealFracDouble
       ∷ []
 
   ; trustedUniverses =
