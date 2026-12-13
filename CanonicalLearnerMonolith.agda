@@ -2080,41 +2080,22 @@ optimizerNoiseStream key0 key1 episode stepIndex site anti count =
   Compute the shared retention coefficient once; each coordinate then
   performs only the retention multiply and displacement subtraction.
 -}
-mutual
-  stoSignUpdateStream :
-    Int -> Integer -> Integer ->
-    List ParamState -> List Int -> NoiseStream ∞ -> List ParamState
-  stoSignUpdateStream _ _ _ [] _ _ = []
-  stoSignUpdateStream beta2 l2Retention l2StepNumerator
-    (p ∷ ps) gradients noiseStream =
-    stoSignUpdateAfterParam
-      beta2 l2Retention l2StepNumerator p ps gradients noiseStream
-
-  stoSignUpdateAfterParam :
-    Int -> Integer -> Integer ->
-    ParamState -> List ParamState -> List Int ->
-    NoiseStream ∞ -> List ParamState
-  stoSignUpdateAfterParam _ _ _ _ _ [] _ = []
-  stoSignUpdateAfterParam beta2 l2Retention l2StepNumerator p ps
-    (gradient ∷ gradients) noiseStream =
-    stoSignUpdateAfterGradient
-      beta2 l2Retention l2StepNumerator p ps gradient gradients noiseStream
-
-  stoSignUpdateAfterGradient :
-    Int -> Integer -> Integer ->
-    ParamState -> List ParamState -> Int -> List Int ->
-    NoiseStream ∞ -> List ParamState
-  stoSignUpdateAfterGradient _ _ _ _ _ _ _ NoiseNil = []
-  stoSignUpdateAfterGradient beta2 l2Retention l2StepNumerator p ps
-    gradient gradients (NoiseCons noise tail) =
-    withParam p (λ weight trace oldEnvelope →
-      let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
-          direction = fixedAdd gradient (fixedMul envelope noise)
-          nextWeight =
-            fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
-      in MkParam nextWeight trace envelope ∷
-         stoSignUpdateStream beta2 l2Retention l2StepNumerator
-           ps gradients (force (tail tt)))
+stoSignUpdateStream :
+  Int -> Integer -> Integer ->
+  List ParamState -> List Int -> NoiseStream ∞ -> List ParamState
+stoSignUpdateStream _ _ _ [] _ _ = []
+stoSignUpdateStream _ _ _ (_ ∷ _) [] _ = []
+stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) NoiseNil = []
+stoSignUpdateStream beta2 l2Retention l2StepNumerator
+  (p ∷ ps) (gradient ∷ gradients) (NoiseCons noise tail) =
+  withParam p (λ weight trace oldEnvelope →
+    let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
+        direction = fixedAdd gradient (fixedMul envelope noise)
+        nextWeight =
+          fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
+    in MkParam nextWeight trace envelope ∷
+       stoSignUpdateStream beta2 l2Retention l2StepNumerator
+         ps gradients (force (tail tt)))
 
 uniformForPolicy :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Int
@@ -2128,8 +2109,6 @@ uniformForPolicy key0 key1 episode stepIndex site anti =
 {-# COMPILE AGDA2HS modelNoiseVector #-}
 
 {-# COMPILE AGDA2HS stoSignUpdateStream #-}
-{-# COMPILE AGDA2HS stoSignUpdateAfterParam #-}
-{-# COMPILE AGDA2HS stoSignUpdateAfterGradient #-}
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
 
@@ -3650,8 +3629,6 @@ learnerBendManifest = record
       ∷ quote philoxThirdWord
       ∷ quote philoxFourthWord
       ∷ quote stoSignUpdateStream
-      ∷ quote stoSignUpdateAfterParam
-      ∷ quote stoSignUpdateAfterGradient
       ∷ quote listLengthNat
       ∷ quote philox4x32Ten
       ∷ quote philoxWordsToInt
