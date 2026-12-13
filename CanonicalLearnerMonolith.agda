@@ -1795,7 +1795,9 @@ kellyLogGrowth fraction simpleReturn =
 normalPolarTry : Int -> Int -> Bool × (Int × Int)
 normalPolarTry u v =
   let radius = fixedAdd (fixedMul u u) (fixedMul v v)
-  in if radius <= fixedZero || radius >= fixedOne then
+  in if radius <= fixedZero then
+       (False , (fixedZero , fixedZero))
+     else if fixedOne <= radius then
        (False , (fixedZero , fixedZero))
      else
        let radialScale =
