@@ -113,6 +113,16 @@ jobs:
             assertEqual "Kelly uses native log1p"
               (Learner.kellyLogGrowth Learner.fixedOne Learner.fixedOne)
               2977044471
+            assertEqual "antithetic zero maps to largest half-open unit"
+              (Learner.antitheticUnitFixed 0)
+              (Learner.fixedSub Learner.fixedOne 1)
+            assertEqual "antithetic largest unit maps to zero"
+              (Learner.antitheticUnitFixed
+                (Learner.fixedSub Learner.fixedOne 1)) 0
+            assertEqual "antithetic unit reflection is involutive"
+              (Learner.antitheticUnitFixed
+                (Learner.antitheticUnitFixed (Learner.fixedRatio 1 3)))
+              (Learner.fixedRatio 1 3)
 
             let negativePrimal = negate Learner.fixedOne
                 pufferCandidateValue = Learner.pufferCandidateAff
