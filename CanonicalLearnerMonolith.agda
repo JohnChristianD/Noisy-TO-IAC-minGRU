@@ -5138,6 +5138,36 @@ module ReflectionAudit where
   occurrenceErrorParts (■ ∷ occs) =
     strErr " [exactly-one]" ∷ occurrenceErrorParts occs
 
+  auditClauseErrorParts :
+    List Name -> Bool -> List Nat ->
+    List (Σ ReflString (\ _ -> Arg Refl.Type)) ->
+    List (Arg Refl.Pattern) -> Term -> List Refl.ErrorPart
+  auditClauseErrorParts wl allowDup outerCopyable tel ps body =
+    let revTel = reverseList tel
+        erasedIdxs = collectErasedIdxs zero revTel
+        copyableIdxs =
+          appendNats (collectCopyableIdxs zero revTel)
+            (shiftNIdxs (listLen tel) outerCopyable)
+        (bcs , bok) = auditTermVec wl erasedIdxs copyableIdxs allowDup body
+        (_ , (inOk , remCs)) = peelTel revTel bcs
+    in appendList
+         (if auditPatterns wl ps then [] else strErr " [patterns]" ∷ [])
+         (appendList
+           (if bok then [] else strErr " [body]" ∷ [])
+           (appendList
+             (if inOk then [] else strErr " [binder-count]" ∷ [])
+             (if allZeroCounts remCs then [] else strErr " [outer-count]" ∷ [])))
+
+  auditTopClauseErrorParts :
+    List Name -> Bool -> List Clause -> List Refl.ErrorPart
+  auditTopClauseErrorParts _ _ [] = strErr " [no-clauses]" ∷ []
+  auditTopClauseErrorParts _ _ (absurd-clause _ _ ∷ _) =
+    strErr " [absurd-clause]" ∷ []
+  auditTopClauseErrorParts wl allowDup (clause tel ps body ∷ cs) =
+    appendList
+      (auditClauseErrorParts wl allowDup [] tel ps body)
+      (auditTopClauseErrorParts wl allowDup cs)
+
   auditTopClauses : List Name -> Bool -> List Clause -> (List Occur × Bool)
   auditTopClauses _ _ [] = ([] , False)
   auditTopClauses _ _ (absurd-clause _ _ ∷ _) = ([] , False)
@@ -5417,7 +5447,9 @@ module ReflectionAudit where
                  typeError
                    (strErr "Affine-use violation in " ∷
                     strErr (primShowQName fn) ∷
-                    occurrenceErrorParts occs)
+                    appendList (occurrenceErrorParts occs)
+                      (auditTopClauseErrorParts wl
+                        (isPrimitiveCopyBoundary fn) cs))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
