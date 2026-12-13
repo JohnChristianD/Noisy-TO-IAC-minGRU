@@ -3647,6 +3647,7 @@ learnerBendManifest = record
       ∷ quote xorBit32
       ∷ quote word32
       ∷ quote Haskell.Prelude.integerToWord
+       ∷ quote Haskell.Prim.Tuple._,_
        ∷ quote Agda.Builtin.Word.Word64
       ∷ quote word32Nat
       ∷ quote word32Odd
@@ -4124,6 +4125,7 @@ learnerBendManifest = record
       ∷ quote tt
       ∷ quote []
       ∷ quote _∷_
+       ∷ quote Haskell.Prim.Tuple._,_
       ∷ quote MkAffPair
       ∷ quote MkHyper
       ∷ quote MkNetworkShape
