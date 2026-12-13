@@ -2559,8 +2559,9 @@ minGruSequenceQValues params shape frames actions =
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
     (λ _ (_ , output) ->
       withPair (splitLastMinGruFrame frames)
-        (λ _ (MkMinGruFrame _ noise) ->
-          minGruDecodeActions params shape noise output actions))
+        (λ _ lastFrame ->
+          withMinGruFrame lastFrame (λ _ noise ->
+            minGruDecodeActions params shape noise output actions)))
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
@@ -2726,15 +2727,16 @@ minGruFrameBackward :
   List (List Int) -> List Int -> List Int ->
   List (List Int) × List Int
 minGruFrameBackward params shape
-  (MkMinGruFrameCache (MkMinGruFrame _ noise) encoderCache layerCaches)
+  (MkMinGruFrameCache frame encoderCache layerCaches)
   stateGradients outputGradient parameterGradient =
-  withPair
-    (minGruBackwardLayers params shape noise layerCaches stateGradients
-      outputGradient parameterGradient)
-    (λ previousStateGradients (encoderGradient , nextParameterGradient) ->
-      (previousStateGradients ,
-        encoderBackward params shape noise encoderCache encoderGradient
-          nextParameterGradient))
+  withMinGruFrame frame (λ _ noise ->
+    withPair
+      (minGruBackwardLayers params shape noise layerCaches stateGradients
+        outputGradient parameterGradient)
+      (λ previousStateGradients (encoderGradient , nextParameterGradient) ->
+        (previousStateGradients ,
+          encoderBackward params shape noise encoderCache encoderGradient
+            nextParameterGradient)))
 
 minGruBackwardFramesFrom :
   List ParamState -> NetworkShape -> List MinGruFrameCache ->
@@ -2767,15 +2769,16 @@ minGruSequenceCotangents params shape frames action =
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
     (λ _ (frameCaches , output) ->
       withPair (splitLastMinGruFrame frames)
-        (λ _ (MkMinGruFrame _ noise) ->
-          withPair
-            (linearBackward params noise (networkDecoderOffset shape)
-              (networkHiddenDim shape) action output (fixedOne ∷ [])
-              (listZerosFixed (networkHiddenDim shape))
-              (listZerosFixed (listLengthNat params)))
-            (λ outputGradient decoderParameterGradient ->
-              minGruBackwardFrames params shape frameCaches outputGradient
-                decoderParameterGradient)))
+        (λ _ lastFrame ->
+          withMinGruFrame lastFrame (λ _ noise ->
+            withPair
+              (linearBackward params noise (networkDecoderOffset shape)
+                (networkHiddenDim shape) action output (fixedOne ∷ [])
+                (listZerosFixed (networkHiddenDim shape))
+                (listZerosFixed (listLengthNat params)))
+              (λ outputGradient decoderParameterGradient ->
+                minGruBackwardFrames params shape frameCaches outputGradient
+                  decoderParameterGradient))))
 
 {-# COMPILE AGDA2HS minGruSequenceFrom #-}
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
