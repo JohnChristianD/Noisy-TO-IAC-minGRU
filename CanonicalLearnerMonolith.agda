@@ -2557,12 +2557,6 @@ minGruDecodeActions params shape noise output (action ∷ actions) =
     (networkHiddenDim shape) action output ∷
   minGruDecodeActions params shape noise output actions
 
-minGruSequenceQValue :
-  List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
-minGruSequenceQValue params shape frames action =
-  listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames (action ∷ []))
-
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame -> List Nat ->
   List Int
@@ -2573,6 +2567,12 @@ minGruSequenceQValues params shape frames actions =
       withPair (splitLastMinGruFrame frames)
         (λ _ (MkMinGruFrame _ noise) ->
           minGruDecodeActions params shape noise output actions))
+
+minGruSequenceQValue :
+  List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
+minGruSequenceQValue params shape frames action =
+  listAtFixed zero fixedZero
+    (minGruSequenceQValues params shape frames (action ∷ []))
 
 minGruCellBackwardUnit :
   Int -> Int -> Int -> Int -> Int -> Int -> Int ->
@@ -2702,11 +2702,11 @@ minGruBackwardLayersFrom params shape noise
   withPair
     (minGruLayerBackward params shape noise cache stateGradient
       outputGradient parameterGradient)
-    (λ previousStateGradient (inputGradient nextParameterGradient) ->
+    (λ previousStateGradient (inputGradient , nextParameterGradient) ->
       withPair
         (minGruBackwardLayersFrom params shape noise caches stateGradients
           inputGradient nextParameterGradient)
-        (λ previousStateGradients (encoderGradient finalParameterGradient) ->
+        (λ previousStateGradients (encoderGradient , finalParameterGradient) ->
           (previousStateGradient ∷ previousStateGradients ,
             (encoderGradient , finalParameterGradient))))
 minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
@@ -2723,7 +2723,7 @@ minGruBackwardLayers params shape noise layerCaches stateGradients
       (reverseMinGruList layerCaches)
       (reverseMinGruList stateGradients)
       outputGradient parameterGradient)
-    (λ reversedPreviousStateGradients (encoderGradient finalParameterGradient) ->
+    (λ reversedPreviousStateGradients (encoderGradient , finalParameterGradient) ->
       (reverseMinGruList reversedPreviousStateGradients ,
         (encoderGradient , finalParameterGradient)))
 
@@ -2737,7 +2737,7 @@ minGruFrameBackward params shape
   withPair
     (minGruBackwardLayers params shape noise layerCaches stateGradients
       outputGradient parameterGradient)
-    (λ previousStateGradients (encoderGradient nextParameterGradient) ->
+    (λ previousStateGradients (encoderGradient , nextParameterGradient) ->
       (previousStateGradients ,
         encoderBackward params shape noise encoderCache encoderGradient
           nextParameterGradient))
