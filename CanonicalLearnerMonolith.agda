@@ -2738,6 +2738,14 @@ minGruLayerBackward params shape noise
               (previousGradient ,
                 (combinedInputGradient , nextParameterGradient)))))
 
+minGruBackwardLayersAfterRecursive :
+  List Int -> List (List Int) × (List Int × List Int) ->
+  List (List Int) × (List Int × List Int)
+minGruBackwardLayersAfterRecursive previousStateGradient
+  (previousStateGradients , (encoderGradient , finalParameterGradient)) =
+  (previousStateGradient ∷ previousStateGradients ,
+    (encoderGradient , finalParameterGradient))
+
 minGruBackwardLayersFrom :
   List ParamState -> NetworkShape -> List Int ->
   List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
@@ -2751,12 +2759,9 @@ minGruBackwardLayersFrom params shape noise
     (minGruLayerBackward params shape noise cache stateGradient
       outputGradient parameterGradient)
     (λ previousStateGradient (inputGradient , nextParameterGradient) ->
-      withPair
+      minGruBackwardLayersAfterRecursive previousStateGradient
         (minGruBackwardLayersFrom params shape noise caches stateGradients
-          inputGradient nextParameterGradient)
-        (λ previousStateGradients (encoderGradient , finalParameterGradient) ->
-          (previousStateGradient ∷ previousStateGradients ,
-            (encoderGradient , finalParameterGradient))))
+          inputGradient nextParameterGradient))
 minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
   [] , (outputGradient , parameterGradient)
 
@@ -2870,6 +2875,7 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS minGruCellBackwardUnit #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
 {-# COMPILE AGDA2HS minGruLayerBackward #-}
+{-# COMPILE AGDA2HS minGruBackwardLayersAfterRecursive #-}
 {-# COMPILE AGDA2HS minGruBackwardLayersFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardLayers #-}
 {-# COMPILE AGDA2HS minGruFrameBackwardAfterLayers #-}
@@ -3960,6 +3966,7 @@ learnerBendManifest = record
       ∷ quote minGruFrameForwardAfterEncoder
       ∷ quote minGruFrameForward
       ∷ quote minGruCellBackwardUnit
+      ∷ quote minGruBackwardLayersAfterRecursive
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
       ∷ quote minGruFrameBackwardAfterFrame
