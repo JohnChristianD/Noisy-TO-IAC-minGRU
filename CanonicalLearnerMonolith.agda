@@ -3465,7 +3465,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.quot
       ∷ quote if_then_else_
-      ∷ quote Agda.Builtin.FromNat.Number.fromNat
+      ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
       ∷ quote philoxFirstWord
@@ -3584,7 +3584,7 @@ learnerBendManifest = record
       ∷ quote initialParamStates
       ∷ quote natLeBool
       ∷ quote (Haskell.Prim.Bool._&&_)
-      ∷ quote Agda.Builtin.FromNat.Number.fromNat
+      ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prim.iNumberNat
       ∷ quote natTokens
       ∷ quote divMod20
