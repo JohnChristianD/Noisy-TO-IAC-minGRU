@@ -2631,6 +2631,7 @@ minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
   split2 dupInt gatePre (λ gateValueInput gateSlopeInput →
   split2 dupInt highwayPre (λ highwayValueInput highwaySlopeInput →
   split2 dupInt previous (λ previousForState previousForGate →
+  split2 dupInt previousForState (λ previousForStateAdd previousForStateSub →
   split2 dupInt candidateValueInput (λ candidateForState candidateForGate →
   split2 dupInt (pufferCandidateSlope candidateSlopeInput)
     (λ candidateSlope _ →
@@ -2647,9 +2648,9 @@ minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
   split2 dupInt outputRest (λ outputForInput outputForHighway →
     let candidate = pufferCandidateAff candidateForState
         nextState =
-          fixedAdd previousForState
+          fixedAdd previousForStateAdd
             (fixedMul gateForState
-              (fixedSub candidate previousForState))
+              (fixedSub candidate previousForStateSub))
         totalStateGradient =
           fixedAdd stateGradient
             (fixedMul outputForState highwayForState)
@@ -2676,7 +2677,7 @@ minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
                    )
                  )
                ))
-  ))))))))))))))
+  )))))))))))))))
 
 minGruCellBackwardUnits :
   List Int -> List Int -> List Int -> List Int -> List Int ->
