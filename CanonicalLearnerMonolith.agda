@@ -4157,6 +4157,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iOrdInt
        ∷ quote Haskell.Prelude.iIntegralInt
        ∷ quote Haskell.Prelude.iIntegralInteger
+       ∷ quote Haskell.Prelude.iNumInteger
        ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.iNumDouble
       ∷ quote Haskell.Prelude.iNumberDouble
