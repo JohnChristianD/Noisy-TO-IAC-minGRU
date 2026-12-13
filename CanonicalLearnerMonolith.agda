@@ -2560,7 +2560,6 @@ minGruLayersForward params shape noise layer
           previousStates output)
         (λ nextStates (caches , finalOutput) ->
           (nextState ∷ nextStates , (cache ∷ caches , finalOutput))))
-minGruLayersForward _ _ _ _ _ input = [] , ([] , input)
 
 minGruInitialStates : NetworkShape -> List (List Int)
 minGruInitialStates shape =
@@ -3667,6 +3666,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote natTokens
       ∷ quote divMod20
