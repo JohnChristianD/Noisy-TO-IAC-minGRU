@@ -3997,7 +3997,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Integer.negsuc
       ∷ quote primFloatNegate
       ∷ quote primNatToFloat
-quote fixedExp
+      ∷ quote fixedExp
       ∷ quote fixedLog
       ∷ quote fixedLog1pFallback
       ∷ quote absAff
