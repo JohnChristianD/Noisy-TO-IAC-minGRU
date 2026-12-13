@@ -2472,43 +2472,21 @@ minGruLayerForward params shape noise layer previous input =
              (nextStates ,
               (output , MkMinGruLayerCache layer input previous projection))))
 
-minGruLayersForwardFinish :
-  List Int -> MinGruLayerCache ->
-  List (List Int) × (List MinGruLayerCache × List Int) ->
+minGruLayersForward :
+  List ParamState -> NetworkShape -> List Int -> Nat ->
+  List (List Int) -> List Int ->
   List (List Int) × (List MinGruLayerCache × List Int)
-minGruLayersForwardFinish nextState cache
-  (nextStates , (caches , finalOutput)) =
-  (nextState ∷ nextStates , (cache ∷ caches , finalOutput))
-
-{-# COMPILE AGDA2HS minGruLayersForwardFinish #-}
-
-mutual
-  minGruLayersForward :
-    List ParamState -> NetworkShape -> List Int -> Nat ->
-    List (List Int) -> List Int ->
-    List (List Int) × (List MinGruLayerCache × List Int)
-  minGruLayersForward _ _ _ _ [] input = [] , ([] , input)
-  minGruLayersForward params shape noise layer
-    (previous ∷ previousStates) input =
-    minGruLayersForwardContinue params shape noise layer
-      (previous ∷ previousStates) input
-      (minGruLayerForward params shape noise layer previous input)
-
-  minGruLayersForwardContinue :
-    List ParamState -> NetworkShape -> List Int -> Nat ->
-    List (List Int) -> List Int ->
-    List Int × (List Int × MinGruLayerCache) ->
-    List (List Int) × (List MinGruLayerCache × List Int)
-  minGruLayersForwardContinue params shape noise layer
-    (previous ∷ previousStates) input
-    (nextState , (output , cache)) =
-    minGruLayersForwardFinish nextState cache
-      (minGruLayersForward params shape noise (suc layer)
-        previousStates output)
-  minGruLayersForwardContinue _ _ _ _ [] input _ = [] , ([] , input)
+minGruLayersForward _ _ _ _ [] input = [] , ([] , input)
+minGruLayersForward params shape noise layer
+  (previous ∷ previousStates) input =
+  let (nextState , (output , cache)) =
+        minGruLayerForward params shape noise layer previous input
+      (nextStates , (caches , finalOutput)) =
+        minGruLayersForward params shape noise (suc layer)
+          previousStates output
+  in (nextState ∷ nextStates , (cache ∷ caches , finalOutput))
 
 {-# COMPILE AGDA2HS minGruLayersForward #-}
-{-# COMPILE AGDA2HS minGruLayersForwardContinue #-}
 minGruInitialStates : NetworkShape -> List (List Int)
 minGruInitialStates shape =
   networkReplicateIntList (networkRecurrentLayers shape)
@@ -3917,8 +3895,6 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ quote minGruForwardUnits
       ∷ quote minGruLayerForward
-      ∷ quote minGruLayersForwardFinish
-      ∷ quote minGruLayersForwardContinue
       ∷ quote minGruLayersForward
       ∷ quote minGruInitialStates
       ∷ quote minGruFrameForwardAfterLayers
