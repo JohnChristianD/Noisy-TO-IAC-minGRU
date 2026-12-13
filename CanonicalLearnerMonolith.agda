@@ -2507,16 +2507,296 @@ minGruFrameForward params shape previousStates
              encoderCache layerCaches , output))))
 
 {-# COMPILE AGDA2HS minGruFrameForward #-}
-{-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
-{-# COMPILE AGDA2HS minGruLayerBackward #-}
-{-# COMPILE AGDA2HS minGruBackwardLayers #-}
-{-# COMPILE AGDA2HS reverseMinGruListFrom #-}
-{-# COMPILE AGDA2HS reverseMinGruList #-}
+
+
+pufferCandidateSlopeAff : Int -> Int
+pufferCandidateSlopeAff x =
+  if x < fixedZero then sigmoidSlopeAff x else fixedOne
+
+{-# COMPILE AGDA2HS pufferCandidateSlopeAff #-}
+
+minGruSequenceFrom :
+  List ParamState -> NetworkShape -> List (List Int) ->
+  List MinGruFrame ->
+  List (List Int) × (List MinGruFrameCache × List Int)
+minGruSequenceFrom _ _ states [] = states , ([] , [])
+minGruSequenceFrom params shape states (frame ∷ []) =
+  withPair (minGruFrameForward params shape states frame)
+    (λ nextStates (cache , output) ->
+      (nextStates , (cache ∷ [] , output)))
+minGruSequenceFrom params shape states (frame ∷ nextFrame ∷ frames) =
+  withPair (minGruFrameForward params shape states frame)
+    (λ nextStates (cache , _) ->
+      withPair
+        (minGruSequenceFrom params shape nextStates (nextFrame ∷ frames))
+        (λ finalStates (caches , finalOutput) ->
+          (finalStates , (cache ∷ caches , finalOutput)))
+
+splitLastMinGruFrame :
+  List MinGruFrame -> List MinGruFrame × MinGruFrame
+splitLastMinGruFrame [] = [] , MkMinGruFrame [] []
+splitLastMinGruFrame (frame ∷ []) = [] , frame
+splitLastMinGruFrame (frame ∷ frames) =
+  withPair (splitLastMinGruFrame frames)
+    (λ prefix lastFrame -> (frame ∷ prefix , lastFrame))
+
+reverseMinGruListFrom : ∀ {a : Set} -> List a -> List a -> List a
+reverseMinGruListFrom [] reversed = reversed
+reverseMinGruListFrom (value ∷ values) reversed =
+  reverseMinGruListFrom values (value ∷ reversed)
+
+reverseMinGruList : ∀ {a : Set} -> List a -> List a
+reverseMinGruList values = reverseMinGruListFrom values []
+
+minGruDecodeActions :
+  List ParamState -> NetworkShape -> List Int -> List Int ->
+  List Nat -> List Int
+minGruDecodeActions _ _ _ _ [] = []
+minGruDecodeActions params shape noise output (action ∷ actions) =
+  linearRow params noise (networkDecoderOffset shape)
+    (networkHiddenDim shape) action output ∷
+  minGruDecodeActions params shape noise output actions
+
+minGruSequenceQValue :
+  List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
+minGruSequenceQValue params shape frames action =
+  listAtFixed zero fixedZero
+    (minGruSequenceQValues params shape frames (action ∷ []))
+
+minGruSequenceQValues :
+  List ParamState -> NetworkShape -> List MinGruFrame -> List Nat ->
+  List Int
+minGruSequenceQValues params shape frames actions =
+  withPair
+    (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
+    (λ _ (_ , output) ->
+      withPair (splitLastMinGruFrame frames)
+        (λ _ (MkMinGruFrame _ noise) ->
+          minGruDecodeActions params shape noise output actions))
+
+minGruCellBackwardUnit :
+  Int -> Int -> Int -> Int -> Int -> Int -> Int ->
+  Int × (Int × (Int × (Int × Int)))
+minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
+  stateGradient outputGradient =
+  split2 dupInt candidatePre (λ candidateValueInput candidateSlopeInput →
+  split2 dupInt gatePre (λ gateValueInput gateSlopeInput →
+  split2 dupInt highwayPre (λ highwayValueInput highwaySlopeInput →
+  split2 dupInt previous (λ previousForState previousForGate →
+  split2 dupInt candidateValueInput (λ candidateForState candidateForGate →
+  split2 dupInt (pufferCandidateSlopeAff candidateSlopeInput)
+    (λ candidateSlope _ →
+  split2 dupInt (sigmoidAff gateValueInput)
+    (λ gateForState gateRest →
+  split2 dupInt gateRest (λ gateForPrevious gateForCandidate →
+  split2 dupInt (sigmoidSlopeAff gateSlopeInput)
+    (λ gateSlope _ →
+  split2 dupInt (sigmoidAff highwayValueInput)
+    (λ highwayForState highwayForInput →
+  split2 dupInt (sigmoidSlopeAff highwaySlopeInput)
+    (λ highwaySlope _ →
+  split2 dupInt outputGradient (λ outputForState outputRest →
+  split2 dupInt outputRest (λ outputForInput outputForHighway →
+    let candidate = pufferCandidateAff candidateForState
+        nextState =
+          fixedAdd previousForState
+            (fixedMul gateForState
+              (fixedSub candidate previousForState))
+        totalStateGradient =
+          fixedAdd stateGradient
+            (fixedMul outputForState highwayForState)
+        inputGradient =
+          fixedMul outputForInput
+            (fixedSub fixedOne highwayForInput)
+        highwayGradient =
+          fixedMul outputForHighway
+            (fixedMul (fixedSub nextState input) highwaySlope)
+    in split2 dupInt totalStateGradient
+         (λ totalForCandidate totalRest →
+           split2 dupInt totalRest
+             (λ totalForGate totalForPrevious →
+               ( fixedMul totalForPrevious
+                   (fixedSub fixedOne gateForPrevious)
+               , ( inputGradient
+                 , ( fixedMul totalForCandidate
+                       (fixedMul gateForCandidate candidateSlope)
+                   , ( fixedMul totalForGate
+                         (fixedMul
+                           (fixedSub candidateForGate previousForGate)
+                           gateSlope)
+                     , highwayGradient )
+                   )
+                 )
+               ))
+  )))))))))))))
+
+minGruCellBackwardUnits :
+  List Int -> List Int -> List Int -> List Int -> List Int ->
+  List Int -> List Int ->
+  List Int × (List Int × (List Int × (List Int × List Int)))
+minGruCellBackwardUnits [] _ _ _ _ [] [] =
+  [] , ([] , ([] , ([] , [])))
+minGruCellBackwardUnits
+  (previous ∷ previousStates) (input ∷ inputs)
+  (candidatePre ∷ candidatePres) (gatePre ∷ gatePres)
+  (highwayPre ∷ highwayPres)
+  (stateGradient ∷ stateGradients)
+  (outputGradient ∷ outputGradients) =
+  withPair
+    (minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
+      stateGradient outputGradient)
+    (λ previousGradient
+       (inputGradient , (candidateGradient , (gateGradient , highwayGradient))) ->
+      withPair
+        (minGruCellBackwardUnits previousStates inputs candidatePres gatePres
+          highwayPres stateGradients outputGradients)
+        (λ previousGradients
+           (inputGradients , (candidateGradients , (gateGradients , highwayGradients))) ->
+          ( previousGradient ∷ previousGradients
+          , ( inputGradient ∷ inputGradients
+            , ( candidateGradient ∷ candidateGradients
+              , ( gateGradient ∷ gateGradients
+                , highwayGradient ∷ highwayGradients )
+              )
+            )
+          )))
+minGruCellBackwardUnits _ _ _ _ _ _ _ =
+  [] , ([] , ([] , ([] , [])))
+
+minGruLayerBackward :
+  List ParamState -> NetworkShape -> List Int -> MinGruLayerCache ->
+  List Int -> List Int -> List Int ->
+  List Int × (List Int × List Int)
+minGruLayerBackward params shape noise
+  (MkMinGruLayerCache layer input previous projection)
+  stateGradient outputGradient parameterGradient =
+  withPair (splitTriple (networkHiddenDim shape) projection)
+    (λ candidates (gates , highways) ->
+      withPair
+        (minGruCellBackwardUnits previous input candidates gates highways
+          stateGradient outputGradient)
+        (λ previousGradient
+           (inputGradient ,
+             (candidateGradient , (gateGradient , highwayGradient))) ->
+          let projectionGradient =
+                appendList candidateGradient
+                  (appendList gateGradient highwayGradient)
+          in withPair
+            (linearBackward params noise
+              (networkRecurrentOffset shape layer)
+              (networkHiddenDim shape) zero input projectionGradient
+              inputGradient parameterGradient)
+            (λ combinedInputGradient nextParameterGradient ->
+              (previousGradient ,
+                (combinedInputGradient , nextParameterGradient))))
+
+minGruBackwardLayersFrom :
+  List ParamState -> NetworkShape -> List Int ->
+  List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
+  List (List Int) × (List Int × List Int)
+minGruBackwardLayersFrom _ _ _ [] [] outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
+minGruBackwardLayersFrom params shape noise
+  (cache ∷ caches) (stateGradient ∷ stateGradients)
+  outputGradient parameterGradient =
+  withPair
+    (minGruLayerBackward params shape noise cache stateGradient
+      outputGradient parameterGradient)
+    (λ previousStateGradient (inputGradient nextParameterGradient) ->
+      withPair
+        (minGruBackwardLayersFrom params shape noise caches stateGradients
+          inputGradient nextParameterGradient)
+        (λ previousStateGradients (encoderGradient finalParameterGradient) ->
+          (previousStateGradient ∷ previousStateGradients ,
+            (encoderGradient , finalParameterGradient))))
+minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
+
+minGruBackwardLayers :
+  List ParamState -> NetworkShape -> List Int ->
+  List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
+  List (List Int) × (List Int × List Int)
+minGruBackwardLayers params shape noise layerCaches stateGradients
+  outputGradient parameterGradient =
+  withPair
+    (minGruBackwardLayersFrom params shape noise
+      (reverseMinGruList layerCaches)
+      (reverseMinGruList stateGradients)
+      outputGradient parameterGradient)
+    (λ reversedPreviousStateGradients (encoderGradient finalParameterGradient) ->
+      (reverseMinGruList reversedPreviousStateGradients ,
+        (encoderGradient , finalParameterGradient)))
+
+minGruFrameBackward :
+  List ParamState -> NetworkShape -> MinGruFrameCache ->
+  List (List Int) -> List Int -> List Int ->
+  List (List Int) × List Int
+minGruFrameBackward params shape
+  (MkMinGruFrameCache (MkMinGruFrame _ noise) encoderCache layerCaches)
+  stateGradients outputGradient parameterGradient =
+  withPair
+    (minGruBackwardLayers params shape noise layerCaches stateGradients
+      outputGradient parameterGradient)
+    (λ previousStateGradients (encoderGradient nextParameterGradient) ->
+      (previousStateGradients ,
+        encoderBackward params shape noise encoderCache encoderGradient
+          nextParameterGradient))
+
+minGruBackwardFramesFrom :
+  List ParamState -> NetworkShape -> List MinGruFrameCache ->
+  List (List Int) -> List Int -> List Int ->
+  List (List Int) × List Int
+minGruBackwardFramesFrom _ _ [] stateGradients _ parameterGradient =
+  stateGradients , parameterGradient
+minGruBackwardFramesFrom params shape (cache ∷ caches)
+  stateGradients outputGradient parameterGradient =
+  withPair
+    (minGruFrameBackward params shape cache stateGradients outputGradient
+      parameterGradient)
+    (λ previousStateGradients nextParameterGradient ->
+      minGruBackwardFramesFrom params shape caches previousStateGradients
+        (listZerosFixed (networkHiddenDim shape)) nextParameterGradient)
+
+minGruBackwardFrames :
+  List ParamState -> NetworkShape -> List MinGruFrameCache ->
+  List Int -> List Int -> List Int
+minGruBackwardFrames params shape frameCaches outputGradient parameterGradient =
+  snd
+    (minGruBackwardFramesFrom params shape
+      (reverseMinGruList frameCaches)
+      (minGruInitialStates shape) outputGradient parameterGradient)
+
+minGruSequenceCotangents :
+  List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> List Int
+minGruSequenceCotangents params shape frames action =
+  withPair
+    (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
+    (λ _ (frameCaches , output) ->
+      withPair (splitLastMinGruFrame frames)
+        (λ _ (MkMinGruFrame _ noise) ->
+          withPair
+            (linearBackward params noise (networkDecoderOffset shape)
+              (networkHiddenDim shape) action output (fixedOne ∷ [])
+              (listZerosFixed (networkHiddenDim shape))
+              (listZerosFixed (listLengthNat params)))
+            (λ outputGradient decoderParameterGradient ->
+              minGruBackwardFrames params shape frameCaches outputGradient
+                decoderParameterGradient)))
+
 {-# COMPILE AGDA2HS minGruSequenceFrom #-}
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
+{-# COMPILE AGDA2HS reverseMinGruListFrom #-}
+{-# COMPILE AGDA2HS reverseMinGruList #-}
 {-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
+{-# COMPILE AGDA2HS minGruCellBackwardUnit #-}
+{-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
+{-# COMPILE AGDA2HS minGruLayerBackward #-}
+{-# COMPILE AGDA2HS minGruBackwardLayersFrom #-}
+{-# COMPILE AGDA2HS minGruBackwardLayers #-}
+{-# COMPILE AGDA2HS minGruFrameBackward #-}
+{-# COMPILE AGDA2HS minGruBackwardFramesFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardFrames #-}
 {-# COMPILE AGDA2HS minGruSequenceCotangents #-}
 
