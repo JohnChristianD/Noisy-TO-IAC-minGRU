@@ -4870,6 +4870,57 @@ module ReflectionAudit where
       in auditTermShape wl innerErased body &&
          auditClausesShape wl outerErased cs
 
+    {-
+      Return the first rejected global head when the structural walk fails.
+      This is diagnostic only: acceptance remains governed by auditTermShape.
+    -}
+    auditTermShapeBadHeads : List Name -> List Nat -> Term -> List Name
+    auditTermShapeBadHeads wl erasedIdxs (var _ es) =
+      auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (con c es) =
+      if nameMember c wl && isAllowedDataCon c
+        then auditTermShapeBadElims wl erasedIdxs es
+        else c ∷ auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (def f es) =
+      if nameMember f (copyEliminators learnerBendManifest)
+        then
+          let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
+          in (if ok && nameMember f wl then [] else f ∷ []) ++
+             auditTermShapeBadElims wl erasedIdxs es
+        else if isRawDup f || not (nameMember f wl)
+          then f ∷ auditTermShapeBadElims wl erasedIdxs es
+          else auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (lam _ (Refl.abs _ body)) =
+      auditTermShapeBadHeads wl (shiftIdxs erasedIdxs) body
+    auditTermShapeBadHeads _ _ (pat-lam [] _) = []
+    auditTermShapeBadHeads wl erasedIdxs (pat-lam (c ∷ cs) es) =
+      auditTermShapeBadElims wl erasedIdxs es ++
+      auditTermShapeBadClauses wl erasedIdxs (c ∷ cs)
+    auditTermShapeBadHeads _ _ (lit _) = []
+    auditTermShapeBadHeads _ _ (meta _ _) = []
+    auditTermShapeBadHeads _ _ unknown = []
+    auditTermShapeBadHeads _ _ (Refl.pi _ _) = []
+    auditTermShapeBadHeads _ _ (agda-sort _) = []
+
+    auditTermShapeBadElims : List Name -> List Nat -> List (Arg Term) -> List Name
+    auditTermShapeBadElims _ _ [] = []
+    auditTermShapeBadElims wl erasedIdxs (arg info term ∷ es) =
+      if isRuntimeArg info
+        then auditTermShapeBadHeads wl erasedIdxs term ++
+             auditTermShapeBadElims wl erasedIdxs es
+        else auditTermShapeBadElims wl erasedIdxs es
+
+    auditTermShapeBadClauses : List Name -> List Nat -> List Clause -> List Name
+    auditTermShapeBadClauses _ _ [] = []
+    auditTermShapeBadClauses _ _ (absurd-clause _ _ ∷ _) = []
+    auditTermShapeBadClauses wl outerErased (clause tel _ body ∷ cs) =
+      let revTel = reverseList tel
+          innerErased =
+            appendNats (collectErasedIdxs zero revTel)
+              (shiftNIdxs (listLen tel) outerErased)
+      in auditTermShapeBadHeads wl innerErased body ++
+         auditTermShapeBadClauses wl outerErased cs
+
     -- Pattern-only traversal, so an inner pat-lam rejection is reported
     -- separately from ordinary body/reference failure.
     patternAuditTerm : List Name -> Term -> Bool
@@ -4946,6 +4997,15 @@ module ReflectionAudit where
   firstClauseAuditFailure wl allowDup (c ∷ cs) with clauseAuditStatus wl allowDup c
   ... | zero = firstClauseAuditFailure wl allowDup cs
   ... | failure = failure
+
+  firstClauseShapeBadHeads : List Name -> List Clause -> List Name
+  firstClauseShapeBadHeads _ [] = []
+  firstClauseShapeBadHeads wl (clause tel _ body ∷ cs) =
+    let erasedIdxs = collectErasedIdxs zero (reverseList tel)
+    in if auditTermShape wl erasedIdxs body
+         then firstClauseShapeBadHeads wl cs
+         else auditTermShapeBadHeads wl erasedIdxs body
+  firstClauseShapeBadHeads _ (absurd-clause _ _ ∷ _) = []
 
   clauseAuditStatusMessage : Nat -> ReflString
   clauseAuditStatusMessage zero = "none"
@@ -5192,7 +5252,10 @@ module ReflectionAudit where
                       (unlistedRefs wl refs) ++
                     (strErr "; audit stage: " ∷
                      strErr (clauseAuditStatusMessage
-                       (firstClauseAuditFailure wl (isPrimitiveCopyBoundary fn) cs)) ∷ []))
+                       (firstClauseAuditFailure wl (isPrimitiveCopyBoundary fn) cs)) ∷
+                     (strErr "; rejected shape heads: " ∷
+                      map (λ nm -> strErr (primShowQName nm))
+                        (firstClauseShapeBadHeads wl cs))))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
