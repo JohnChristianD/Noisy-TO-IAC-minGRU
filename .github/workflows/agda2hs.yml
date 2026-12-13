@@ -119,6 +119,49 @@ jobs:
               (pufferCotangent Learner.fixedOne)
               [Learner.fixedOne]
 
+            let reluExpr primal =
+                  Learner.CotRelu
+                    (Learner.CotVar Learner.CotIndexZero primal)
+                reluCotangent primal =
+                  Learner.iterativeCotangents
+                    (reluExpr primal) [0] Learner.fixedOne
+                maxExpr left right =
+                  Learner.CotMax
+                    (Learner.CotVar Learner.CotIndexZero left)
+                    (Learner.CotVar
+                      (Learner.CotIndexSuc Learner.CotIndexZero) right)
+                maxCotangent left right =
+                  Learner.iterativeCotangents
+                    (maxExpr left right) [0, 0] Learner.fixedOne
+            assertEqual "ReLU clamps negative primal"
+              (Learner.evalCotExpr (reluExpr (negate Learner.fixedOne)))
+              Learner.fixedZero
+            assertEqual "ReLU preserves positive primal"
+              (Learner.evalCotExpr (reluExpr Learner.fixedOne))
+              Learner.fixedOne
+            assertEqual "ReLU at zero has zero output"
+              (Learner.evalCotExpr (reluExpr Learner.fixedZero))
+              Learner.fixedZero
+            assertEqual "ReLU negative branch has zero cotangent"
+              (reluCotangent (negate Learner.fixedOne))
+              [Learner.fixedZero]
+            assertEqual "ReLU derivative at zero is zero"
+              (reluCotangent Learner.fixedZero)
+              [Learner.fixedZero]
+            assertEqual "ReLU positive branch has unit cotangent"
+              (reluCotangent Learner.fixedOne)
+              [Learner.fixedOne]
+            assertEqual "MaxPool returns larger right operand"
+              (Learner.evalCotExpr
+                (maxExpr (Learner.fixedRatio 1 2) Learner.fixedOne))
+              Learner.fixedOne
+            assertEqual "MaxPool tie selects first entity"
+              (maxCotangent Learner.fixedOne Learner.fixedOne)
+              [Learner.fixedOne, Learner.fixedZero]
+            assertEqual "MaxPool right winner receives cotangent only"
+              (maxCotangent Learner.fixedZero Learner.fixedOne)
+              [Learner.fixedZero, Learner.fixedOne]
+
             assertEqual
               "Philox4x32-10 zero counter/key"
               (Learner.philox4x32Core 0 0 0 0 0 0)
