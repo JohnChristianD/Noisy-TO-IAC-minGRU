@@ -239,6 +239,60 @@ jobs:
                   (Learner.optimizerNoiseStream 0 0 0 0 0 False 5)))
               [4724464025, 3865470567, 3865470567, 3865470567, 4724464025]
 
+            let pufferShape = Learner.MkNetworkShape 66 2 1 3
+                pufferParams =
+                  concatMap
+                    (\i ->
+                      let mean = if i == 2 || i == 96 then one else zero
+                      in [ Learner.MkParam mean zero zero
+                         , Learner.MkParam zero zero zero
+                         ])
+                    ([0..141] :: [Int])
+                pufferNoise = replicate 146 zero
+                pufferObservation =
+                  [zero, zero] ++ concatMap
+                    (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
+                    ([1..16] :: [Integer])
+                pufferPermutedObservation =
+                  [zero, zero] ++ concatMap
+                    (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
+                    ([16,15..1] :: [Integer])
+                pufferEncoding observation =
+                  map Learner.evalCotExpr
+                    (Learner.cotPufferMinimalEncoder
+                      pufferParams pufferNoise observation 2)
+                pufferEncoderExpr =
+                  case Learner.cotPufferMinimalEncoder
+                    pufferParams pufferNoise pufferObservation 2 of
+                    encoded:_ -> encoded
+                    [] -> error "Puffer entity encoder returned no features"
+                pufferEncoderCotangent =
+                  Learner.iterativeCotangents pufferEncoderExpr
+                    (replicate 284 zero) one
+            assertEqual "Puffer D=66 matrix weight order"
+              (Learner.networkMatrixSlots pufferShape) [96, 32, 6, 12]
+            assertEqual "Puffer D=66 sparse mask groups"
+              (Learner.networkMaskSlots pufferShape) [96, 32, 6, 4, 4, 4]
+            assertEqual "Puffer D=66 matrix fan-ins"
+              (Learner.networkMatrixFanIns pufferShape) [6, 16, 2, 2]
+            assertEqual "Puffer D=66 encoder weight offset"
+              (Learner.networkDecoderOffset pufferShape) 128
+            assertEqual "Puffer D=66 recurrent weight offset"
+              (Learner.networkRecurrentOffset pufferShape 0) 134
+            assertEqual "Puffer D=66 total weight count"
+              (Learner.networkWeightCount pufferShape) 146
+            assertEqual "Puffer D=66 noise vector follows matrix order"
+              (length (Learner.modelNoiseVector 0 0 0 0 0 pufferShape False)) 146
+            assertEqual "Puffer entity encoder is shared across point entities"
+              (pufferEncoding pufferObservation) [one, zero]
+            assertEqual "Puffer entity max-pool is point-permutation invariant"
+              (pufferEncoding pufferPermutedObservation)
+              (pufferEncoding pufferObservation)
+            assertEqual "Puffer entity encoder backprop reaches winning first-layer weight"
+              (pufferEncoderCotangent !! 4) one
+            assertEqual "Puffer entity encoder backprop reaches winning second-layer weight"
+              (pufferEncoderCotangent !! 192) one
+
             let shape = Learner.MkNetworkShape 3 2 2 4
                 quarter = Learner.fixedRatio 1 4
                 negativeHalf = Learner.fixedRatio (-1) 2
