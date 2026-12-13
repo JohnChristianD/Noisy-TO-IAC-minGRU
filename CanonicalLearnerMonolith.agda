@@ -4195,7 +4195,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iNumberDouble
       ∷ quote Haskell.Prelude.iEqDouble
       ∷ quote Haskell.Prelude.iOrdDouble
-      ∷ quote Haskell.Prim.Ord.Instances.iOrdDouble
       ∷ quote Haskell.Prim.RealFrac.iRealFracDouble
       ∷ quote Haskell.Prim.Num.Instances.iNumDouble
       ∷ []
