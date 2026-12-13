@@ -3464,6 +3464,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.toInteger
       ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.quot
+      ∷ quote Haskell.Prim.if_then_else_
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
       ∷ quote philoxFirstWord
