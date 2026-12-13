@@ -5208,31 +5208,31 @@ module ReflectionAudit where
     refsClauses (clause _ ps body ∷ cs) = appendNames (refsPats ps) (appendNames (refsTerm body) (refsClauses cs))
 
   @0 intCopyAdapterAccepted :
-    auditCopyArgument (quote dupInt ∷ []) [] (def (quote dupInt) []) ≡ ([] , True)
+    auditCopyArgument (quote dupInt ∷ []) [] [] (def (quote dupInt) []) ≡ ([] , True)
   intCopyAdapterAccepted = refl
 
   @0 integerCopyAdapterAccepted :
-    auditCopyArgument (quote dupInteger ∷ []) [] (def (quote dupInteger) []) ≡ ([] , True)
+    auditCopyArgument (quote dupInteger ∷ []) [] [] (def (quote dupInteger) []) ≡ ([] , True)
   integerCopyAdapterAccepted = refl
 
   @0 natCopyAdapterAccepted :
-    auditCopyArgument (quote dupNat ∷ []) [] (def (quote dupNat) []) ≡ ([] , True)
+    auditCopyArgument (quote dupNat ∷ []) [] [] (def (quote dupNat) []) ≡ ([] , True)
   natCopyAdapterAccepted = refl
 
   @0 boolCopyAdapterAccepted :
-    auditCopyArgument (quote dupBool ∷ []) [] (def (quote dupBool) []) ≡ ([] , True)
+    auditCopyArgument (quote dupBool ∷ []) [] [] (def (quote dupBool) []) ≡ ([] , True)
   boolCopyAdapterAccepted = refl
 
   @0 doubleCopyAdapterAccepted :
-    auditCopyArgument (quote dupDouble ∷ []) [] (def (quote dupDouble) []) ≡ ([] , True)
+    auditCopyArgument (quote dupDouble ∷ []) [] [] (def (quote dupDouble) []) ≡ ([] , True)
   doubleCopyAdapterAccepted = refl
 
   @0 wordCopyAdapterAccepted :
-    auditCopyArgument (quote dupWord ∷ []) [] (def (quote dupWord) []) ≡ ([] , True)
+    auditCopyArgument (quote dupWord ∷ []) [] [] (def (quote dupWord) []) ≡ ([] , True)
   wordCopyAdapterAccepted = refl
 
   @0 unitCopyAdapterAccepted :
-    auditCopyArgument (quote dupUnit ∷ []) [] (def (quote dupUnit) []) ≡ ([] , True)
+    auditCopyArgument (quote dupUnit ∷ []) [] [] (def (quote dupUnit) []) ≡ ([] , True)
   unitCopyAdapterAccepted = refl
 
   @0 approvedPrimitiveCopiesRemainClosed :
@@ -5251,7 +5251,7 @@ module ReflectionAudit where
     refl , (refl , (refl , refl))
 
   @0 unapprovedCopyAdapterRejected :
-    auditCopyArgument (quote dupNat ∷ []) [] (def (quote dupInt) []) ≡ ([] , False)
+    auditCopyArgument (quote dupNat ∷ []) [] [] (def (quote dupInt) []) ≡ ([] , False)
   unapprovedCopyAdapterRejected = refl
 
   @0 rawCopyOutsideSplit2Rejected :
