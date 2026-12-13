@@ -2509,12 +2509,6 @@ minGruFrameForward params shape previousStates
 {-# COMPILE AGDA2HS minGruFrameForward #-}
 
 
-pufferCandidateSlopeAff : Int -> Int
-pufferCandidateSlopeAff x =
-  if x < fixedZero then sigmoidSlopeAff x else fixedOne
-
-{-# COMPILE AGDA2HS pufferCandidateSlopeAff #-}
-
 minGruSequenceFrom :
   List ParamState -> NetworkShape -> List (List Int) ->
   List MinGruFrame ->
@@ -2584,7 +2578,7 @@ minGruCellBackwardUnit previous input candidatePre gatePre highwayPre
   split2 dupInt highwayPre (λ highwayValueInput highwaySlopeInput →
   split2 dupInt previous (λ previousForState previousForGate →
   split2 dupInt candidateValueInput (λ candidateForState candidateForGate →
-  split2 dupInt (pufferCandidateSlopeAff candidateSlopeInput)
+  split2 dupInt (pufferCandidateSlope candidateSlopeInput)
     (λ candidateSlope _ →
   split2 dupInt (sigmoidAff gateValueInput)
     (λ gateForState gateRest →
@@ -3865,6 +3859,10 @@ learnerBendManifest = record
       ∷ quote minGruLayersForward
       ∷ quote minGruInitialStates
       ∷ quote minGruFrameForward
+      ∷ quote minGruCellBackwardUnit
+      ∷ quote minGruBackwardLayersFrom
+      ∷ quote minGruFrameBackward
+      ∷ quote minGruBackwardFramesFrom
       ∷ quote minGruCellBackwardUnits
       ∷ quote minGruLayerBackward
       ∷ quote minGruBackwardLayers
@@ -3966,6 +3964,10 @@ learnerBendManifest = record
       ∷ quote minGruLayersForward
       ∷ quote minGruInitialStates
       ∷ quote minGruFrameForward
+      ∷ quote minGruCellBackwardUnit
+      ∷ quote minGruBackwardLayersFrom
+      ∷ quote minGruFrameBackward
+      ∷ quote minGruBackwardFramesFrom
       ∷ quote minGruCellBackwardUnits
       ∷ quote minGruLayerBackward
       ∷ quote minGruBackwardLayers
