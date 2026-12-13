@@ -3656,16 +3656,15 @@ initModelValid observation hiddenWidth layers actions h seed =
   else SparseInitInvalidShape
 
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
-initModel shape h seed =
-  withNetworkShape shape (λ observation hiddenWidth layers actions ->
-    split2 dupNat observation (λ checkObservation shapeObservation ->
-      split2 dupNat hiddenWidth (λ checkWidth shapeWidth ->
-        split2 dupNat layers (λ checkLayers shapeLayers ->
-          split2 dupNat actions (λ checkActions shapeActions ->
-            if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
-               natLeBool 1 checkLayers && natLeBool 1 checkActions
-            then initModelValid shapeObservation shapeWidth shapeLayers shapeActions h seed
-            else SparseInitInvalidShape)))))
+initModel (MkNetworkShape observation hiddenWidth layers actions) h seed =
+  split2 dupNat observation (λ checkObservation shapeObservation ->
+    split2 dupNat hiddenWidth (λ checkWidth shapeWidth ->
+      split2 dupNat layers (λ checkLayers shapeLayers ->
+        split2 dupNat actions (λ checkActions shapeActions ->
+          if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
+             natLeBool 1 checkLayers && natLeBool 1 checkActions
+          then initModelValid shapeObservation shapeWidth shapeLayers shapeActions h seed
+          else SparseInitInvalidShape))))
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
