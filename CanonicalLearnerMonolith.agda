@@ -3666,6 +3666,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+       ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote natTokens
@@ -3725,6 +3726,7 @@ learnerBendManifest = record
       ∷ quote suc
       ∷ quote tt
       ∷ quote []
+       ∷ quote _∷_
       ∷ quote MkHyper
       ∷ quote MkNetworkShape
       ∷ quote MkParam
