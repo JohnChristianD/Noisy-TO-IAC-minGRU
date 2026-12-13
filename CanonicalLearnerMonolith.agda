@@ -4616,6 +4616,34 @@ module ReflectionAudit where
         (occs , (inOk , remCs)) = peelTel revTel bcs
     in (reverseList occs , pok && bok && inOk && allZeroCounts remCs)
 
+  clauseAuditStatus : List Name -> Bool -> Clause -> Nat
+  clauseAuditStatus wl allowDup (clause tel ps body) =
+    let pok                    = auditPatterns wl ps
+        revTel                 = reverseList tel
+        erasedIdxs             = collectErasedIdxs zero revTel
+        (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
+        (_ , (inOk , remCs))   = peelTel revTel bcs
+    in if not pok then suc zero
+       else if not bok then suc (suc zero)
+       else if not inOk then suc (suc (suc zero))
+       else if not (allZeroCounts remCs) then suc (suc (suc (suc zero)))
+       else zero
+  clauseAuditStatus _ _ (absurd-clause _ _) = suc (suc (suc (suc (suc zero))))
+
+  firstClauseAuditFailure : List Name -> Bool -> List Clause -> Nat
+  firstClauseAuditFailure _ _ [] = zero
+  firstClauseAuditFailure wl allowDup (c ∷ cs) with clauseAuditStatus wl allowDup c
+  ... | zero = firstClauseAuditFailure wl allowDup cs
+  ... | failure = failure
+
+  clauseAuditStatusMessage : Nat -> String
+  clauseAuditStatusMessage zero = "none"
+  clauseAuditStatusMessage (suc zero) = "pattern audit"
+  clauseAuditStatusMessage (suc (suc zero)) = "body/reference audit"
+  clauseAuditStatusMessage (suc (suc (suc zero))) = "affine binder-use limit"
+  clauseAuditStatusMessage (suc (suc (suc (suc zero)))) = "unconsumed outer occurrence"
+  clauseAuditStatusMessage _ = "absurd clause"
+
   auditTopClausesAcc : List Name -> Bool -> List Occur -> List Clause -> (List Occur × Bool)
   auditTopClausesAcc _ _ acc [] = (acc , True)
   auditTopClausesAcc _ _ _ (absurd-clause _ _ ∷ _) = ([] , False)
@@ -4848,7 +4876,10 @@ module ReflectionAudit where
                     strErr (primShowQName fn) ∷
                     strErr "; unlisted runtime references: " ∷
                     map (λ nm -> strErr (primShowQName nm))
-                      (unlistedRefs wl refs))
+                      (unlistedRefs wl refs) ++
+                    (strErr "; audit stage: " ∷
+                     strErr (clauseAuditStatusMessage
+                       (firstClauseAuditFailure wl (isPrimitiveCopyBoundary fn) cs)) ∷ []))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
