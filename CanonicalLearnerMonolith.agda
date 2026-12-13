@@ -3641,31 +3641,19 @@ finishSparseInit observation hiddenWidth layers actions h seed total retained
 
 {-# COMPILE AGDA2HS finishSparseInit #-}
 
-initModelValid :
-  Nat -> Nat -> Nat -> Nat -> Hyper -> Int -> SparseInitResult
-initModelValid observation hiddenWidth layers actions h seed =
-  split2 dupNat observation (λ checkObservation observationRest ->
-    split2 dupNat observationRest (λ shapeObservation finishObservation ->
-      split2 dupNat hiddenWidth (λ checkWidth widthRest ->
-        split2 dupNat widthRest (λ shapeWidth finishWidth ->
-          split2 dupNat layers (λ checkLayers layersRest ->
-            split2 dupNat layersRest (λ shapeLayers finishLayers ->
-              split2 dupNat actions (λ checkActions actionsRest ->
-                split2 dupNat actionsRest (λ shapeActions finishActions ->
-                  if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
-                     natLeBool 1 checkLayers && natLeBool 1 checkActions
-                  then withThreeNetworkShapes shapeObservation shapeWidth shapeLayers shapeActions
-                    (λ weightShape budgetShape maskShape ->
-                      split2 dupInt seed (λ initSeed maskSeed ->
-                        finishSparseInit finishObservation finishWidth finishLayers finishActions h initSeed
-                          (networkWeightCount weightShape)
-                          (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
-                          (sparseNetworkMaskBuild maskSeed maskShape)))
-                  else SparseInitInvalidShape))))))))
-
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
-initModel (MkNetworkShape observation hiddenWidth layers actions) h seed =
-  initModelValid observation hiddenWidth layers actions h seed
+initModel shape h seed =
+  withNetworkShape shape (λ observation hiddenWidth layers actions ->
+    if natLeBool 1 observation && natLeBool 1 hiddenWidth &&
+       natLeBool 1 layers && natLeBool 1 actions
+    then split2 dupInt seed (λ initSeed maskSeed ->
+      withThreeNetworkShapes observation hiddenWidth layers actions
+        (λ weightShape budgetShape maskShape ->
+          finishSparseInit observation hiddenWidth layers actions h initSeed
+            (networkWeightCount weightShape)
+            (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
+            (sparseNetworkMaskBuild maskSeed maskShape)))
+    else SparseInitInvalidShape)
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
@@ -3673,7 +3661,6 @@ initModel (MkNetworkShape observation hiddenWidth layers actions) h seed =
 {-# COMPILE AGDA2HS matrixSigmaValues #-}
 {-# COMPILE AGDA2HS networkSigmaValuesFrom #-}
 {-# COMPILE AGDA2HS networkSigmaValues #-}
-{-# COMPILE AGDA2HS initModelValid #-}
 {-# COMPILE AGDA2HS initModel #-}
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
