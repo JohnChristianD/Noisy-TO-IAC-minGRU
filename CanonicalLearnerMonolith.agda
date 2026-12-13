@@ -3049,30 +3049,30 @@ sparseMaskWrapResult False result = sparseMaskDropResult result
 
 sparseMaskBuild :
   Int -> Nat -> Nat -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
-  sparseMaskBuild _ _ _ zero zero [] [] =
-    SparseMaskReady SparseMaskNil
-  sparseMaskBuild _ _ _ zero zero _ _ =
-    SparseMaskUnavailable
-  sparseMaskBuild _ _ _ zero (suc _) _ _ =
-    SparseMaskUnavailable
-  sparseMaskBuild _ _ _ (suc _) zero [] _ =
-    SparseMaskUnavailable
-  sparseMaskBuild seed layer index (suc slotsTail) zero (_ ∷ slots) [] =
-    sparseMaskDropResult
-      (sparseMaskBuild seed layer (suc index) slotsTail zero slots [])
-  sparseMaskBuild seed layer index (suc slotsTail) zero _ _ =
-    SparseMaskUnavailable
-  sparseMaskBuild seed layer index (suc slotsTail) (suc selectedTail)
-    (_ ∷ slots) (_ ∷ selected) =
-    let keep = sparseMaskKeepNext seed layer index
-                 (suc slotsTail) (suc selectedTail)
-        nextSelectedTail = sparseMaskNextSelectedCount keep selectedTail
-        nextSelected = sparseMaskNextSelected keep selected
-    in sparseMaskWrapResult keep
-         (sparseMaskBuild seed layer (suc index) slotsTail
-           nextSelectedTail slots nextSelected)
-  sparseMaskBuild _ _ _ (suc _) (suc _) _ _ =
-    SparseMaskUnavailable
+sparseMaskBuild _ _ _ zero zero [] [] =
+  SparseMaskReady SparseMaskNil
+sparseMaskBuild _ _ _ zero zero _ _ =
+  SparseMaskUnavailable
+sparseMaskBuild _ _ _ zero (suc _) _ _ =
+  SparseMaskUnavailable
+sparseMaskBuild _ _ _ (suc _) zero [] _ =
+  SparseMaskUnavailable
+sparseMaskBuild seed layer index (suc slotsTail) zero (_ ∷ slots) [] =
+  sparseMaskDropResult
+    (sparseMaskBuild seed layer (suc index) slotsTail zero slots [])
+sparseMaskBuild seed layer index (suc slotsTail) zero _ _ =
+  SparseMaskUnavailable
+sparseMaskBuild seed layer index (suc slotsTail) (suc selectedTail)
+  (_ ∷ slots) (_ ∷ selected) =
+  let keep = sparseMaskKeepNext seed layer index
+               (suc slotsTail) (suc selectedTail)
+      nextSelectedTail = sparseMaskNextSelectedCount keep selectedTail
+      nextSelected = sparseMaskNextSelected keep selected
+  in sparseMaskWrapResult keep
+       (sparseMaskBuild seed layer (suc index) slotsTail
+         nextSelectedTail slots nextSelected)
+sparseMaskBuild _ _ _ (suc _) (suc _) _ _ =
+  SparseMaskUnavailable
 
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
