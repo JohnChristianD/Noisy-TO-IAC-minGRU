@@ -4960,7 +4960,7 @@ module ReflectionAudit where
     auditTermVec : List Name -> List Nat -> List Nat -> Bool -> Term -> (List Nat × Bool)
     auditTermVec wl erasedIdxs copyableIdxs _ (var x es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs copyableIdxs False es
-      in (if natMem x copyableIdxs then ec else incAt x ec , ok)
+      in ((if natMem x copyableIdxs then ec else incAt x ec) , ok)
     auditTermVec wl erasedIdxs copyableIdxs _ (con c es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs copyableIdxs False es
       in (ec , ok && nameMember c wl && isAllowedDataCon c)
