@@ -5131,7 +5131,7 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup (lubOccsFlex acc o1) cs
     in (res , ok1 && okR)
 
-  occurrenceErrorParts : List Occur -> List ErrorPart
+  occurrenceErrorParts : List Occur -> List Refl.ErrorPart
   occurrenceErrorParts [] = []
   occurrenceErrorParts (□ ∷ occs) =
     strErr " [zero-or-duplicate]" ∷ occurrenceErrorParts occs
