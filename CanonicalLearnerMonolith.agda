@@ -2759,13 +2759,14 @@ minGruBackwardFrames params shape
     withPair
       (minGruBackwardLayers params shape noise
         (reverseMinGruList layerCaches) future outputGradient parameterGradient)
-      (λ nextFuture (encoderGradient layerParameterGradient) ->
-        let frameParameterGradient =
-              encoderBackward params shape noise encoderCache
-                encoderGradient layerParameterGradient
-        in minGruBackwardFrames params shape caches nextFuture
-             (listZerosFixed (networkHiddenDim shape))
-             frameParameterGradient))
+      (λ nextFuture layerResult ->
+        withPair layerResult (λ encoderGradient layerParameterGradient ->
+          let frameParameterGradient =
+                encoderBackward params shape noise encoderCache
+                  encoderGradient layerParameterGradient
+          in minGruBackwardFrames params shape caches nextFuture
+               (listZerosFixed (networkHiddenDim shape))
+               frameParameterGradient)))
 
 minGruSequenceCotangents :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> List Int
