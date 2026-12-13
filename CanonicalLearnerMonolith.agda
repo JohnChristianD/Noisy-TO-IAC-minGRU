@@ -1372,7 +1372,7 @@ champHyper = MkHyper fixedOne (fixedRatio 19 20) fixedOne fixedOne
 
 {-
   ============================================================================
-  SECTION IV. RNN LEARNER + ITERATIVE CHAD RUNTIME
+  SECTION IV. RNN LEARNER + ITERATIVE ad RUNTIME
   ============================================================================
 -}
 
@@ -3301,8 +3301,8 @@ record BendManifest : Set where
     runtimeRoots : List Name
     runtimeWhitelist : List Name
     contractionWhitelist : List Name
-    chadRoots : List Name
-    chadWhitelist : List Name
+    adRoots : List Name
+    adWhitelist : List Name
     trustedAxioms : List Name
     trustedPrimitives : List Name
     trustedTypes : List Name
@@ -3332,7 +3332,7 @@ record BendCertificate : Set where
   field
     @0 certifiedRoots : List BendFunctionCertificate
     @0 certifiedRuntimeClosure : List Name
-    @0 certifiedChadClosure : List Name
+    @0 certifiedadClosure : List Name
     @0 certifiedRewriteRules : List Name
     @0 certifiedMetatheorySymbols : List Name
 
@@ -3743,11 +3743,11 @@ learnerBendManifest = record
       ∷ quote CotFuel
       ∷ quote CotTapeResult
       ∷ []
-  ; chadRoots =
+  ; adRoots =
       quote minGruSequenceCotangents
       ∷ quote minGruSequenceQExpr
       ∷ []
-  ; chadWhitelist =
+  ; adWhitelist =
       quote minGruSequenceCotangents
       ∷ quote minGruSequenceQExpr
       ∷ quote minGruSequenceStateExpr
@@ -4707,9 +4707,9 @@ module ReflectionAudit where
                 refs = appendNames (refsClauses cs) (refsPolType ty)
                 polOK = auditPolType ty
                 acycOK = checkNoMutualSelf fn stackSeen refs
-                chadOK = nameMember fn wl
-            in if not chadOK then
-                 typeError (strErr "Iterative-CHAD global whitelist violation: " ∷ strErr (primShowQName fn) ∷ [])
+                adOK = nameMember fn wl
+            in if not adOK then
+                 typeError (strErr "Iterative-ad global whitelist violation: " ∷ strErr (primShowQName fn) ∷ [])
                else if not polOK then
                  typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
                else if not acycOK then
@@ -4842,18 +4842,18 @@ module ReflectionAudit where
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       checkSmnDdcList (metatheorySymbols learnerBendManifest) >>TC
       collectAndCheck 4096 (runtimeWhitelist learnerBendManifest) [] (runtimeRoots learnerBendManifest) >>=TC \ closure ->
-        collectAndCheck 4096 (chadWhitelist learnerBendManifest) [] (chadRoots learnerBendManifest) >>=TC \ chadClosure ->
+        collectAndCheck 4096 (adWhitelist learnerBendManifest) [] (adRoots learnerBendManifest) >>=TC \ adClosure ->
         rootCertificates (runtimeRoots learnerBendManifest) >>=TC \ roots ->
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
-        quoteTC chadClosure >>=TC \ qChadClosure ->
+        quoteTC adClosure >>=TC \ qadClosure ->
         quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
           unify hole
             (con (quote mkBendCertificate)
               (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
                arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
-               arg (arg-info visible (modality relevant quantity-0)) qChadClosure ∷
+               arg (arg-info visible (modality relevant quantity-0)) qadClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
                arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
