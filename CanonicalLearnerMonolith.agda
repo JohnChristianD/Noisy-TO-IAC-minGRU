@@ -4079,6 +4079,7 @@ learnerBendManifest = record
       ∷ quote minGruInitialStates
       ∷ quote minGruFrameForward
       ∷ quote minGruCellBackwardUnit
+      ∷ quote minGruBackwardLayersAfterRecursive
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
       ∷ quote minGruFrameBackwardAfterFrame
