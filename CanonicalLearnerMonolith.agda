@@ -206,10 +206,12 @@ fixedToDouble value =
 
 fixedFromDouble : Double -> Int
 fixedFromDouble value =
-  if value >= 2147483648.0 then Haskell.Prelude.integerToInt fixedMaxInteger
-  else if value <= -2147483648.0 then Haskell.Prelude.integerToInt fixedMinInteger
-  else Haskell.Prelude.integerToInt
-    (Haskell.Prelude.truncate (value * 4294967296.0))
+  if value < 2147483648.0 then
+    if value > -2147483648.0 then
+      Haskell.Prelude.integerToInt
+        (Haskell.Prelude.truncate (value * 4294967296.0))
+    else Haskell.Prelude.integerToInt fixedMinInteger
+  else Haskell.Prelude.integerToInt fixedMaxInteger
 
 fixedExp : Int -> Int
 fixedExp value =
@@ -4068,6 +4070,9 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
+      ∷ quote Haskell.Prim.Ord.Ord._<_
+      ∷ quote Haskell.Prim.Ord.Ord._>_
+      ∷ quote Haskell.Prim.RealFrac.RealFrac.truncate
       ∷ quote Haskell.Prelude._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
@@ -4192,6 +4197,9 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iNumberDouble
       ∷ quote Haskell.Prelude.iEqDouble
       ∷ quote Haskell.Prelude.iOrdDouble
+      ∷ quote Haskell.Prim.Ord.Instances.iOrdDouble
+      ∷ quote Haskell.Prim.RealFrac.iRealFracDouble
+      ∷ quote Haskell.Prim.Num.Instances.iNumDouble
       ∷ []
 
   ; trustedUniverses =
