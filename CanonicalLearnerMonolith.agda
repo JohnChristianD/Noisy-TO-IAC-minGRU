@@ -3356,26 +3356,26 @@ updateTrueOnlineTransition h key0 key1 episode stepIndex site anti
 stepModelTerminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int -> Bool ->
   ModelStepResult
-stepModelTerminal h model key0 key1 episode stepIndex noiseSite reward anti =
-  withModel model (λ shape params history previousActionGap qOld
-    hasPending previousAction ->
-    let currentQ =
-          if hasPending
-          then minGruSequenceQValue params shape history previousAction
-          else fixedZero
-        currentGradient =
-          if hasPending
-          then minGruSequenceCotangents params shape history previousAction
-          else listZerosFixed (listLengthNat params)
-        paramsUpdated =
-          if hasPending
-          then updateTrueOnlineTransition h key0 key1 episode stepIndex
-                 noiseSite anti reward currentQ previousActionGap qOld
-                 fixedZero fixedZero currentGradient params
-          else params
-    in ModelStepReady
-         (MkModel shape (clearDutchTraces paramsUpdated) []
-           fixedZero fixedZero False 0))
+stepModelTerminal h
+  (MkModel shape params history previousActionGap qOld True previousAction)
+  key0 key1 episode stepIndex noiseSite reward anti =
+  let currentQ =
+        minGruSequenceQValue params shape history previousAction
+      currentGradient =
+        minGruSequenceCotangents params shape history previousAction
+      paramsUpdated =
+        updateTrueOnlineTransition h key0 key1 episode stepIndex
+          noiseSite anti reward currentQ previousActionGap qOld
+          fixedZero fixedZero currentGradient params
+  in ModelStepReady
+       (MkModel shape (clearDutchTraces paramsUpdated) []
+         fixedZero fixedZero False 0)
+stepModelTerminal _
+  (MkModel shape params _ _ _ False _)
+  _ _ _ _ _ _ _ =
+  ModelStepReady
+    (MkModel shape (clearDutchTraces params) []
+      fixedZero fixedZero False 0)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
