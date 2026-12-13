@@ -230,6 +230,41 @@ jobs:
               (Learner.splitTriple 2 [1,2,3,4,5,6])
               ([1,2], ([3,4], [5,6]))
 
+            let scanShape = Learner.MkNetworkShape 1 1 1 1
+                scanParams =
+                  [ Learner.MkParam one zero zero, Learner.MkParam zero zero zero
+                  , Learner.MkParam one zero zero, Learner.MkParam zero zero zero
+                  , Learner.MkParam one zero zero, Learner.MkParam zero zero zero
+                  , Learner.MkParam zero zero zero, Learner.MkParam zero zero zero
+                  , Learner.MkParam zero zero zero, Learner.MkParam zero zero zero
+                  ]
+                scanNoise = replicate 5 zero
+                scanFrame = Learner.MkMinGruFrame [one] scanNoise
+                scanFrames = [scanFrame, scanFrame]
+                scanDelta = Learner.fixedRatio 1 256
+                replaceCandidate candidate =
+                  take 4 scanParams ++
+                    [Learner.MkParam candidate zero zero] ++
+                    drop 5 scanParams
+                scanValue =
+                  Learner.minGruSequenceQValue scanParams scanShape scanFrames 0
+                scanGradient =
+                  Learner.minGruSequenceCotangents scanParams scanShape scanFrames 0
+                scanValuePlus =
+                  Learner.minGruSequenceQValue
+                    (replaceCandidate (one + scanDelta)) scanShape scanFrames 0
+                scanValueMinus =
+                  Learner.minGruSequenceQValue
+                    (replaceCandidate (one - scanDelta)) scanShape scanFrames 0
+                scanFiniteDifference =
+                  Learner.fixedDiv (scanValuePlus - scanValueMinus) (2 * scanDelta)
+            assertEqual "two-frame MinGRU forward carries recurrent state"
+              scanValue (Learner.fixedRatio 17 16)
+            assertEqual "two-frame reverse scan accumulates candidate cotangents"
+              (scanGradient !! 4) (Learner.fixedRatio 3 8)
+            assertEqual "two-frame reverse scan matches candidate finite difference"
+              scanFiniteDifference (scanGradient !! 4)
+
             let pufferShape = Learner.MkNetworkShape 66 2 1 3
                 pufferParams =
                   concatMap
