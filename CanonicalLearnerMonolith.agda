@@ -1574,16 +1574,10 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-takeNatCompat : Nat -> List a -> List a
-takeNatCompat _ [] = []
-takeNatCompat count (x ∷ xs) =
-  if count < 1 then [] else λ {{countPositive}} →
-    x ∷ takeNatCompat ((count - 1) {{falseEvidence countPositive}}) xs
-{-# COMPILE AGDA2HS takeNatCompat #-}
-
 networkRangeFrom : Nat -> Nat -> List Nat
-networkRangeFrom start count =
-  takeNatCompat count (enumFromTo start (start + count))
+networkRangeFrom _ zero = []
+networkRangeFrom start (suc count) =
+  start ∷ networkRangeFrom (suc start) count
 
 networkRange : Nat -> List Nat
 networkRange count = networkRangeFrom zero count
@@ -3503,8 +3497,6 @@ learnerBendManifest = record
       ∷ quote networkReplicate
       ∷ quote networkReplicateNat
       ∷ quote networkReplicateIntList
-      ∷ quote Haskell.Prim.Enum.Enum.enumFromTo
-      ∷ quote takeNatCompat
 
       ∷ quote networkSumNat
       ∷ quote networkMaxNat
@@ -3691,7 +3683,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
-      ∷ quote Haskell.Prim.Enum.Instances.iEnumNat
       ∷ quote Haskell.Prelude.iNumberInteger
        ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iEqNat
@@ -4055,8 +4046,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Integral.mod
        ∷ quote Haskell.Prelude.Integral.divMod
        ∷ quote Haskell.Prelude.Integral.toInteger
-       ∷ quote Haskell.Prim.Enum.Enum.enumFromTo
-      ∷ quote if_then_else_
+       ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote exp
       ∷ quote log
@@ -4158,7 +4148,6 @@ learnerBendManifest = record
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
-      ∷ quote Haskell.Prim.Enum.Instances.iEnumNat
       ∷ quote Haskell.Prelude.iNumberInteger
       ∷ quote Haskell.Prelude.iEqInteger
       ∷ quote Haskell.Prelude.iEqNat
