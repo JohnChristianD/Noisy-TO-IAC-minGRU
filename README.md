@@ -22,7 +22,7 @@ The `Hyper` record centralizes discount, trace decay, policy temperature, Muncha
 
 Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes all four output lanes in order before advancing the block counter. The next block remains deferred until demanded by another parameter update. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
-The reflected contraction whitelist is exactly `Bool`, `Nat`, `Int`, `Integer`, `Double`, Agda2HS `Word64` (extracted as Haskell `Word`), and unit `⊤`. Each has an explicit duplicator. All other data, including `List`, pairs and learner records, remains affine. One generic `split2` receives an explicit duplicator from this whitelist; the reflected audit rejects raw duplicators outside its first runtime argument.
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed whitelist includes scalar values and selected learner, container and cotangent-AST types. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and closure-bearing `NoiseStream`/`Thunk` values are affine. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
 
 
 ## PufferLib MinGRU/highway architecture
@@ -118,29 +118,15 @@ References:
 - J. L. Kelly Jr., “A New Interpretation of Information Rate,” *Bell System Technical Journal* 35(4), 917–926 (1956), DOI: https://doi.org/10.1002/j.1538-7305.1956.tb03809.x.
 - H. Markowitz, “Portfolio Selection,” *The Journal of Finance* 7(1), 77–91 (1952), DOI: https://doi.org/10.1111/j.1540-6261.1952.tb01525.x.
 
-## CHAD cotangent monoids and pullbacks
+## Cotangent tape and iterative worklist
 
-The Agda specification defines a commutative cotangent monoid with explicit identity, associativity and commutativity fields. A `CotangentMonoidHom M N` carries proofs that its map preserves zero and addition; `CotangentEndomorphism M` is the special case where source and target monoids are the same. Binary pullbacks are pairs of homomorphisms, while unary pullbacks are endomorphisms. This is the appropriate distinction: a pullback need not be an endomorphism when its codomain changes.
+`CotExpr` represents a finite scalar expression. `cotTape` recursively converts that expression into a `CotTapeResult`, recording primal-dependent local slopes and structural fuel. `cotangentWorklist` then traverses the finite tape iteratively, using `Nat` handles into a list-backed Q32.32 cotangent arena; `iterativeCotangents` exposes the resulting cotangent list.
 
-`PiecewiseCotangentEndomorphism` selects a branch-indexed endomorphism using the primal value. PufferCandidate stores that primal in the tape and selects the sigmoid slope below zero or the identity slope at and above zero. At the nondifferentiable boundary (x=0), this implementation chooses the right-hand slope. That is an explicit subgradient convention, not a claim that the classical derivative exists there.
+Here, “iterative” describes the explicit worklist traversal only. This is a finite-expression reverse-pass prototype, not Vákár, Plotkin and Lucatelli Nunes' categorical iterative CHAD. The source contains no `ICStep`, `ICTrace`, indexed-category implementation, iteration-extensivity proof, parameterized initial-algebra construction, fibred iteration, or universal structure-preserving theorem.
 
-The generic `cotangentWorklistHom` consumes only homomorphisms supplied with their laws. Its coefficient action is abstract: no claim is made that the rounded Q32.32 arithmetic supplies a lawful instance.
+The numerical arena uses signed Q32.32 `Int`. Saturating addition and truncating multiplication do not form a lawful commutative-monoid/homomorphism interpretation over the full `Int` carrier. The worklist is therefore a numerical runtime adapter, not an instance of a law-bearing categorical cotangent model. The worklist-to-derivative correspondence remains an open proof obligation.
 
-## Iterative CHAD: state-indexed finite traces
-
-The source step is represented as `A → B + A`: `ICStep` distinguishes returning a result in `B` from continuing with another state in `A`. `ICTrace` is the inductive family of finite terminating traces; divergence has no finite trace. `ICStepPullbacks` assigns a monoid homomorphism to each finish/continue branch between the cotangent monoids of the relevant state and result fibres. `icIteratedPullback` folds a trace by composing those homomorphisms in reverse execution order. Unary endomorphisms are only the same-fibre special case; a change of state generally needs a homomorphism between different fibres.
-
-This is a concrete terminating-trace algebra for iterative pullbacks. It does not by itself prove the full categorical result in [Unraveling the iterative CHAD](https://arxiv.org/abs/2505.15002): the indexed category, iteration-extensivity, parameterized initial-algebra property, and universal structure-preserving theorem remain separate proof obligations.
-
-## Iterative cotangent worklist runtime
-
-The extracted runtime path is non-\`\Sigma\`: a cotangent expression tree is converted into a tape tree, then traversed by an explicit iterative worklist carrying Nat handles into a scalar arena. This worklist is an operational tape evaluator; it is distinct from the source-language `A → B + A` iteration semantics above. Addition shares its incoming handle through the audited `split2 dupNat` boundary; multiplication creates two distinct cotangent scalars. The generated fuel is defined structurally from tape nodes, and `cotTapeFuelExact` proves that conversion returns exactly that fuel.
-
-The concrete functions are named `cotangentAccumulateQ32Approx`, `cotangentWorklistQ32Approx`, and `iterativeCotangentsQ32Approx` to keep their numerical status explicit. They use saturating signed-Int addition and truncating Q32.32 multiplication. Those operations do not form a commutative monoid and additive homomorphisms over the full `Int` carrier: saturation breaks associativity, and truncation breaks distributivity of scaling over addition. Therefore the extracted fixed-point path is an approximate numerical adapter, not an instance of the abstract CHAD monoid specification.
-
-The worklist-to-derivative correspondence theorem is still outstanding. The tape builder remains recursive, and the scalar arena and worklist are list-backed with linear lookup/append costs. The runtime is a working iterative traversal prototype, not yet a canonical flattened/normal-form or cache-optimal CHAD engine.
-
-Sigma remains in the separate object-language/reflection metatheory where existential and dependent-pair syntax is modeled; it is not part of the runtime cotangent representation.
+The tape builder is recursive; the subsequent worklist traversal is iterative. The arena and worklist are list-backed, with linear lookup and append costs. This is not yet a flattened, cache-oriented tape engine.
 
 ## Church thesis and quote operators: scope
 
