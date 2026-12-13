@@ -3464,7 +3464,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.toInteger
       ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.quot
-      ∷ quote Haskell.Prim.if_then_else_
+      ∷ quote (Haskell.Prim.if_then_else_)
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
       ∷ quote philoxFirstWord
@@ -3695,7 +3695,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote Haskell.Prim.if_then_else_
+      ∷ quote (Haskell.Prim.if_then_else_)
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
       ∷ quote Haskell.Prim.Thunk.force
@@ -3888,7 +3888,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
       ∷ quote Haskell.Prelude._/_
-      ∷ quote Haskell.Prim.if_then_else_
+      ∷ quote (Haskell.Prim.if_then_else_)
       ∷ quote exp
       ∷ quote log
       ∷ quote hsLog1pDouble
