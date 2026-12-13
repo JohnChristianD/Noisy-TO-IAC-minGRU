@@ -2440,17 +2440,19 @@ minGruForwardUnits
   (highwayPre ∷ highwayPres) =
   let candidate = pufferCandidateAff candidatePre
       gate = sigmoidAff gatePre
-      highway = sigmoidAff highwayPre
-      nextState =
-        fixedAdd previous (fixedMul gate (fixedSub candidate previous))
-      output =
-        fixedAdd (fixedMul highway nextState)
-          (fixedMul (fixedSub fixedOne highway) input)
-  in withPair
-       (minGruForwardUnits previousStates inputs candidatePres
-         gatePres highwayPres)
-       (λ nextStates outputs ->
-         (nextState ∷ nextStates , output ∷ outputs))
+  in split2 dupInt (sigmoidAff highwayPre)
+       (λ highwayForState highwayForInput →
+         split2 dupInt
+           (fixedAdd previous (fixedMul gate (fixedSub candidate previous)))
+           (λ nextForOutput nextForState →
+             let output =
+                   fixedAdd (fixedMul highwayForState nextForOutput)
+                     (fixedMul (fixedSub fixedOne highwayForInput) input)
+             in withPair
+                  (minGruForwardUnits previousStates inputs candidatePres
+                    gatePres highwayPres)
+                  (λ nextStates outputs →
+                    (nextForState ∷ nextStates , output ∷ outputs))))
 minGruForwardUnits _ _ _ _ _ = [] , []
 
 minGruLayerForward :
