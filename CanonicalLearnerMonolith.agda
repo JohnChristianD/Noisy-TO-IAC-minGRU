@@ -2718,25 +2718,35 @@ minGruLayerBackward :
 minGruLayerBackward params shape noise
   (MkMinGruLayerCache layer input previous projection)
   stateGradient outputGradient parameterGradient =
-  withPair (splitTriple (networkHiddenDim shape) projection)
-    (λ candidates (gates , highways) ->
-      withPair
-        (minGruCellBackwardUnits previous input candidates gates highways
-          stateGradient outputGradient)
-        (λ previousGradient
-           (inputGradient ,
-             (candidateGradient , (gateGradient , highwayGradient))) ->
-          let projectionGradient =
-                appendList candidateGradient
-                  (appendList gateGradient highwayGradient)
-          in withPair
-            (linearBackward params noise
-              (networkRecurrentOffset shape layer)
-              (networkHiddenDim shape) zero input projectionGradient
-              inputGradient parameterGradient)
-            (λ combinedInputGradient nextParameterGradient ->
-              (previousGradient ,
-                (combinedInputGradient , nextParameterGradient)))))
+  let projectionParts =
+        splitTriple (networkHiddenDim shape) projection
+      candidates = fst projectionParts
+      gateHighwayParts = snd projectionParts
+      gates = fst gateHighwayParts
+      highways = snd gateHighwayParts
+      cellBackward =
+        minGruCellBackwardUnits previous input candidates gates highways
+          stateGradient outputGradient
+      previousGradient = fst cellBackward
+      inputAndGateGradients = snd cellBackward
+      inputGradient = fst inputAndGateGradients
+      candidateGateHighwayGradients = snd inputAndGateGradients
+      candidateGradient = fst candidateGateHighwayGradients
+      gateHighwayGradients = snd candidateGateHighwayGradients
+      gateGradient = fst gateHighwayGradients
+      highwayGradient = snd gateHighwayGradients
+      projectionGradient =
+        appendList candidateGradient
+          (appendList gateGradient highwayGradient)
+      linearBackwardResult =
+        linearBackward params noise
+          (networkRecurrentOffset shape layer)
+          (networkHiddenDim shape) zero input projectionGradient
+          inputGradient parameterGradient
+      combinedInputGradient = fst linearBackwardResult
+      nextParameterGradient = snd linearBackwardResult
+  in (previousGradient ,
+      (combinedInputGradient , nextParameterGradient))
 
 minGruBackwardLayersAfterRecursive :
   List Int -> List (List Int) × (List Int × List Int) ->
