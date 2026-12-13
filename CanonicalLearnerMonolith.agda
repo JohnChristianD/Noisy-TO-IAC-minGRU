@@ -3524,6 +3524,10 @@ learnerBendManifest = record
       ∷ quote fixedToDouble
       ∷ quote integerToDouble
       ∷ quote fixedFromDouble
+      ∷ quote iNumDouble
+      ∷ quote iOrdDouble
+      ∷ quote iRealFracDouble
+      ∷ quote truncate
       ∷ quote fixedExp
       ∷ quote fixedLog
       ∷ quote fixedLog1pFallback
@@ -3951,10 +3955,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iIntegralInteger
       ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote Haskell.Prelude.iFractionalDouble
-      ∷ quote iNumDouble
-      ∷ quote iOrdDouble
-      ∷ quote iRealFracDouble
-      ∷ quote truncate
       ∷ quote Haskell.Prelude.Integer.pos
       ∷ quote Haskell.Prelude.Integer.negsuc
       ∷ quote primFloatNegate
