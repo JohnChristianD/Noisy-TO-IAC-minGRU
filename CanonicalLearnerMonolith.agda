@@ -2623,7 +2623,7 @@ minGruCellBackwardUnits
                 (gateGradient ∷ gateGradients ,
                  (highwayGradient ∷ highwayGradients ,
                   (previousGradient ∷ previousGradients ,
-                   inputGradient ∷ inputGradients)))))))
+                   inputGradient ∷ inputGradients))))))))
 minGruCellBackwardUnits _ _ _ _ _ _ _ =
   [] , ([] , ([] , ([] , [])))
 
