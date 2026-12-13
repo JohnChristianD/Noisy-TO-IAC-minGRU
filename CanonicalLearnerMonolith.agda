@@ -4540,6 +4540,16 @@ module ReflectionAudit where
   isAllowedRuntimeData nm =
     nameMember nm (runtimeDataTypes learnerBendManifest) || isContractionType nm
 
+  {-
+    Thunk is the one manifest-listed affine runtime record whose signature is
+    intentionally universe-polymorphic. Admit this exact record at the
+    universe gate, then keep auditing its constructor and positivity below.
+    Its absence from contractionWhitelist keeps it affine.
+  -}
+  isUniversePolymorphicAffineRecord : Name -> Bool
+  isUniversePolymorphicAffineRecord nm =
+    primQNameEquality nm (quote Haskell.Prim.Thunk.Thunk)
+
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
 
@@ -4857,6 +4867,10 @@ module ReflectionAudit where
     isCopyableDataType (def (quote NoiseStream) []) ≡ False
   noiseStreamIsAffine = refl
 
+  @0 thunkIsAffine :
+    isCopyableDataType (def (quote Haskell.Prim.Thunk.Thunk) []) ≡ False
+  thunkIsAffine = refl
+
   isSet0DataSig : Refl.Type -> Bool
   isSet0DataSig (agda-sort s) = isZeroSort s
   isSet0DataSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
@@ -4930,7 +4944,7 @@ module ReflectionAudit where
           else
             Refl.withReconstructed True (getType fn)
               >>=TC \ ty ->
-                if not (isSet0DataSig ty)
+                if not (isSet0DataSig ty || isUniversePolymorphicAffineRecord fn)
                   then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
