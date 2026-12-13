@@ -4081,6 +4081,7 @@ learnerBendManifest = record
       ∷ quote _×_
       ∷ quote Double
       ∷ quote Word
+      ∷ quote Agda.Builtin.Word.Word64
       ∷ quote ⊥
       ∷ quote Agda.Primitive.Level
       ∷ quote IsTrue
