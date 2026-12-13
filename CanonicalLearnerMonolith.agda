@@ -3527,7 +3527,7 @@ learnerBendManifest = record
       ∷ quote iNumDouble
       ∷ quote iOrdDouble
       ∷ quote iRealFracDouble
-      ∷ quote truncate
+      ∷ quote Haskell.Prim.RealFrac.RealFrac.truncate
       ∷ quote fixedExp
       ∷ quote fixedLog
       ∷ quote fixedLog1pFallback
@@ -4009,7 +4009,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote truncate
+      ∷ quote Haskell.Prim.RealFrac.RealFrac.truncate
       ∷ quote Haskell.Prelude._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
