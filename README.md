@@ -1,6 +1,6 @@
 # Dimension-configurable PufferLib MinGRU True-Online q-Munchausen SARSA
 
-Agda2HS implementation of a dimension-configurable, discrete-action learner. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. The runtime uses a bias-free D→H encoder, L stacked PufferLib 5.0 MinGRU/highway layers, and a bias-free H→A scalar-Q head. Sparsemax, factorized parameter noise, true-online SARSA(\(\lambda\)), q=2 Munchausen correction, Kelly log-growth, and StoSignSGD remain learner-specific choices.
+Agda2HS implementation of a dimension-configurable, discrete-action learner. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The final bias-free `H→A` scalar-Q head is learner-specific; optimizer, exploration, targets, and regularization also remain learner-specific.
 
 This is a specific on-policy SARSA adaptation of q-Munchausen and NoisyNet components; it is not an exact reproduction of the original q-Munchausen-DQN or NoisyNet-DQN training pipeline.
 
@@ -27,14 +27,18 @@ The reflected contraction whitelist is exactly `Bool`, `Nat`, `Int`, `Integer`, 
 
 ## PufferLib MinGRU/highway architecture
 
-The recurrent implementation follows PufferLib 5.0's `src/puffercpu.c` MinGRU and standard PufferNet path:
+For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and its included CUDA encoder:
 
-1. A bias-free linear encoder maps each D-value observation to H features.
-2. Each of L recurrent layers owns an independent H-value state and one bias-free H→3H projection.
-3. The projection is split into candidate, update-gate, and highway-gate vectors. The layer output feeds the next layer.
-4. A bias-free H→A linear head produces one scalar Q value per discrete action.
+1. Materialize 16 entities. Each entity is the two shared self-features followed by its own four point-features, giving 16 vectors of width 6.
+2. Apply one shared, bias-free 6→16 linear map to every entity.
+3. Apply elementwise ReLU.
+4. Apply one shared, bias-free 16→H linear map to every entity.
+5. Apply feature-wise max pooling over the 16 entities. The max operation retains the first entity on ties, as in Puffer's strict-greater argmax update.
+6. Feed the pooled H-vector into L stacked PufferLib MinGRU/highway layers.
 
-For layer input x and previous carry h, the projection yields (u,v,q), each in R^H:
+The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the reflected cotangent expression. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
+
+For layer input x and previous carry h, Puffer's MinGRU projection yields candidate, update gate, and highway gate vectors (u,v,q), each in R^H:
 
     candidate = where(u < 0, sigmoid(u), u + 0.5)
     z = sigmoid(v)
@@ -42,7 +46,7 @@ For layer input x and previous carry h, the projection yields (u,v,q), each in R
     s = sigmoid(q)
     y = s * h' + (1 - s) * x
 
-The layer stores h' as its next carry and emits y. These are the PufferLib cell equations, applied elementwise across H. The encoder and decoder are also bias-free, matching PufferLib's `Linear` implementation. The learner keeps its own SARSA/Q-learning target, sparsemax action selection, return objective, optimizer, and regularization; this is not a port of PufferLib's PPO training algorithm or its Gaussian action head.
+The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner deliberately keeps its own H→A scalar-Q head rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
 
 `NetworkShape` makes D, H, L, and A explicit. `stepModelRaw` accepts `List Int` Q32.32 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
 
