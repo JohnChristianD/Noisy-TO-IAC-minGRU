@@ -17,7 +17,7 @@ open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public
 open import Agda.Builtin.Erased.Funext public
-open import Haskell.Prim.Thunk public hiding (↑_)
+open import Haskell.Prim public hiding (↑_)
 
 {-
   Keep the runtime-relevant reflection surface explicit and collision-free.
