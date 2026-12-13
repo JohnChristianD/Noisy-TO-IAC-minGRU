@@ -4389,8 +4389,10 @@ module ReflectionAudit where
 
   isSortOrLevel : Term -> Bool
   isSortOrLevel (agda-sort _) = True
-  isSortOrLevel (def nm [])   = primQNameEquality nm (quote Agda.Primitive.Level)
-  isSortOrLevel _             = False
+  isSortOrLevel (def nm es) =
+    primQNameEquality nm (quote Agda.Primitive.Level) ||
+    nameMember nm (trustedUniverses learnerBendManifest)
+  isSortOrLevel _ = False
 
   isErasedDomain : Arg Refl.Type -> Bool
   isErasedDomain (arg (arg-info _ (modality _ q)) ty) =
@@ -4851,12 +4853,6 @@ module ReflectionAudit where
     if nameMember fn wl then unlistedRefs wl fns
     else fn ∷ unlistedRefs wl fns
 
-  occurrenceText : List Occur -> ReflString
-  occurrenceText [] = ""
-  occurrenceText (□ ∷ occs) =
-    Agda.Builtin.String.primStringAppend "0" (occurrenceText occs)
-  occurrenceText (■ ∷ occs) =
-    Agda.Builtin.String.primStringAppend "1" (occurrenceText occs)
 
   @0 networkShapeIsReusableData :
     isCopyableDataType (def (quote NetworkShape) []) ≡ True
@@ -4936,9 +4932,7 @@ module ReflectionAudit where
                     strErr (primShowQName fn) ∷
                     strErr "; unlisted runtime references: " ∷
                     map (λ nm -> strErr (primShowQName nm))
-                      (unlistedRefs wl refs) ++
-                    (strErr "; occurrence vector: " ∷
-                     strErr (occurrenceText occs) ∷ []))
+                      (unlistedRefs wl refs))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
