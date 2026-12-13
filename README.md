@@ -6,9 +6,9 @@ This is a specific on-policy SARSA adaptation of q-Munchausen and NoisyNet compo
 
 ## Numeric representation
 
-The learner runtime defaults to signed `Int` with one Q32.32 representation for every fractional quantity. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters are stored as Q32.32 `Int`. Philox keys/seeds also use `Int`, but remain raw key words rather than fixed-point values.
+The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q32.32 carrier: Q32.32 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
 
-- `Haskell.Prelude.Int`: Q32.32 learner values and signed Philox key words.
+- `Haskell.Prelude.Int`: native signed machine `Int`; Q32.32 learner values and raw signed Philox key words.
 - `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
 - `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, square roots and fused L₂ numerators.
 - `Haskell.Prelude.Bool`: flags and masks.
