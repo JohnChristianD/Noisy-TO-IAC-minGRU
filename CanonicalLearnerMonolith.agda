@@ -159,22 +159,19 @@ fixedZero = 0
 fixedOne : Int
 fixedOne = 4294967296
 
-fixedRatio : Int -> Int -> Int
-fixedRatio numerator denominator =
-  fixedSaturate
-    (quot (toInteger numerator * fixedScale)
-          (toInteger denominator))
-
-fixedMul : Int -> Int -> Int
-fixedMul left right =
-  fixedSaturate
-    (quot (toInteger left * toInteger right) fixedScale)
-
 fixedDiv : Int -> Int -> Int
 fixedDiv numerator denominator =
   fixedSaturate
     (quot (toInteger numerator * fixedScale)
           (toInteger denominator))
+
+fixedRatio : Int -> Int -> Int
+fixedRatio = fixedDiv
+
+fixedMul : Int -> Int -> Int
+fixedMul left right =
+  fixedSaturate
+    (quot (toInteger left * toInteger right) fixedScale)
 
 fixedAdd : Int -> Int -> Int
 fixedAdd left right =
