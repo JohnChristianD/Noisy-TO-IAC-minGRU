@@ -102,91 +102,53 @@ jobs:
               (Learner.kellyLogGrowth Learner.fixedOne Learner.fixedOne)
               2977044471
 
-            let pufferCotangent primal =
-                  Learner.iterativeCotangents
-                    (Learner.CotPufferCandidate
-                      (Learner.CotVar Learner.CotIndexZero primal))
-                    [0] Learner.fixedOne
-                negativePrimal = negate Learner.fixedOne
-                negativeSlope = Learner.sigmoidSlopeAff negativePrimal
+            let negativePrimal = negate Learner.fixedOne
+                pufferCandidateValue = Learner.pufferCandidateAff
+                pufferCandidateSlope = Learner.pufferCandidateSlope
             assertEqual "PufferCandidate uses sigmoid branch below zero"
-              (pufferCotangent negativePrimal)
-              [Learner.fixedMul Learner.fixedOne negativeSlope]
-            assertEqual "PufferCandidate uses right branch at zero"
-              (pufferCotangent Learner.fixedZero)
-              [Learner.fixedOne]
-            assertEqual "PufferCandidate uses unit slope above zero"
-              (pufferCotangent Learner.fixedOne)
-              [Learner.fixedOne]
-            let pufferCandidateValue primal =
-                  Learner.evalCotExpr
-                    (Learner.CotPufferCandidate (Learner.CotConst primal))
-                sigmoidExpr primal =
-                  Learner.CotSigmoid
-                    (Learner.CotVar Learner.CotIndexZero primal)
-                sigmoidCotangent primal =
-                  Learner.iterativeCotangents
-                    (sigmoidExpr primal) [0] Learner.fixedOne
-            assertEqual "PufferCandidate negative branch value is sigmoid"
               (pufferCandidateValue negativePrimal)
               (Learner.sigmoidAff negativePrimal)
-            assertEqual "PufferCandidate at zero is right-branch value"
+            assertEqual "PufferCandidate uses sigmoid derivative below zero"
+              (pufferCandidateSlope negativePrimal)
+              (Learner.sigmoidSlopeAff negativePrimal)
+            assertEqual "PufferCandidate uses right branch at zero"
               (pufferCandidateValue Learner.fixedZero)
               (Learner.fixedRatio 1 2)
+            assertEqual "PufferCandidate uses right derivative at zero"
+              (pufferCandidateSlope Learner.fixedZero) Learner.fixedOne
             assertEqual "PufferCandidate positive branch is x plus one half"
               (pufferCandidateValue Learner.fixedOne)
               (Learner.fixedRatio 3 2)
+            assertEqual "PufferCandidate positive derivative is one"
+              (pufferCandidateSlope Learner.fixedOne) Learner.fixedOne
             assertEqual "MinGRU sigmoid gate at zero is one half"
-              (Learner.evalCotExpr
-                (Learner.CotSigmoid (Learner.CotConst Learner.fixedZero)))
+              (Learner.sigmoidAff Learner.fixedZero)
               (Learner.fixedRatio 1 2)
             assertEqual "MinGRU sigmoid gate derivative at zero is one quarter"
-              (sigmoidCotangent Learner.fixedZero)
-              [Learner.fixedRatio 1 4]
-
-            let reluExpr primal =
-                  Learner.CotRelu
-                    (Learner.CotVar Learner.CotIndexZero primal)
-                reluCotangent primal =
-                  Learner.iterativeCotangents
-                    (reluExpr primal) [0] Learner.fixedOne
-                maxExpr left right =
-                  Learner.CotMax
-                    (Learner.CotVar Learner.CotIndexZero left)
-                    (Learner.CotVar
-                      (Learner.CotIndexSuc Learner.CotIndexZero) right)
-                maxCotangent left right =
-                  Learner.iterativeCotangents
-                    (maxExpr left right) [0, 0] Learner.fixedOne
+              (Learner.sigmoidSlopeAff Learner.fixedZero)
+              (Learner.fixedRatio 1 4)
             assertEqual "ReLU clamps negative primal"
-              (Learner.evalCotExpr (reluExpr (negate Learner.fixedOne)))
+              (Learner.reluAff (negate Learner.fixedOne))
               Learner.fixedZero
             assertEqual "ReLU preserves positive primal"
-              (Learner.evalCotExpr (reluExpr Learner.fixedOne))
-              Learner.fixedOne
+              (Learner.reluAff Learner.fixedOne) Learner.fixedOne
             assertEqual "ReLU at zero has zero output"
-              (Learner.evalCotExpr (reluExpr Learner.fixedZero))
+              (Learner.reluAff Learner.fixedZero) Learner.fixedZero
+            assertEqual "ReLU negative branch has zero derivative"
+              (Learner.reluSlopeAff (negate Learner.fixedOne))
               Learner.fixedZero
-            assertEqual "ReLU negative branch has zero cotangent"
-              (reluCotangent (negate Learner.fixedOne))
-              [Learner.fixedZero]
             assertEqual "ReLU derivative at zero is zero"
-              (reluCotangent Learner.fixedZero)
-              [Learner.fixedZero]
-            assertEqual "ReLU positive branch has unit cotangent"
-              (reluCotangent Learner.fixedOne)
-              [Learner.fixedOne]
+              (Learner.reluSlopeAff Learner.fixedZero) Learner.fixedZero
+            assertEqual "ReLU positive branch has unit derivative"
+              (Learner.reluSlopeAff Learner.fixedOne) Learner.fixedOne
             assertEqual "MaxPool returns larger right operand"
-              (Learner.evalCotExpr
-                (maxExpr (Learner.fixedRatio 1 2) Learner.fixedOne))
-              Learner.fixedOne
-            assertEqual "MaxPool tie selects first entity"
-              (maxCotangent Learner.fixedOne Learner.fixedOne)
-              [Learner.fixedOne, Learner.fixedZero]
-            assertEqual "MaxPool right winner receives cotangent only"
-              (maxCotangent Learner.fixedZero Learner.fixedOne)
-              [Learner.fixedZero, Learner.fixedOne]
-
+              (Learner.pufferPoolSelect (Learner.fixedRatio 1 2) 0
+                Learner.fixedOne 1)
+              (Learner.fixedOne, 1)
+            assertEqual "MaxPool tie retains first entity"
+              (Learner.pufferPoolSelect Learner.fixedOne 0
+                Learner.fixedOne 1)
+              (Learner.fixedOne, 0)
             assertEqual
               "Philox4x32-10 zero counter/key"
               (Learner.philox4x32Core 0 0 0 0 0 0)
@@ -283,17 +245,11 @@ jobs:
                     (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
                     ([16,15..1] :: [Int])
                 pufferEncoding observation =
-                  map Learner.evalCotExpr
-                    (Learner.cotPufferMinimalEncoder
-                      pufferParams pufferNoise observation 2)
-                pufferEncoderExpr =
-                  case Learner.cotPufferMinimalEncoder
-                    pufferParams pufferNoise pufferObservation 2 of
-                    encoded:_ -> encoded
-                    [] -> error "Puffer entity encoder returned no features"
+                  Learner.pufferMinimalEncoder
+                    pufferParams pufferNoise observation 2
                 pufferEncoderCotangent =
-                  Learner.iterativeCotangents pufferEncoderExpr
-                    (replicate 284 zero) one
+                  Learner.pufferEncoderCotangents
+                    pufferParams pufferNoise pufferObservation 2 0
             assertEqual "Puffer D=66 matrix weight order"
               (Learner.networkMatrixSlots pufferShape) [96, 32, 6, 12]
             assertEqual "Puffer D=66 sparse mask groups"
