@@ -4605,7 +4605,10 @@ module ReflectionAudit where
     auditPattern _ (Refl.var _)    = True
     auditPattern _ (Refl.lit _)    = True
     auditPattern _ (Refl.dot _)    = False
-    auditPattern _ (Refl.proj _)   = False
+    auditPattern wl (Refl.proj f) =
+      nameMember f wl &&
+      (primQNameEquality f (quote Haskell.Prelude._×_.fst) ||
+       primQNameEquality f (quote Haskell.Prelude._×_.snd))
     auditPattern _ (Refl.absurd _) = False
 
     auditPatterns : List Name -> List (Arg Refl.Pattern) -> Bool
