@@ -2754,14 +2754,13 @@ minGruBackwardLayersFrom _ _ _ [] [] outputGradient parameterGradient =
   [] , (outputGradient , parameterGradient)
 minGruBackwardLayersFrom params shape noise
   (cache ∷ caches) (stateGradient ∷ stateGradients)
-  outputGradient parameterGradient =
-  withPair
-    (minGruLayerBackward params shape noise cache stateGradient
-      outputGradient parameterGradient)
-    (λ previousStateGradient (inputGradient , nextParameterGradient) ->
-      minGruBackwardLayersAfterRecursive previousStateGradient
-        (minGruBackwardLayersFrom params shape noise caches stateGradients
-          inputGradient nextParameterGradient))
+  outputGradient parameterGradient
+  with minGruLayerBackward params shape noise cache stateGradient
+    outputGradient parameterGradient
+... | previousStateGradient , (inputGradient , nextParameterGradient) =
+  minGruBackwardLayersAfterRecursive previousStateGradient
+    (minGruBackwardLayersFrom params shape noise caches stateGradients
+      inputGradient nextParameterGradient)
 minGruBackwardLayersFrom _ _ _ _ _ outputGradient parameterGradient =
   [] , (outputGradient , parameterGradient)
 
