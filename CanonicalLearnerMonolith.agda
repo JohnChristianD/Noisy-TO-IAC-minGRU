@@ -1614,9 +1614,16 @@ networkMaxNat : Nat -> Nat -> Nat
 networkMaxNat left right =
   if natLeBool left right then right else left
 
+networkPufferMinimalShape : NetworkShape -> Bool
+networkPufferMinimalShape shape =
+  natLeBool 66 (networkObservationDim shape) &&
+  natLeBool (networkObservationDim shape) 66
+
 networkEncoderSlots : NetworkShape -> Nat
 networkEncoderSlots shape =
-  networkObservationDim shape * networkHiddenDim shape
+  if networkPufferMinimalShape shape
+  then 96 + 16 * networkHiddenDim shape
+  else networkObservationDim shape * networkHiddenDim shape
 
 networkDecoderSlots : NetworkShape -> Nat
 networkDecoderSlots shape =
@@ -1628,10 +1635,17 @@ networkGruLayerSlots shape =
 
 networkMatrixSlots : NetworkShape -> List Nat
 networkMatrixSlots shape =
-  networkEncoderSlots shape ∷
-  networkDecoderSlots shape ∷
-  networkReplicate (networkRecurrentLayers shape)
-    (networkGruLayerSlots shape)
+  if networkPufferMinimalShape shape
+  then
+    96 ∷ (16 * networkHiddenDim shape) ∷
+    networkDecoderSlots shape ∷
+    networkReplicate (networkRecurrentLayers shape)
+      (networkGruLayerSlots shape)
+  else
+    networkEncoderSlots shape ∷
+    networkDecoderSlots shape ∷
+    networkReplicate (networkRecurrentLayers shape)
+      (networkGruLayerSlots shape)
 
 {-
   SparseInit keeps at least one connection in each logical output block:
@@ -1639,17 +1653,30 @@ networkMatrixSlots shape =
 -}
 networkMaskSlots : NetworkShape -> List Nat
 networkMaskSlots shape =
-  networkEncoderSlots shape ∷
-  networkDecoderSlots shape ∷
-  networkReplicate (3 * networkRecurrentLayers shape)
-    (networkHiddenDim shape * networkHiddenDim shape)
+  if networkPufferMinimalShape shape
+  then
+    96 ∷ (16 * networkHiddenDim shape) ∷
+    networkDecoderSlots shape ∷
+    networkReplicate (3 * networkRecurrentLayers shape)
+      (networkHiddenDim shape * networkHiddenDim shape)
+  else
+    networkEncoderSlots shape ∷
+    networkDecoderSlots shape ∷
+    networkReplicate (3 * networkRecurrentLayers shape)
+      (networkHiddenDim shape * networkHiddenDim shape)
 
 networkMatrixFanIns : NetworkShape -> List Nat
 networkMatrixFanIns shape =
-  networkObservationDim shape ∷
-  networkHiddenDim shape ∷
-  networkReplicate (networkRecurrentLayers shape)
-    (networkHiddenDim shape)
+  if networkPufferMinimalShape shape
+  then
+    6 ∷ 16 ∷ networkHiddenDim shape ∷
+    networkReplicate (networkRecurrentLayers shape)
+      (networkHiddenDim shape)
+  else
+    networkObservationDim shape ∷
+    networkHiddenDim shape ∷
+    networkReplicate (networkRecurrentLayers shape)
+      (networkHiddenDim shape)
 
 networkWeightCount : NetworkShape -> Nat
 networkWeightCount shape = networkSumNat (networkMatrixSlots shape)
@@ -1663,6 +1690,7 @@ networkRecurrentOffset shape layer =
   layer * networkGruLayerSlots shape
 
 {-# COMPILE AGDA2HS networkObservationDim #-}
+{-# COMPILE AGDA2HS networkPufferMinimalShape #-}
 {-# COMPILE AGDA2HS networkHiddenDim #-}
 {-# COMPILE AGDA2HS networkRecurrentLayers #-}
 {-# COMPILE AGDA2HS networkActionCount #-}
@@ -1917,14 +1945,28 @@ modelNoiseLayers key0 key1 episode stepIndex site shape anti
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
 modelNoiseVector key0 key1 episode stepIndex site shape anti =
-  appendList
-    (factorizedMatrixNoise key0 key1 episode stepIndex site
-      (networkObservationDim shape) (networkHiddenDim shape) anti)
-    (appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-        (networkHiddenDim shape) (networkActionCount shape) anti)
-      (modelNoiseLayers key0 key1 episode stepIndex site shape anti
-        (networkRange (networkRecurrentLayers shape))))
+  if networkPufferMinimalShape shape
+  then
+    appendList
+      (factorizedMatrixNoise key0 key1 episode stepIndex site 6 16 anti)
+      (appendList
+        (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
+          16 (networkHiddenDim shape) anti)
+        (appendList
+          (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
+            (networkHiddenDim shape) (networkActionCount shape) anti)
+          (modelNoiseLayers key0 key1 episode stepIndex
+            (site + 1) shape anti
+            (networkRange (networkRecurrentLayers shape)))))
+  else
+    appendList
+      (factorizedMatrixNoise key0 key1 episode stepIndex site
+        (networkObservationDim shape) (networkHiddenDim shape) anti)
+      (appendList
+        (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
+          (networkHiddenDim shape) (networkActionCount shape) anti)
+        (modelNoiseLayers key0 key1 episode stepIndex site shape anti
+          (networkRange (networkRecurrentLayers shape))))
 
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactors #-}
@@ -2388,11 +2430,76 @@ cotLinearVector params noise offset inputWidth outputWidth input =
   cotLinearVectorFrom params noise offset inputWidth
     (networkRange outputWidth) input
 
+cotPufferEntityInputsFrom :
+  Int -> Int -> List Int -> List (List CotExpr)
+cotPufferEntityInputsFrom self0 self1
+  (point0 ∷ point1 ∷ point2 ∷ point3 ∷ points) =
+  split2 dupInt self0 (λ entitySelf0 restSelf0 ->
+    split2 dupInt self1 (λ entitySelf1 restSelf1 ->
+      ( CotConst entitySelf0 ∷ CotConst entitySelf1 ∷
+        CotConst point0 ∷ CotConst point1 ∷
+        CotConst point2 ∷ CotConst point3 ∷ [] ) ∷
+      cotPufferEntityInputsFrom restSelf0 restSelf1 points))
+cotPufferEntityInputsFrom _ _ _ = []
+
+cotPufferEntityInputs : List Int -> List (List CotExpr)
+cotPufferEntityInputs (self0 ∷ self1 ∷ points) =
+  cotPufferEntityInputsFrom self0 self1 points
+cotPufferEntityInputs _ = []
+
+cotReluVector : List CotExpr -> List CotExpr
+cotReluVector [] = []
+cotReluVector (value ∷ values) =
+  CotRelu value ∷ cotReluVector values
+
+cotPufferEntityHiddenFrom :
+  List ParamState -> List Int -> List (List CotExpr) ->
+  List (List CotExpr)
+cotPufferEntityHiddenFrom _ _ [] = []
+cotPufferEntityHiddenFrom params noise (entity ∷ entities) =
+  cotReluVector (cotLinearVector params noise zero 6 16 entity) ∷
+  cotPufferEntityHiddenFrom params noise entities
+
+cotPufferEntityOutputFrom :
+  List ParamState -> List Int -> Nat -> List (List CotExpr) ->
+  List (List CotExpr)
+cotPufferEntityOutputFrom _ _ _ [] = []
+cotPufferEntityOutputFrom params noise hiddenWidth (entity ∷ entities) =
+  cotLinearVector params noise 96 16 hiddenWidth entity ∷
+  cotPufferEntityOutputFrom params noise hiddenWidth entities
+
+cotMaxPairwise : List CotExpr -> List CotExpr -> List CotExpr
+cotMaxPairwise [] _ = []
+cotMaxPairwise _ [] = []
+cotMaxPairwise (left ∷ lefts) (right ∷ rights) =
+  CotMax left right ∷ cotMaxPairwise lefts rights
+
+cotMaxPoolRows : List CotExpr -> List (List CotExpr) -> List CotExpr
+cotMaxPoolRows values [] = values
+cotMaxPoolRows values (next ∷ rows) =
+  cotMaxPoolRows (cotMaxPairwise values next) rows
+
+cotMaxPoolEntities : List (List CotExpr) -> List CotExpr
+cotMaxPoolEntities [] = []
+cotMaxPoolEntities (first ∷ rest) =
+  cotMaxPoolRows first rest
+
+cotPufferMinimalEncoder :
+  List ParamState -> List Int -> List Int -> Nat -> List CotExpr
+cotPufferMinimalEncoder params noise observation hiddenWidth =
+  cotMaxPoolEntities
+    (cotPufferEntityOutputFrom params noise hiddenWidth
+      (cotPufferEntityHiddenFrom params noise
+        (cotPufferEntityInputs observation)))
+
 cotEncoderExpr :
   List ParamState -> NetworkShape -> MinGruFrame -> List CotExpr
 cotEncoderExpr params shape frame =
   withMinGruFrame frame (λ observation noise ->
-    cotLinearVector params noise zero (networkObservationDim shape)
+    if networkPufferMinimalShape shape
+    then cotPufferMinimalEncoder params noise observation
+      (networkHiddenDim shape)
+    else cotLinearVector params noise zero (networkObservationDim shape)
       (networkHiddenDim shape) (mapCotConst observation))
 
 cotMinGruLayerUnits :
@@ -2526,6 +2633,15 @@ evalCotExpr expression =
 {-# COMPILE AGDA2HS cotLinearRow #-}
 {-# COMPILE AGDA2HS cotLinearVectorFrom #-}
 {-# COMPILE AGDA2HS cotLinearVector #-}
+{-# COMPILE AGDA2HS cotPufferEntityInputsFrom #-}
+{-# COMPILE AGDA2HS cotPufferEntityInputs #-}
+{-# COMPILE AGDA2HS cotReluVector #-}
+{-# COMPILE AGDA2HS cotPufferEntityHiddenFrom #-}
+{-# COMPILE AGDA2HS cotPufferEntityOutputFrom #-}
+{-# COMPILE AGDA2HS cotMaxPairwise #-}
+{-# COMPILE AGDA2HS cotMaxPoolRows #-}
+{-# COMPILE AGDA2HS cotMaxPoolEntities #-}
+{-# COMPILE AGDA2HS cotPufferMinimalEncoder #-}
 {-# COMPILE AGDA2HS cotEncoderExpr #-}
 {-# COMPILE AGDA2HS cotMinGruLayerUnits #-}
 {-# COMPILE AGDA2HS cotMinGruLayerStep #-}
@@ -3265,6 +3381,16 @@ learnerBendManifest = record
       ∷ quote networkWeightCount
       ∷ quote networkDecoderOffset
       ∷ quote networkRecurrentOffset
+      ∷ quote networkPufferMinimalShape
+      ∷ quote cotPufferEntityInputsFrom
+      ∷ quote cotPufferEntityInputs
+      ∷ quote cotReluVector
+      ∷ quote cotPufferEntityHiddenFrom
+      ∷ quote cotPufferEntityOutputFrom
+      ∷ quote cotMaxPairwise
+      ∷ quote cotMaxPoolRows
+      ∷ quote cotMaxPoolEntities
+      ∷ quote cotPufferMinimalEncoder
       ∷ quote ModelStepResult
       ∷ quote factorizedNoiseFactorsFrom
       ∷ quote factorizedNoiseFactors
@@ -3277,6 +3403,15 @@ learnerBendManifest = record
       ∷ quote cotLinearRow
       ∷ quote cotLinearVectorFrom
       ∷ quote cotLinearVector
+      ∷ quote cotPufferEntityInputsFrom
+      ∷ quote cotPufferEntityInputs
+      ∷ quote cotReluVector
+      ∷ quote cotPufferEntityHiddenFrom
+      ∷ quote cotPufferEntityOutputFrom
+      ∷ quote cotMaxPairwise
+      ∷ quote cotMaxPoolRows
+      ∷ quote cotMaxPoolEntities
+      ∷ quote cotPufferMinimalEncoder
       ∷ quote cotMinGruLayerUnits
       ∷ quote cotMinGruLayerStep
       ∷ quote cotMinGruLayers
@@ -3601,6 +3736,18 @@ learnerBendManifest = record
       ∷ quote networkEncoderSlots
       ∷ quote networkDecoderSlots
       ∷ quote networkRecurrentOffset
+      ∷ quote networkPufferMinimalShape
+      ∷ quote split2
+      ∷ quote dupInt
+      ∷ quote cotPufferEntityInputsFrom
+      ∷ quote cotPufferEntityInputs
+      ∷ quote cotReluVector
+      ∷ quote cotPufferEntityHiddenFrom
+      ∷ quote cotPufferEntityOutputFrom
+      ∷ quote cotMaxPairwise
+      ∷ quote cotMaxPoolRows
+      ∷ quote cotMaxPoolEntities
+      ∷ quote cotPufferMinimalEncoder
       ∷ quote mapCotConst
       ∷ quote cotLinearRowFrom
       ∷ quote cotLinearRow
