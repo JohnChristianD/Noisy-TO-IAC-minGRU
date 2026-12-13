@@ -3693,6 +3693,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iNumberInteger
        ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
@@ -3991,6 +3992,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iNumberInteger
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote Haskell.Prelude.Eq._==_
@@ -4129,6 +4131,7 @@ learnerBendManifest = record
   ; trustedInstances =
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iNumberInteger
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote Haskell.Prelude.iNumInt
