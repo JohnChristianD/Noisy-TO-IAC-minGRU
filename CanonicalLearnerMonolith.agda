@@ -4888,13 +4888,6 @@ module ReflectionAudit where
           then f ∷ auditTermShapeBadElims wl erasedIdxs es
           else auditTermShapeBadElims wl erasedIdxs es
 
-    auditCopyShapeBadHeads :
-      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
-    auditCopyShapeBadHeads wl erasedIdxs f es =
-      let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-      in if ok && nameMember f wl
-           then auditTermShapeBadElims wl erasedIdxs es
-           else f ∷ auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (lam _ (Refl.abs _ body)) =
       auditTermShapeBadHeads wl (shiftIdxs erasedIdxs) body
     auditTermShapeBadHeads _ _ (pat-lam [] _) = []
@@ -4906,6 +4899,13 @@ module ReflectionAudit where
     auditTermShapeBadHeads _ _ unknown = []
     auditTermShapeBadHeads _ _ (Refl.pi _ _) = []
     auditTermShapeBadHeads _ _ (agda-sort _) = []
+    auditCopyShapeBadHeads :
+      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
+    auditCopyShapeBadHeads wl erasedIdxs f es =
+      let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
+      in if ok && nameMember f wl
+           then auditTermShapeBadElims wl erasedIdxs es
+           else f ∷ auditTermShapeBadElims wl erasedIdxs es
 
     auditTermShapeBadElims : List Name -> List Nat -> List (Arg Term) -> List Name
     auditTermShapeBadElims _ _ [] = []
