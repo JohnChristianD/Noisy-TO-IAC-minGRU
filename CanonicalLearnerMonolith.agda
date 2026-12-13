@@ -2502,7 +2502,7 @@ minGruFrameForward params shape previousStates
         (λ nextStates (layerCaches , output) →
           (nextStates ,
            (MkMinGruFrameCache (MkMinGruFrame observation noise)
-             encoderCache layerCaches , output)))
+             encoderCache layerCaches , output))))
 
 {-# COMPILE AGDA2HS minGruFrameForward #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
