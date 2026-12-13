@@ -4903,10 +4903,33 @@ module ReflectionAudit where
       List Name -> List Nat -> Name -> List (Arg Term) -> List Name
     auditCopyShapeBadHeads wl erasedIdxs f es =
       let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-          badTail = auditCopyShapeBadElims wl erasedIdxs es
+          badTail = auditCopySpineBadHeads wl erasedIdxs f es
       in if ok && nameMember f wl
            then badTail
            else firstBadOrSelf f badTail
+
+    auditCopySpineBadHeads :
+      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
+    auditCopySpineBadHeads _ _ f [] = f ∷ []
+    auditCopySpineBadHeads wl erasedIdxs f (arg info term ∷ es)
+      with isRuntimeArg info
+    ... | False = auditCopySpineBadHeads wl erasedIdxs f es
+    ... | True with isVisibleArg info
+    ...   | False =
+      if isTypeLevelArg erasedIdxs term
+        then auditCopySpineBadHeads wl erasedIdxs f es
+        else f ∷ []
+    ...   | True =
+      appendNames (auditCopyAdapterBadHeads wl erasedIdxs term)
+        (auditTermShapeBadElims wl erasedIdxs es)
+
+    auditCopyAdapterBadHeads : List Name -> List Nat -> Term -> List Name
+    auditCopyAdapterBadHeads wl erasedIdxs (def adapter args) =
+      let (_ , ok) = auditElimsVec wl erasedIdxs False args
+      in if ok && nameMember adapter wl && isRawDup adapter
+           then []
+           else adapter ∷ []
+    auditCopyAdapterBadHeads _ _ _ = []
 
     firstBadOrSelf : Name -> List Name -> List Name
     firstBadOrSelf f [] = f ∷ []
@@ -4919,18 +4942,6 @@ module ReflectionAudit where
         then appendNames (auditTermShapeBadHeads wl erasedIdxs term)
              (auditTermShapeBadElims wl erasedIdxs es)
         else auditTermShapeBadElims wl erasedIdxs es
-
-    {-
-      Skip the first visible runtime argument: for split2 this is the approved
-      duplicator adapter, not an ordinary runtime reference.
-    -}
-    auditCopyShapeBadElims : List Name -> List Nat -> List (Arg Term) -> List Name
-    auditCopyShapeBadElims _ _ [] = []
-    auditCopyShapeBadElims wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
-    ... | False = auditCopyShapeBadElims wl erasedIdxs es
-    ... | True with isVisibleArg info
-    ...   | False = auditCopyShapeBadElims wl erasedIdxs es
-    ...   | True = auditTermShapeBadElims wl erasedIdxs es
 
     auditTermShapeBadClauses : List Name -> List Nat -> List Clause -> List Name
     auditTermShapeBadClauses _ _ [] = []
