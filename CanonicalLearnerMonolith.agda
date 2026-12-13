@@ -1849,37 +1849,40 @@ signedSqrtNormal x =
   then fixedSub fixedZero (fixedSqrt (absAff x))
   else fixedSqrt (absAff x)
 
+factorizedNoiseFactorsAfterPair :
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> List Nat ->
+  (Int × Int) -> List Int
+factorizedNoiseFactorsAfterPair
+  key0 key1 episode stepIndex site sampleIndex [] (first , second) =
+  (if word32Odd sampleIndex
+   then signedSqrtNormal second
+   else signedSqrtNormal first) ∷ []
+factorizedNoiseFactorsAfterPair
+  key0 key1 episode stepIndex site sampleIndex
+  (nextIndex ∷ samples) (first , second) =
+  if word32Odd sampleIndex
+  then
+    signedSqrtNormal second ∷
+      factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
+        (nextIndex ∷ samples)
+  else if nextIndex == suc sampleIndex
+  then
+    signedSqrtNormal first ∷ signedSqrtNormal second ∷
+      factorizedNoiseFactorsFrom key0 key1 episode stepIndex site samples
+  else
+    signedSqrtNormal first ∷
+      factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
+        (nextIndex ∷ samples)
+
 factorizedNoiseFactorsFrom :
   Int -> Int -> Nat -> Nat -> Nat -> List Nat -> List Int
 factorizedNoiseFactorsFrom _ _ _ _ _ [] = []
 factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-  (sampleIndex ∷ []) =
-  withPair
+  (sampleIndex ∷ samples) =
+  factorizedNoiseFactorsAfterPair key0 key1 episode stepIndex site
+    sampleIndex samples
     (normalMarsagliaPolarPair key0 key1 episode stepIndex site
       (word32Half sampleIndex))
-    (λ first second ->
-      (if word32Odd sampleIndex
-       then signedSqrtNormal second
-       else signedSqrtNormal first) ∷ [])
-factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-  (sampleIndex ∷ nextIndex ∷ samples) =
-  withPair
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half sampleIndex))
-    (λ first second ->
-      if word32Odd sampleIndex
-      then
-        signedSqrtNormal second ∷
-          factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-            (nextIndex ∷ samples)
-      else if nextIndex == suc sampleIndex
-      then
-        signedSqrtNormal first ∷ signedSqrtNormal second ∷
-          factorizedNoiseFactorsFrom key0 key1 episode stepIndex site samples
-      else
-        signedSqrtNormal first ∷
-          factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-            (nextIndex ∷ samples))
 
 factorizedNoiseFactors :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
@@ -1948,6 +1951,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
         (modelNoiseLayers key0 key1 episode stepIndex site shape anti
           (networkRange (networkRecurrentLayers shape))))
 
+{-# COMPILE AGDA2HS factorizedNoiseFactorsAfterPair #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactors #-}
 {-# COMPILE AGDA2HS factorizedNoiseRow #-}
@@ -3711,6 +3715,7 @@ learnerBendManifest = record
       ∷ quote networkRecurrentOffset
       ∷ quote networkPufferMinimalShape
       ∷ quote ModelStepResult
+      ∷ quote factorizedNoiseFactorsAfterPair
       ∷ quote factorizedNoiseFactorsFrom
       ∷ quote factorizedNoiseFactors
       ∷ quote factorizedNoiseRow
