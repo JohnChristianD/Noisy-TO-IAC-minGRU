@@ -4139,7 +4139,9 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote exp
+       ∷ quote Haskell.Prim.Floating.Floating.exp
       ∷ quote log
+       ∷ quote Haskell.Prim.Floating.Floating.log
       ∷ quote hsLog1pDouble
       ∷ quote sqrt
       ∷ quote Haskell.Prelude.wordToInteger
@@ -4250,6 +4252,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.iEqDouble
       ∷ quote iOrdDouble
       ∷ quote iRealFracDouble
+       ∷ quote Haskell.Prim.Floating.iFloatingDouble
       ∷ []
 
   ; trustedUniverses =
