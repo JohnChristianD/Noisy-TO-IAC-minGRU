@@ -3661,6 +3661,9 @@ learnerBendManifest = record
       ∷ quote philoxFirstUnit
       ∷ quote philoxFirstCentered
       ∷ quote hsExpDouble
+       ∷ quote Haskell.Prelude.Floating.exp
+       ∷ quote Haskell.Prelude.Floating.log
+       ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote hsLogDouble
       ∷ quote hsLog1pDouble
       ∷ quote hsLog1pDouble
