@@ -2324,15 +2324,6 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitAtNat : Nat -> List Int -> List Int × List Int
-splitAtNat zero values = [] , values
-splitAtNat (suc _) [] = [] , []
-splitAtNat (suc count) (value ∷ values) =
-  withPair (splitAtNat count values) (λ prefix suffix ->
-    (value ∷ prefix , suffix))
-
-{-# COMPILE AGDA2HS splitAtNat #-}
-
 splitTriple : Nat -> List Int -> List Int × (List Int × List Int)
 splitTriple width values =
   withPair (splitAtNat width values) (λ candidates rest ->
