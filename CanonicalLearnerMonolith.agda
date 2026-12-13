@@ -5246,6 +5246,20 @@ module ReflectionAudit where
     refsClauses (absurd-clause _ ps ∷ cs) = appendNames (refsPats ps) (refsClauses cs)
     refsClauses (clause _ ps body ∷ cs) = appendNames (refsPats ps) (appendNames (refsTerm body) (refsClauses cs))
 
+  unlistedRuntimeRefs : List Name -> List Name -> List Name
+  unlistedRuntimeRefs _ [] = []
+  unlistedRuntimeRefs wl (fn ∷ fns) =
+    if nameMember fn wl
+      then unlistedRuntimeRefs wl fns
+      else fn ∷ unlistedRuntimeRefs wl fns
+
+  unlistedRuntimeRefParts : List Name -> List Name -> List Refl.ErrorPart
+  unlistedRuntimeRefParts _ [] = []
+  unlistedRuntimeRefParts wl (fn ∷ fns) =
+    strErr " [unlisted-ref] " ∷
+    strErr (primShowQName fn) ∷
+    unlistedRuntimeRefParts wl fns
+
   @0 intCopyAdapterAccepted :
     auditCopyArgument (quote dupInt ∷ []) [] [] (def (quote dupInt) []) ≡ ([] , True)
   intCopyAdapterAccepted = refl
@@ -5449,8 +5463,11 @@ module ReflectionAudit where
                    (strErr "Affine-use violation in " ∷
                     strErr (primShowQName fn) ∷
                     appendList (occurrenceErrorParts occs)
-                      (auditTopClauseErrorParts wl
-                        (isPrimitiveCopyBoundary fn) cs))
+                      (appendList
+                        (auditTopClauseErrorParts wl
+                          (isPrimitiveCopyBoundary fn) cs)
+                        (unlistedRuntimeRefParts wl
+                          (unlistedRuntimeRefs wl (refsClauses cs)))))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
