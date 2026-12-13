@@ -3501,6 +3501,7 @@ learnerBendManifest = record
       ∷ quote stepModelConnected
       ∷ quote stepModelConnectedCRN
       ∷ quote stepModelRaw
+      ∷ quote listZerosFixed
       ∷ quote modelAction
       ∷ quote withModel
       ∷ quote withHyper
