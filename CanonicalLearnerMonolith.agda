@@ -2671,13 +2671,16 @@ minGruBackwardLayers params shape noise
   withPair
     (minGruLayerBackward params shape noise cache future outputGradient
       parameterGradient)
-    (λ previousFuture (inputGradient nextParameterGradient) ->
-      withPair
-        (minGruBackwardLayers params shape noise caches futures
-          inputGradient nextParameterGradient)
-        (λ previousFutures (encoderGradient finalParameterGradient) ->
-          (previousFuture ∷ previousFutures ,
-           (encoderGradient , finalParameterGradient))))
+    (λ previousFuture layerResult ->
+      withPair layerResult (λ inputGradient nextParameterGradient ->
+        withPair
+          (minGruBackwardLayers params shape noise caches futures
+            inputGradient nextParameterGradient)
+          (λ previousFutures recursiveResult ->
+            withPair recursiveResult
+              (λ encoderGradient finalParameterGradient ->
+                (previousFuture ∷ previousFutures ,
+                 (encoderGradient , finalParameterGradient))))))
 minGruBackwardLayers _ _ _ _ _ outputGradient parameterGradient =
   [] , (outputGradient , parameterGradient)
 
