@@ -2156,446 +2156,568 @@ uniformForPolicy key0 key1 episode stepIndex site anti =
 
 
 
-data CotIndex : Set where
-  CotIndexZero : CotIndex
-  CotIndexSuc : CotIndex -> CotIndex
-
-{-# COMPILE AGDA2HS CotIndex #-}
-
-cotIndexOfNat : Nat -> CotIndex
-cotIndexOfNat n =
-  foldl' (λ index _ -> CotIndexSuc index) CotIndexZero (enumFromTo 1 n)
-
-{-# COMPILE AGDA2HS cotIndexOfNat #-}
-
-data CotExpr : Set where
-  CotConst : Int -> CotExpr
-  CotVar : CotIndex -> Int -> CotExpr
-  CotAdd : CotExpr -> CotExpr -> CotExpr
-  CotNeg : CotExpr -> CotExpr
-  CotMul : CotExpr -> CotExpr -> CotExpr
-  CotSigmoid : CotExpr -> CotExpr
-  CotPufferCandidate : CotExpr -> CotExpr
-  CotRelu : CotExpr -> CotExpr
-  CotMax : CotExpr -> CotExpr -> CotExpr
-
-{-# COMPILE AGDA2HS CotExpr #-}
-
-data CotTape : Set where
-  TapeConst : CotTape
-  TapeVar : CotIndex -> CotTape
-  TapeAdd : CotTape -> CotTape -> CotTape
-  TapeNeg : CotTape -> CotTape
-  TapeMul : CotTape -> CotTape -> Int -> Int -> CotTape
-  TapeSigmoid : CotTape -> Int -> CotTape
-  TapePufferCandidate : CotTape -> Int -> CotTape
-  TapeRelu : CotTape -> Int -> CotTape
-  TapeMax : CotTape -> CotTape -> Bool -> CotTape
-
-{-# COMPILE AGDA2HS CotTape #-}
-
-data CotFuel : Set where
-  CotFuelZero : CotFuel
-  CotFuelSuc : CotFuel -> CotFuel
-
-{-# COMPILE AGDA2HS CotFuel #-}
-
-cotFuelAdd : CotFuel -> CotFuel -> CotFuel
-cotFuelAdd CotFuelZero b = b
-cotFuelAdd (CotFuelSuc a) b = CotFuelSuc (cotFuelAdd a b)
-
-{-# COMPILE AGDA2HS cotFuelAdd #-}
-
-data CotTapeResult : Set where
-  MkCotTapeResult : CotTape -> CotFuel -> Int -> CotTapeResult
-
-{-# COMPILE AGDA2HS CotTapeResult #-}
-
-withCotTapeResult :
-  ∀ {a : Set} -> CotTapeResult -> (CotTape -> CotFuel -> Int -> a) -> a
-withCotTapeResult (MkCotTapeResult tape fuel value) k = k tape fuel value
-
-{-# COMPILE AGDA2HS withCotTapeResult #-}
-
-cotTape : CotExpr -> CotTapeResult
-cotTape (CotConst value) =
-  MkCotTapeResult TapeConst (CotFuelSuc CotFuelZero) value
-cotTape (CotVar index value) =
-  MkCotTapeResult (TapeVar index) (CotFuelSuc CotFuelZero) value
-cotTape (CotAdd left right) =
-  withCotTapeResult (cotTape left) (λ l lf lv ->
-    withCotTapeResult (cotTape right) (λ r rf rv ->
-      MkCotTapeResult (TapeAdd l r) (CotFuelSuc (cotFuelAdd lf rf)) (fixedAdd lv rv)))
-cotTape (CotNeg expr) =
-  withCotTapeResult (cotTape expr) (λ tape fuel value ->
-    MkCotTapeResult (TapeNeg tape) (CotFuelSuc fuel) (fixedSub fixedZero value))
-cotTape (CotMul left right) =
-  withCotTapeResult (cotTape left) (λ l lf lv ->
-    withCotTapeResult (cotTape right) (λ r rf rv ->
-      MkCotTapeResult (TapeMul l r lv rv)
-        (CotFuelSuc (cotFuelAdd lf rf)) (fixedMul lv rv)))
-cotTape (CotSigmoid expr) =
-  withCotTapeResult (cotTape expr) (λ tape fuel value ->
-    withPair (sigmoidJet value) (λ probability slope ->
-      MkCotTapeResult (TapeSigmoid tape slope)
-        (CotFuelSuc fuel) probability))
-cotTape (CotPufferCandidate expr) =
-  withCotTapeResult (cotTape expr) (λ tape fuel value ->
-    withPair (pufferCandidateJet value) (λ candidate slope ->
-      MkCotTapeResult (TapePufferCandidate tape slope)
-        (CotFuelSuc fuel) candidate))
-cotTape (CotRelu expr) =
-  withCotTapeResult (cotTape expr) (λ tape fuel value ->
-    MkCotTapeResult (TapeRelu tape value)
-      (CotFuelSuc fuel)
-      (if fixedZero < value then value else fixedZero))
-cotTape (CotMax left right) =
-  withCotTapeResult (cotTape left) (λ leftTape leftFuel leftValue ->
-    withCotTapeResult (cotTape right) (λ rightTape rightFuel rightValue ->
-      let chooseLeft = if leftValue < rightValue then False else True
-          value = if chooseLeft then leftValue else rightValue
-      in MkCotTapeResult (TapeMax leftTape rightTape chooseLeft)
-           (CotFuelSuc (cotFuelAdd leftFuel rightFuel)) value))
-
-{-# COMPILE AGDA2HS cotTape #-}
-
-cotZeros : List Int -> List Int
-cotZeros [] = []
-cotZeros (_ ∷ xs) = fixedZero ∷ cotZeros xs
-
-{-# COMPILE AGDA2HS cotZeros #-}
-
-cotangentAccumulate : CotIndex -> Int -> List Int -> List Int
-cotangentAccumulate _ _ [] = []
-cotangentAccumulate CotIndexZero dy (x ∷ xs) = fixedAdd x dy ∷ xs
-cotangentAccumulate (CotIndexSuc index) dy (x ∷ xs) =
-  x ∷ cotangentAccumulate index dy xs
-
-{-# COMPILE AGDA2HS cotangentAccumulate #-}
-
 {-
-  Cotangent scalar arena: each Int is inserted once and addressed by Nat.
-  Add fan-out shares the arena index; multiplication inserts two distinct
-  cotangents, then sends only their Nat handles to downstream work items.
+  Puffer-style reverse scan. The forward pass stores each layer's input,
+  previous carry and three affine projections. The backward pass traverses
+  frames and layers in reverse, accumulating parameter and noise-scale
+  cotangents directly. No expression syntax or dynamically built worklist.
 -}
-cotangentWorklist :
-  CotFuel -> List Int -> List Int ->
-  List (CotTape × Nat) -> List Int
-cotangentWorklist CotFuelZero acc _ _ = acc
-cotangentWorklist (CotFuelSuc _) acc _ [] = acc
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeConst , _) ∷ work) =
-    cotangentWorklist fuel acc arena work
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeVar index , ref) ∷ work) =
-    cotangentWorklist fuel
-      (cotangentAccumulate index (listAtFixed ref fixedZero arena) acc)
-      arena work
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeAdd left right , ref) ∷ work) =
-    split2 dupNat ref (λ leftRef rightRef ->
-      cotangentWorklist fuel acc arena
-        ((left , leftRef) ∷ (right , rightRef) ∷ work))
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeNeg child , ref) ∷ work) =
-    let value = fixedSub fixedZero (listAtFixed ref fixedZero arena)
-        nextRef = listLengthNat arena
-    in cotangentWorklist fuel acc (appendList arena (value ∷ []))
-         ((child , nextRef) ∷ work)
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeMul left right lv rv , ref) ∷ work) =
-    withPair
-      (mulCotangentPair (listAtFixed ref fixedZero arena) lv rv)
-      (λ leftCot rightCot ->
-        let leftRef = listLengthNat arena
-            rightRef = suc leftRef
-            nextArena = appendList arena (leftCot ∷ rightCot ∷ [])
-        in cotangentWorklist fuel acc nextArena
-             ((left , leftRef) ∷ (right , rightRef) ∷ work))
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeSigmoid child slope , ref) ∷ work) =
-    let value = fixedMul (listAtFixed ref fixedZero arena) slope
-        nextRef = listLengthNat arena
-    in cotangentWorklist fuel acc (appendList arena (value ∷ []))
-         ((child , nextRef) ∷ work)
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapePufferCandidate child slope , ref) ∷ work) =
-    let value = fixedMul (listAtFixed ref fixedZero arena) slope
-        nextRef = listLengthNat arena
-    in cotangentWorklist fuel acc (appendList arena (value ∷ []))
-         ((child , nextRef) ∷ work)
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeRelu child primal , ref) ∷ work) =
-    let slope = if fixedZero < primal then fixedOne else fixedZero
-        value = fixedMul (listAtFixed ref fixedZero arena) slope
-        nextRef = listLengthNat arena
-    in cotangentWorklist fuel acc (appendList arena (value ∷ []))
-         ((child , nextRef) ∷ work)
-cotangentWorklist (CotFuelSuc fuel) acc arena
-  ((TapeMax left right chooseLeft , ref) ∷ work) =
-    if chooseLeft
-    then cotangentWorklist fuel acc arena ((left , ref) ∷ work)
-    else cotangentWorklist fuel acc arena ((right , ref) ∷ work)
 
-{-# COMPILE AGDA2HS cotangentWorklist #-}
+data PufferEntityCache : Set where
+  MkPufferEntityCache : List Int -> List Int -> List Int -> PufferEntityCache
 
-iterativeCotangents : CotExpr -> List Int -> Int -> List Int
-iterativeCotangents expression zeroShape seed =
-  withCotTapeResult (cotTape expression) (λ tape fuel _ ->
-    cotangentWorklist fuel (cotZeros zeroShape) (seed ∷ [])
-      ((tape , zero) ∷ []))
+{-# COMPILE AGDA2HS PufferEntityCache #-}
 
-{-# COMPILE AGDA2HS iterativeCotangents #-}
+data EncoderCache : Set where
+  GenericEncoderCache : List Int -> EncoderCache
+  PufferEncoderCache : List PufferEntityCache -> List Nat -> EncoderCache
 
+{-# COMPILE AGDA2HS EncoderCache #-}
 
+data MinGruLayerCache : Set where
+  MkMinGruLayerCache :
+    Nat -> List Int -> List Int -> List Int -> MinGruLayerCache
+
+{-# COMPILE AGDA2HS MinGruLayerCache #-}
+
+data MinGruFrameCache : Set where
+  MkMinGruFrameCache :
+    MinGruFrame -> EncoderCache -> List MinGruLayerCache ->
+    MinGruFrameCache
+
+{-# COMPILE AGDA2HS MinGruFrameCache #-}
 
 paramWeights : List ParamState -> List Int
 paramWeights [] = []
 paramWeights (mu ∷ sigma ∷ rest) =
   withParam mu (λ wMu _ _ ->
-    withParam sigma (λ wSigma _ _ -> wMu ∷ wSigma ∷ paramWeights rest))
+    withParam sigma (λ wSigma _ _ ->
+      wMu ∷ wSigma ∷ paramWeights rest))
 paramWeights _ = []
 
 {-# COMPILE AGDA2HS paramWeights #-}
 
-cotIndexAtParam : Nat -> CotIndex
-cotIndexAtParam n = cotIndexOfNat n
+linearWeight : List ParamState -> List Int -> Nat -> Int
+linearWeight params noise index =
+  let values = paramWeights params
+      mean = listAtFixed (2 * index) fixedZero values
+      sigma = listAtFixed (suc (2 * index)) fixedZero values
+      epsilon = listAtFixed index fixedZero noise
+  in fixedAdd mean (fixedMul sigma epsilon)
 
-{-# COMPILE AGDA2HS cotIndexAtParam #-}
+{-# COMPILE AGDA2HS linearWeight #-}
 
-cotParamValue : Nat -> List ParamState -> Int
-cotParamValue index params =
-  listAtFixed index fixedZero (paramWeights params)
-
-{-# COMPILE AGDA2HS cotParamValue #-}
-
-cotNoisyWeight : Nat -> Int -> List ParamState -> CotExpr
-cotNoisyWeight index noise params =
-  let muIndex = index * 2
-      sigmaIndex = muIndex + 1
-      muValue = cotParamValue muIndex params
-      sigmaValue = cotParamValue sigmaIndex params
-  in CotAdd
-       (CotVar (cotIndexAtParam muIndex) muValue)
-       (CotMul (CotVar (cotIndexAtParam sigmaIndex) sigmaValue)
-         (CotConst noise))
-
-{-# COMPILE AGDA2HS cotNoisyWeight #-}
-
-cotFrameNoise : Nat -> List Int -> Int
-cotFrameNoise index noise = listAtFixed index fixedZero noise
-
-{-# COMPILE AGDA2HS cotFrameNoise #-}
-
-mapCotConst : List Int -> List CotExpr
-mapCotConst [] = []
-mapCotConst (value ∷ values) =
-  CotConst value ∷ mapCotConst values
-
-cotLinearRowFrom :
+linearRowFrom :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
-  List CotExpr -> CotExpr -> CotExpr
-cotLinearRowFrom _ _ _ _ _ _ [] total = total
-cotLinearRowFrom params noise offset inputWidth outputRow inputIndex
+  List Int -> Int -> Int
+linearRowFrom _ _ _ _ _ _ [] total = total
+linearRowFrom params noise offset inputWidth outputRow inputIndex
   (value ∷ values) total =
   let weightIndex = offset + outputRow * inputWidth + inputIndex
-      weight = cotNoisyWeight weightIndex
-        (cotFrameNoise weightIndex noise) params
-      nextTotal = CotAdd total (CotMul weight value)
-  in cotLinearRowFrom params noise offset inputWidth outputRow
-       (suc inputIndex) values nextTotal
+      weight = linearWeight params noise weightIndex
+  in linearRowFrom params noise offset inputWidth outputRow
+       (suc inputIndex) values
+       (fixedAdd total (fixedMul weight value))
 
-cotLinearRow :
+linearRow :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
-  List CotExpr -> CotExpr
-cotLinearRow params noise offset inputWidth outputRow input =
-  cotLinearRowFrom params noise offset inputWidth outputRow zero input
-    (CotConst fixedZero)
+  List Int -> Int
+linearRow params noise offset inputWidth outputRow input =
+  linearRowFrom params noise offset inputWidth outputRow zero input fixedZero
 
-cotLinearVectorFrom :
-  List ParamState -> List Int -> Nat -> Nat ->
-  List Nat -> List CotExpr -> List CotExpr
-cotLinearVectorFrom _ _ _ _ [] _ = []
-cotLinearVectorFrom params noise offset inputWidth (row ∷ rows) input =
-  cotLinearRow params noise offset inputWidth row input ∷
-  cotLinearVectorFrom params noise offset inputWidth rows input
+linearVectorFrom :
+  List ParamState -> List Int -> Nat -> Nat -> List Nat ->
+  List Int -> List Int
+linearVectorFrom _ _ _ _ [] _ = []
+linearVectorFrom params noise offset inputWidth (row ∷ rows) input =
+  linearRow params noise offset inputWidth row input ∷
+  linearVectorFrom params noise offset inputWidth rows input
 
-cotLinearVector :
+linearVector :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
-  List CotExpr -> List CotExpr
-cotLinearVector params noise offset inputWidth outputWidth input =
-  cotLinearVectorFrom params noise offset inputWidth
+  List Int -> List Int
+linearVector params noise offset inputWidth outputWidth input =
+  linearVectorFrom params noise offset inputWidth
     (networkRange outputWidth) input
 
-cotPufferEntityInputsFrom :
-  Int -> Int -> List Int -> List (List CotExpr)
-cotPufferEntityInputsFrom self0 self1
+{-# COMPILE AGDA2HS linearRowFrom #-}
+{-# COMPILE AGDA2HS linearRow #-}
+{-# COMPILE AGDA2HS linearVectorFrom #-}
+{-# COMPILE AGDA2HS linearVector #-}
+
+reluAff : Int -> Int
+reluAff value = if fixedZero < value then value else fixedZero
+
+reluSlopeAff : Int -> Int
+reluSlopeAff value = if fixedZero < value then fixedOne else fixedZero
+
+pufferCandidateSlope : Int -> Int
+pufferCandidateSlope value =
+  if value < fixedZero then sigmoidSlopeAff value else fixedOne
+
+{-# COMPILE AGDA2HS reluAff #-}
+{-# COMPILE AGDA2HS reluSlopeAff #-}
+{-# COMPILE AGDA2HS pufferCandidateSlope #-}
+
+reluVector : List Int -> List Int
+reluVector [] = []
+reluVector (value ∷ values) = reluAff value ∷ reluVector values
+
+reluBackward : List Int -> List Int -> List Int
+reluBackward [] _ = []
+reluBackward _ [] = []
+reluBackward (value ∷ values) (gradient ∷ gradients) =
+  fixedMul gradient (reluSlopeAff value) ∷
+  reluBackward values gradients
+
+addIntVectors : List Int -> List Int -> List Int
+addIntVectors [] _ = []
+addIntVectors _ [] = []
+addIntVectors (left ∷ lefts) (right ∷ rights) =
+  fixedAdd left right ∷ addIntVectors lefts rights
+
+addAtFixed : Nat -> Int -> List Int -> List Int
+addAtFixed _ _ [] = []
+addAtFixed zero amount (value ∷ values) =
+  fixedAdd value amount ∷ values
+addAtFixed (suc index) amount (value ∷ values) =
+  value ∷ addAtFixed index amount values
+
+linearBackwardInputs :
+  List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
+  List Int -> Int -> List Int -> List Int ->
+  List Int × List Int
+linearBackwardInputs _ _ _ _ _ _ [] _ inputGradient parameterGradient =
+  inputGradient , parameterGradient
+linearBackwardInputs params noise offset inputWidth outputRow inputIndex
+  (value ∷ values) outputGradient inputGradient parameterGradient =
+  let weightIndex = offset + outputRow * inputWidth + inputIndex
+      weight = linearWeight params noise weightIndex
+      weightGradient = fixedMul outputGradient value
+      meanIndex = 2 * weightIndex
+      sigmaIndex = suc meanIndex
+      inputContribution = fixedMul outputGradient weight
+      sigmaContribution =
+        fixedMul weightGradient (listAtFixed weightIndex fixedZero noise)
+      nextInputGradient =
+        addAtFixed inputIndex inputContribution inputGradient
+      nextParameterGradient =
+        addAtFixed sigmaIndex sigmaContribution
+          (addAtFixed meanIndex weightGradient parameterGradient)
+  in linearBackwardInputs params noise offset inputWidth outputRow
+       (suc inputIndex) values outputGradient
+       nextInputGradient nextParameterGradient
+
+linearBackwardRows :
+  List ParamState -> List Int -> Nat -> Nat -> Nat -> List Int ->
+  List Int -> List Int -> List Int ->
+  List Int × List Int
+linearBackwardRows _ _ _ _ _ _ [] inputGradient parameterGradient =
+  inputGradient , parameterGradient
+linearBackwardRows params noise offset inputWidth outputRow input
+  (outputGradient ∷ outputGradients) inputGradient parameterGradient =
+  withPair
+    (linearBackwardInputs params noise offset inputWidth outputRow zero
+      input outputGradient inputGradient parameterGradient)
+    (λ nextInputGradient nextParameterGradient ->
+      linearBackwardRows params noise offset inputWidth (suc outputRow)
+        input outputGradients nextInputGradient nextParameterGradient)
+
+linearBackward :
+  List ParamState -> List Int -> Nat -> Nat -> Nat ->
+  List Int -> List Int -> List Int -> List Int ->
+  List Int × List Int
+linearBackward params noise offset inputWidth firstRow input
+  outputGradients inputGradient parameterGradient =
+  linearBackwardRows params noise offset inputWidth firstRow input
+    outputGradients inputGradient parameterGradient
+
+{-# COMPILE AGDA2HS addIntVectors #-}
+{-# COMPILE AGDA2HS addAtFixed #-}
+{-# COMPILE AGDA2HS linearBackwardInputs #-}
+{-# COMPILE AGDA2HS linearBackwardRows #-}
+{-# COMPILE AGDA2HS linearBackward #-}
+
+splitTriple : List Int -> List Int × (List Int × List Int)
+splitTriple (first ∷ second ∷ third ∷ rest) =
+  withPair (splitTriple rest) (λ firsts (seconds , thirds) ->
+    (first ∷ firsts , (second ∷ seconds , third ∷ thirds)))
+splitTriple _ = ([] , ([] , []))
+
+{-# COMPILE AGDA2HS splitTriple #-}
+
+pufferEntityInputsFrom :
+  Int -> Int -> List Int -> List (List Int)
+pufferEntityInputsFrom self0 self1
   (point0 ∷ point1 ∷ point2 ∷ point3 ∷ points) =
   split2 dupInt self0 (λ entitySelf0 restSelf0 ->
     split2 dupInt self1 (λ entitySelf1 restSelf1 ->
-      ( CotConst entitySelf0 ∷ CotConst entitySelf1 ∷
-        CotConst point0 ∷ CotConst point1 ∷
-        CotConst point2 ∷ CotConst point3 ∷ [] ) ∷
-      cotPufferEntityInputsFrom restSelf0 restSelf1 points))
-cotPufferEntityInputsFrom _ _ _ = []
+      (entitySelf0 ∷ entitySelf1 ∷ point0 ∷ point1 ∷
+        point2 ∷ point3 ∷ []) ∷
+      pufferEntityInputsFrom restSelf0 restSelf1 points))
+pufferEntityInputsFrom _ _ _ = []
 
-cotPufferEntityInputs : List Int -> List (List CotExpr)
-cotPufferEntityInputs (self0 ∷ self1 ∷ points) =
-  cotPufferEntityInputsFrom self0 self1 points
-cotPufferEntityInputs _ = []
+pufferEntityInputs : List Int -> List (List Int)
+pufferEntityInputs (self0 ∷ self1 ∷ points) =
+  pufferEntityInputsFrom self0 self1 points
+pufferEntityInputs _ = []
 
-cotReluVector : List CotExpr -> List CotExpr
-cotReluVector [] = []
-cotReluVector (value ∷ values) =
-  CotRelu value ∷ cotReluVector values
+pufferEntityCache :
+  List ParamState -> List Int -> Nat -> List Int -> PufferEntityCache
+pufferEntityCache params noise hiddenWidth input =
+  let hidden = reluVector (linearVector params noise zero 6 16 input)
+      output = linearVector params noise 96 16 hiddenWidth hidden
+  in MkPufferEntityCache input hidden output
 
-cotPufferEntityHiddenFrom :
-  List ParamState -> List Int -> List (List CotExpr) ->
-  List (List CotExpr)
-cotPufferEntityHiddenFrom _ _ [] = []
-cotPufferEntityHiddenFrom params noise (entity ∷ entities) =
-  cotReluVector (cotLinearVector params noise zero 6 16 entity) ∷
-  cotPufferEntityHiddenFrom params noise entities
+pufferEntityCaches :
+  List ParamState -> List Int -> Nat -> List (List Int) ->
+  List PufferEntityCache
+pufferEntityCaches _ _ _ [] = []
+pufferEntityCaches params noise hiddenWidth (input ∷ inputs) =
+  pufferEntityCache params noise hiddenWidth input ∷
+  pufferEntityCaches params noise hiddenWidth inputs
 
-cotPufferEntityOutputFrom :
-  List ParamState -> List Int -> Nat -> List (List CotExpr) ->
-  List (List CotExpr)
-cotPufferEntityOutputFrom _ _ _ [] = []
-cotPufferEntityOutputFrom params noise hiddenWidth (entity ∷ entities) =
-  cotLinearVector params noise 96 16 hiddenWidth entity ∷
-  cotPufferEntityOutputFrom params noise hiddenWidth entities
+pufferPoolSelect : Int -> Nat -> Int -> Nat -> Int × Nat
+pufferPoolSelect best bestIndex candidate candidateIndex =
+  if best < candidate then candidate , candidateIndex
+  else best , bestIndex
 
-cotMaxPairwise : List CotExpr -> List CotExpr -> List CotExpr
-cotMaxPairwise [] _ = []
-cotMaxPairwise _ [] = []
-cotMaxPairwise (left ∷ lefts) (right ∷ rights) =
-  CotMax left right ∷ cotMaxPairwise lefts rights
+poolFeatureFrom :
+  Nat -> List PufferEntityCache -> Nat -> Int -> Nat -> Int × Nat
+poolFeatureFrom _ [] _ best bestIndex = best , bestIndex
+poolFeatureFrom feature
+  (MkPufferEntityCache _ _ output ∷ entities)
+  index best bestIndex =
+  withPair
+    (pufferPoolSelect best bestIndex
+      (listAtFixed feature fixedZero output) index)
+    (λ nextBest nextBestIndex ->
+      poolFeatureFrom feature entities (suc index) nextBest nextBestIndex)
 
-cotMaxPoolRows : List CotExpr -> List (List CotExpr) -> List CotExpr
-cotMaxPoolRows values [] = values
-cotMaxPoolRows values (next ∷ rows) =
-  cotMaxPoolRows (cotMaxPairwise values next) rows
+poolFeature : Nat -> List PufferEntityCache -> Int × Nat
+poolFeature _ [] = fixedZero , zero
+poolFeature feature
+  (MkPufferEntityCache _ _ firstOutput ∷ entities) =
+  poolFeatureFrom feature entities (suc zero)
+    (listAtFixed feature fixedZero firstOutput) zero
 
-cotMaxPoolEntities : List (List CotExpr) -> List CotExpr
-cotMaxPoolEntities [] = []
-cotMaxPoolEntities (first ∷ rest) =
-  cotMaxPoolRows first rest
+poolFeaturesFrom :
+  List Nat -> List PufferEntityCache -> List Int × List Nat
+poolFeaturesFrom [] _ = [] , []
+poolFeaturesFrom (feature ∷ features) entities =
+  withPair (poolFeature feature entities) (λ value winner ->
+    withPair (poolFeaturesFrom features entities) (λ values winners ->
+      (value ∷ values , winner ∷ winners)))
 
-cotPufferMinimalEncoder :
-  List ParamState -> List Int -> List Int -> Nat -> List CotExpr
-cotPufferMinimalEncoder params noise observation hiddenWidth =
-  cotMaxPoolEntities
-    (cotPufferEntityOutputFrom params noise hiddenWidth
-      (cotPufferEntityHiddenFrom params noise
-        (cotPufferEntityInputs observation)))
+pufferMinimalEncoder :
+  List ParamState -> List Int -> List Int -> Nat -> List Int
+pufferMinimalEncoder params noise observation hiddenWidth =
+  let entities = pufferEntityCaches params noise hiddenWidth
+        (pufferEntityInputs observation)
+  in fst (poolFeaturesFrom (networkRange hiddenWidth) entities)
 
-cotEncoderExpr :
-  List ParamState -> NetworkShape -> MinGruFrame -> List CotExpr
-cotEncoderExpr params shape frame =
-  withMinGruFrame frame (λ observation noise ->
-    if networkPufferMinimalShape shape
-    then cotPufferMinimalEncoder params noise observation
-      (networkHiddenDim shape)
-    else cotLinearVector params noise zero (networkObservationDim shape)
-      (networkHiddenDim shape) (mapCotConst observation))
+encoderForward :
+  List ParamState -> NetworkShape -> List Int -> List Int ->
+  List Int × EncoderCache
+encoderForward params shape noise observation =
+  if networkPufferMinimalShape shape
+  then
+    let entities = pufferEntityCaches params noise
+          (networkHiddenDim shape) (pufferEntityInputs observation)
+    in withPair (poolFeaturesFrom (networkRange (networkHiddenDim shape)) entities)
+         (λ output winners ->
+           output , PufferEncoderCache entities winners)
+  else
+    (linearVector params noise zero
+       (networkObservationDim shape) (networkHiddenDim shape) observation ,
+     GenericEncoderCache observation)
 
-cotMinGruLayerUnits :
-  List ParamState -> List Int -> Nat -> Nat ->
-  List Nat -> List CotExpr -> List CotExpr -> List CotExpr ->
-  List CotExpr × List CotExpr
-cotMinGruLayerUnits _ _ _ _ [] _ _ _ = ([] , [])
-cotMinGruLayerUnits _ _ _ _ (_ ∷ _) [] _ _ = ([] , [])
-cotMinGruLayerUnits params noise offset hiddenWidth
-  (unit ∷ units) (previous ∷ previousStates)
-  (inputUnit ∷ inputUnits) inputVector =
-  let candidate =
-        CotPufferCandidate
-          (cotLinearRow params noise offset hiddenWidth unit inputVector)
-      gate =
-        CotSigmoid
-          (cotLinearRow params noise offset hiddenWidth
-            (hiddenWidth + unit) inputVector)
-      highway =
-        CotSigmoid
-          (cotLinearRow params noise offset hiddenWidth
-            (2 * hiddenWidth + unit) inputVector)
+poolEntityGradientFrom :
+  Nat -> Nat -> List Nat -> List Int -> List Int
+poolEntityGradientFrom _ _ [] _ = []
+poolEntityGradientFrom entityIndex feature
+  (winner ∷ winners) outputGradient =
+  (if winner == entityIndex
+   then listAtFixed feature fixedZero outputGradient
+   else fixedZero) ∷
+  poolEntityGradientFrom entityIndex (suc feature) winners outputGradient
+
+poolEntityGradient :
+  Nat -> List Nat -> List Int -> List Int
+poolEntityGradient entityIndex winners outputGradient =
+  poolEntityGradientFrom entityIndex zero winners outputGradient
+
+pufferEntityBackward :
+  List ParamState -> List Int -> Nat -> List Nat -> List Int ->
+  PufferEntityCache -> List Int -> List Int
+pufferEntityBackward params noise entityIndex winners outputGradient
+  (MkPufferEntityCache input hidden _) parameterGradient =
+  withPair
+    (linearBackward params noise 96 16 zero hidden
+      (poolEntityGradient entityIndex winners outputGradient)
+      (listZerosFixed (listLengthNat hidden)) parameterGradient)
+    (λ hiddenGradient secondGradient ->
+      let reluGradient = reluBackward hidden hiddenGradient
+      in snd
+        (linearBackward params noise zero 6 zero input reluGradient
+          (listZerosFixed (listLengthNat input)) secondGradient))
+
+pufferEntitiesBackward :
+  List ParamState -> List Int -> Nat -> List Nat -> List Int ->
+  List PufferEntityCache -> List Int -> List Int
+pufferEntitiesBackward _ _ _ _ _ [] parameterGradient = parameterGradient
+pufferEntitiesBackward params noise entityIndex winners outputGradient
+  (entity ∷ entities) parameterGradient =
+  pufferEntitiesBackward params noise (suc entityIndex) winners
+    outputGradient entities
+    (pufferEntityBackward params noise entityIndex winners outputGradient
+      entity parameterGradient)
+
+encoderBackward :
+  List ParamState -> NetworkShape -> List Int -> EncoderCache ->
+  List Int -> List Int -> List Int
+encoderBackward params shape noise (GenericEncoderCache observation)
+  outputGradient parameterGradient =
+  snd
+    (linearBackward params noise zero (networkObservationDim shape) zero
+      observation outputGradient
+      (listZerosFixed (listLengthNat observation)) parameterGradient)
+encoderBackward params _ noise
+  (PufferEncoderCache entities winners) outputGradient parameterGradient =
+  pufferEntitiesBackward params noise zero winners outputGradient entities
+    parameterGradient
+
+basisCotangent : Nat -> Nat -> List Int
+basisCotangent width selected =
+  map (λ index -> if index == selected then fixedOne else fixedZero)
+    (networkRange width)
+
+pufferEncoderCotangents :
+  List ParamState -> List Int -> List Int -> Nat -> Nat -> List Int
+pufferEncoderCotangents params noise observation hiddenWidth feature =
+  let shape = MkNetworkShape 66 hiddenWidth zero zero
+  in withPair (encoderForward params shape noise observation)
+       (λ _ cache ->
+         encoderBackward params shape noise cache
+           (basisCotangent hiddenWidth feature)
+           (listZerosFixed (listLengthNat params)))
+
+{-# COMPILE AGDA2HS pufferEntityInputsFrom #-}
+{-# COMPILE AGDA2HS pufferEntityInputs #-}
+{-# COMPILE AGDA2HS pufferEntityCache #-}
+{-# COMPILE AGDA2HS pufferEntityCaches #-}
+{-# COMPILE AGDA2HS pufferPoolSelect #-}
+{-# COMPILE AGDA2HS poolFeatureFrom #-}
+{-# COMPILE AGDA2HS poolFeature #-}
+{-# COMPILE AGDA2HS poolFeaturesFrom #-}
+{-# COMPILE AGDA2HS pufferMinimalEncoder #-}
+{-# COMPILE AGDA2HS encoderForward #-}
+{-# COMPILE AGDA2HS poolEntityGradientFrom #-}
+{-# COMPILE AGDA2HS poolEntityGradient #-}
+{-# COMPILE AGDA2HS pufferEntityBackward #-}
+{-# COMPILE AGDA2HS pufferEntitiesBackward #-}
+{-# COMPILE AGDA2HS encoderBackward #-}
+{-# COMPILE AGDA2HS basisCotangent #-}
+{-# COMPILE AGDA2HS pufferEncoderCotangents #-}
+
+minGruForwardUnits :
+  List Int -> List Int -> List Int -> List Int -> List Int ->
+  List Int × List Int
+minGruForwardUnits
+  (previous ∷ previousStates) (input ∷ inputs)
+  (candidatePre ∷ candidatePres) (gatePre ∷ gatePres)
+  (highwayPre ∷ highwayPres) =
+  let candidate = pufferCandidateAff candidatePre
+      gate = sigmoidAff gatePre
+      highway = sigmoidAff highwayPre
       nextState =
-        CotAdd previous
-          (CotMul gate (CotAdd candidate (CotNeg previous)))
+        fixedAdd previous (fixedMul gate (fixedSub candidate previous))
       output =
-        CotAdd
-          (CotMul highway nextState)
-          (CotMul
-            (CotAdd (CotConst fixedOne) (CotNeg highway))
-            inputUnit)
+        fixedAdd (fixedMul highway nextState)
+          (fixedMul (fixedSub fixedOne highway) input)
   in withPair
-       (cotMinGruLayerUnits params noise offset hiddenWidth units
-         previousStates inputUnits inputVector)
+       (minGruForwardUnits previousStates inputs candidatePres
+         gatePres highwayPres)
        (λ nextStates outputs ->
          (nextState ∷ nextStates , output ∷ outputs))
-cotMinGruLayerUnits _ _ _ _ _ _ _ _ = ([] , [])
+minGruForwardUnits _ _ _ _ _ = [] , []
 
-cotMinGruLayerStep :
+minGruLayerForward :
   List ParamState -> NetworkShape -> List Int -> Nat ->
-  List CotExpr -> List CotExpr -> List CotExpr × List CotExpr
-cotMinGruLayerStep params shape noise layer previousState input =
-  cotMinGruLayerUnits params noise
-    (networkRecurrentOffset shape layer)
-    (networkHiddenDim shape)
-    (networkRange (networkHiddenDim shape))
-    previousState input input
+  List Int -> List Int ->
+  List Int × (List Int × MinGruLayerCache)
+minGruLayerForward params shape noise layer previous input =
+  let hiddenWidth = networkHiddenDim shape
+      projection =
+        linearVector params noise (networkRecurrentOffset shape layer)
+          hiddenWidth (3 * hiddenWidth) input
+  in withPair (splitTriple projection)
+       (λ candidates (gates , highways) ->
+         withPair
+           (minGruForwardUnits previous input candidates gates highways)
+           (λ nextStates output ->
+             (nextStates ,
+              (output , MkMinGruLayerCache layer input previous projection))))
 
-cotMinGruLayers :
+minGruLayersForward :
   List ParamState -> NetworkShape -> List Int -> Nat ->
-  List (List CotExpr) -> List CotExpr ->
-  List (List CotExpr) × List CotExpr
-cotMinGruLayers _ _ _ _ [] input = ([] , input)
-cotMinGruLayers params shape noise layer
-  (previousState ∷ previousStates) input =
-  withPair
-    (cotMinGruLayerStep params shape noise layer previousState input)
-    (λ nextState output ->
+  List (List Int) -> List Int ->
+  List (List Int) × (List MinGruLayerCache × List Int)
+minGruLayersForward _ _ _ _ [] input = [] , ([] , input)
+minGruLayersForward params shape noise layer
+  (previous ∷ previousStates) input =
+  withPair (minGruLayerForward params shape noise layer previous input)
+    (λ nextState (output , cache) ->
       withPair
-        (cotMinGruLayers params shape noise (suc layer)
+        (minGruLayersForward params shape noise (suc layer)
           previousStates output)
-        (λ nextStates finalOutput ->
-          (nextState ∷ nextStates , finalOutput)))
+        (λ nextStates (caches , finalOutput) ->
+          (nextState ∷ nextStates , (cache ∷ caches , finalOutput))))
+minGruLayersForward _ _ _ _ _ input = [] , ([] , input)
 
-cotMinGruSequenceStep :
-  List ParamState -> NetworkShape ->
-  List (List CotExpr) -> MinGruFrame ->
-  List (List CotExpr) × List CotExpr
-cotMinGruSequenceStep params shape previousStates frame =
-  withMinGruFrame frame (λ _ noise ->
-    cotMinGruLayers params shape noise zero previousStates
-      (cotEncoderExpr params shape frame))
-
-cotZerosExpr : Nat -> List CotExpr
-cotZerosExpr count = networkReplicate count (CotConst fixedZero)
-
-minGruInitialStates : NetworkShape -> List (List CotExpr)
+minGruInitialStates : NetworkShape -> List (List Int)
 minGruInitialStates shape =
   networkReplicate (networkRecurrentLayers shape)
-    (cotZerosExpr (networkHiddenDim shape))
+    (listZerosFixed (networkHiddenDim shape))
+
+minGruFrameForward :
+  List ParamState -> NetworkShape -> List (List Int) -> MinGruFrame ->
+  List (List Int) × (MinGruFrameCache × List Int)
+minGruFrameForward params shape previousStates frame =
+  withMinGruFrame frame (λ observation noise ->
+    withPair (encoderForward params shape noise observation)
+      (λ encoded encoderCache ->
+        withPair
+          (minGruLayersForward params shape noise zero previousStates encoded)
+          (λ nextStates (layerCaches , output) ->
+            (nextStates ,
+             (MkMinGruFrameCache frame encoderCache layerCaches , output)))))
+
+minGruCellBackwardUnits :
+  List Int -> List Int -> List Int -> List Int -> List Int ->
+  List Int -> List Int ->
+  List Int × (List Int × (List Int × (List Int × List Int)))
+minGruCellBackwardUnits [] [] [] [] [] [] [] =
+  [] , ([] , ([] , ([] , [])))
+minGruCellBackwardUnits
+  (previous ∷ previousStates) (input ∷ inputs)
+  (candidatePre ∷ candidatePres) (gatePre ∷ gatePres)
+  (highwayPre ∷ highwayPres) (future ∷ futures)
+  (outputGradient ∷ outputGradients) =
+  let candidate = pufferCandidateAff candidatePre
+      gate = sigmoidAff gatePre
+      highway = sigmoidAff highwayPre
+      nextState =
+        fixedAdd previous (fixedMul gate (fixedSub candidate previous))
+      totalStateGradient =
+        fixedAdd future (fixedMul outputGradient highway)
+      candidateGradient =
+        fixedMul (fixedMul totalStateGradient gate)
+          (pufferCandidateSlope candidatePre)
+      gateGradient =
+        fixedMul
+          (fixedMul totalStateGradient (fixedSub candidate previous))
+          (sigmoidSlopeAff gatePre)
+      highwayGradient =
+        fixedMul
+          (fixedMul outputGradient (fixedSub nextState input))
+          (sigmoidSlopeAff highwayPre)
+      previousGradient =
+        fixedMul totalStateGradient (fixedSub fixedOne gate)
+      inputGradient =
+        fixedMul outputGradient (fixedSub fixedOne highway)
+  in withPair
+       (minGruCellBackwardUnits previousStates inputs candidatePres
+         gatePres highwayPres futures outputGradients)
+       (λ candidateGradients rest1 ->
+         withPair rest1 (λ gateGradients rest2 ->
+           withPair rest2 (λ highwayGradients rest3 ->
+             withPair rest3 (λ previousGradients inputGradients ->
+               (candidateGradient ∷ candidateGradients ,
+                (gateGradient ∷ gateGradients ,
+                 (highwayGradient ∷ highwayGradients ,
+                  (previousGradient ∷ previousGradients ,
+                   inputGradient ∷ inputGradients)))))))
+minGruCellBackwardUnits _ _ _ _ _ _ _ =
+  [] , ([] , ([] , ([] , [])))
+
+minGruLayerBackward :
+  List ParamState -> NetworkShape -> List Int -> MinGruLayerCache ->
+  List Int -> List Int -> List Int ->
+  List Int × (List Int × List Int)
+minGruLayerBackward params shape noise
+  (MkMinGruLayerCache layer input previous projection)
+  future outputGradient parameterGradient =
+  withPair (splitTriple projection)
+    (λ candidates (gates , highways) ->
+      withPair
+        (minGruCellBackwardUnits previous input candidates gates highways
+          future outputGradient)
+        (λ candidateGradients rest1 ->
+          withPair rest1 (λ gateGradients rest2 ->
+            withPair rest2 (λ highwayGradients rest3 ->
+              withPair rest3 (λ previousGradients directInputGradient ->
+                let projectionGradient =
+                      appendList candidateGradients
+                        (appendList gateGradients highwayGradients)
+                in withPair
+                     (linearBackward params noise
+                       (networkRecurrentOffset shape layer)
+                       (networkHiddenDim shape) zero input
+                       projectionGradient
+                       (listZerosFixed (listLengthNat input))
+                       parameterGradient)
+                     (λ projectedInputGradient nextParameterGradient ->
+                       (previousGradients ,
+                        (addIntVectors directInputGradient projectedInputGradient ,
+                         nextParameterGradient))))))))
+
+minGruBackwardLayers :
+  List ParamState -> NetworkShape -> List Int ->
+  List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
+  List (List Int) × (List Int × List Int)
+minGruBackwardLayers _ _ _ [] [] outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
+minGruBackwardLayers params shape noise
+  (cache ∷ caches) (future ∷ futures)
+  outputGradient parameterGradient =
+  withPair
+    (minGruLayerBackward params shape noise cache future outputGradient
+      parameterGradient)
+    (λ previousFuture (inputGradient nextParameterGradient) ->
+      withPair
+        (minGruBackwardLayers params shape noise caches futures
+          inputGradient nextParameterGradient)
+        (λ previousFutures (encoderGradient finalParameterGradient) ->
+          (previousFuture ∷ previousFutures ,
+           (encoderGradient , finalParameterGradient))))
+minGruBackwardLayers _ _ _ _ _ outputGradient parameterGradient =
+  [] , (outputGradient , parameterGradient)
+
+reverseMinGruListFrom : List a -> List a -> List a
+reverseMinGruListFrom [] reversed = reversed
+reverseMinGruListFrom (value ∷ values) reversed =
+  reverseMinGruListFrom values (value ∷ reversed)
+
+reverseMinGruList : List a -> List a
+reverseMinGruList values = reverseMinGruListFrom values []
 
 minGruSequenceFrom :
-  List ParamState -> NetworkShape -> List (List CotExpr) ->
-  List MinGruFrame -> List (List CotExpr) × List CotExpr
-minGruSequenceFrom _ _ states [] = (states , [])
+  List ParamState -> NetworkShape -> List (List Int) ->
+  List MinGruFrame ->
+  List (List Int) × (List MinGruFrameCache × List Int)
+minGruSequenceFrom _ _ states [] = states , ([] , [])
 minGruSequenceFrom params shape states (frame ∷ []) =
-  cotMinGruSequenceStep params shape states frame
-minGruSequenceFrom params shape states (frame ∷ (nextFrame ∷ frames)) =
-  withPair (cotMinGruSequenceStep params shape states frame)
-    (λ nextStates _ ->
-      minGruSequenceFrom params shape nextStates (nextFrame ∷ frames))
-
-minGruSequenceStateExpr :
-  List ParamState -> NetworkShape -> List MinGruFrame ->
-  List (List CotExpr)
-minGruSequenceStateExpr params shape frames =
-  withPair
-    (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-    (λ states _ -> states)
+  withPair (minGruFrameForward params shape states frame)
+    (λ nextStates (cache , output) ->
+      (nextStates , (cache ∷ [] , output)))
+minGruSequenceFrom params shape states (frame ∷ nextFrame ∷ frames) =
+  withPair (minGruFrameForward params shape states frame)
+    (λ nextStates (cache , _) ->
+      withPair
+        (minGruSequenceFrom params shape nextStates (nextFrame ∷ frames))
+        (λ finalStates (caches , finalOutput) ->
+          (finalStates , (cache ∷ caches , finalOutput))))
 
 splitLastMinGruFrame :
   List MinGruFrame -> List MinGruFrame × MinGruFrame
@@ -2605,77 +2727,93 @@ splitLastMinGruFrame (frame ∷ frames) =
   withPair (splitLastMinGruFrame frames) (λ prefix last ->
     (frame ∷ prefix , last))
 
-minGruSequenceOutputExpr :
-  List ParamState -> NetworkShape -> List MinGruFrame -> List CotExpr
-minGruSequenceOutputExpr params shape frames =
-  withPair
-    (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-    (λ _ output -> output)
-
-minGruSequenceQExpr :
-  List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> CotExpr
-minGruSequenceQExpr params shape frames action =
-  withPair (splitLastMinGruFrame frames) (λ _ last ->
-    withMinGruFrame last (λ _ noise ->
-      cotLinearRow params noise (networkDecoderOffset shape)
-        (networkHiddenDim shape) action
-        (minGruSequenceOutputExpr params shape frames)))
-
-evalCotExpr : CotExpr -> Int
-evalCotExpr expression =
-  withCotTapeResult (cotTape expression) (λ _ _ value -> value)
-
-{-# COMPILE AGDA2HS mapCotConst #-}
-{-# COMPILE AGDA2HS cotLinearRowFrom #-}
-{-# COMPILE AGDA2HS cotLinearRow #-}
-{-# COMPILE AGDA2HS cotLinearVectorFrom #-}
-{-# COMPILE AGDA2HS cotLinearVector #-}
-{-# COMPILE AGDA2HS cotPufferEntityInputsFrom #-}
-{-# COMPILE AGDA2HS cotPufferEntityInputs #-}
-{-# COMPILE AGDA2HS cotReluVector #-}
-{-# COMPILE AGDA2HS cotPufferEntityHiddenFrom #-}
-{-# COMPILE AGDA2HS cotPufferEntityOutputFrom #-}
-{-# COMPILE AGDA2HS cotMaxPairwise #-}
-{-# COMPILE AGDA2HS cotMaxPoolRows #-}
-{-# COMPILE AGDA2HS cotMaxPoolEntities #-}
-{-# COMPILE AGDA2HS cotPufferMinimalEncoder #-}
-{-# COMPILE AGDA2HS cotEncoderExpr #-}
-{-# COMPILE AGDA2HS cotMinGruLayerUnits #-}
-{-# COMPILE AGDA2HS cotMinGruLayerStep #-}
-{-# COMPILE AGDA2HS cotMinGruLayers #-}
-{-# COMPILE AGDA2HS cotMinGruSequenceStep #-}
-{-# COMPILE AGDA2HS cotZerosExpr #-}
-{-# COMPILE AGDA2HS minGruInitialStates #-}
-{-# COMPILE AGDA2HS minGruSequenceFrom #-}
-{-# COMPILE AGDA2HS minGruSequenceStateExpr #-}
-{-# COMPILE AGDA2HS splitLastMinGruFrame #-}
-{-# COMPILE AGDA2HS minGruSequenceOutputExpr #-}
-{-# COMPILE AGDA2HS minGruSequenceQExpr #-}
-{-# COMPILE AGDA2HS evalCotExpr #-}
+minGruDecodeActions :
+  List ParamState -> List Int -> NetworkShape -> List Int ->
+  List Nat -> List Int
+minGruDecodeActions _ _ _ _ [] = []
+minGruDecodeActions params noise shape hidden (action ∷ actions) =
+  linearRow params noise (networkDecoderOffset shape)
+    (networkHiddenDim shape) action hidden ∷
+  minGruDecodeActions params noise shape hidden actions
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
 minGruSequenceQValue params shape frames action =
-  evalCotExpr (minGruSequenceQExpr params shape frames action)
+  withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
+    withPair
+      (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
+      (λ _ (_ , hidden) ->
+        withMinGruFrame lastFrame (λ _ noise ->
+          linearRow params noise (networkDecoderOffset shape)
+            (networkHiddenDim shape) action hidden)))
 
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame -> List Nat ->
   List Int
-minGruSequenceQValues _ _ _ [] = []
-minGruSequenceQValues params shape frames (action ∷ actions) =
-  minGruSequenceQValue params shape frames action ∷
-  minGruSequenceQValues params shape frames actions
+minGruSequenceQValues params shape frames actions =
+  withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
+    withPair
+      (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
+      (λ _ (_ , hidden) ->
+        withMinGruFrame lastFrame (λ _ noise ->
+          minGruDecodeActions params noise shape hidden actions)))
+
+minGruBackwardFrames :
+  List ParamState -> NetworkShape -> List MinGruFrameCache ->
+  List (List Int) -> List Int -> List Int -> List Int
+minGruBackwardFrames _ _ [] _ _ parameterGradient = parameterGradient
+minGruBackwardFrames params shape
+  (MkMinGruFrameCache frame encoderCache layerCaches ∷ caches)
+  future outputGradient parameterGradient =
+  withMinGruFrame frame (λ _ noise ->
+    withPair
+      (minGruBackwardLayers params shape noise
+        (reverseMinGruList layerCaches) future outputGradient parameterGradient)
+      (λ nextFuture (encoderGradient layerParameterGradient) ->
+        let frameParameterGradient =
+              encoderBackward params shape noise encoderCache
+                encoderGradient layerParameterGradient
+        in minGruBackwardFrames params shape caches nextFuture
+             (listZerosFixed (networkHiddenDim shape))
+             frameParameterGradient))
 
 minGruSequenceCotangents :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> List Int
 minGruSequenceCotangents params shape frames action =
-  iterativeCotangents
-    (minGruSequenceQExpr params shape frames action)
-    (listZerosFixed (listLengthNat params))
-    fixedOne
+  withPair (splitLastMinGruFrame frames) (λ _ lastFrame ->
+    withPair
+      (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
+      (λ _ (caches , hidden) ->
+        withMinGruFrame lastFrame (λ _ noise ->
+          withPair
+            (linearBackward params noise (networkDecoderOffset shape)
+              (networkHiddenDim shape) action hidden (fixedOne ∷ [])
+              (listZerosFixed (networkHiddenDim shape))
+              (listZerosFixed (listLengthNat params)))
+            (λ outputGradient decoderParameterGradient ->
+              minGruBackwardFrames params shape
+                (reverseMinGruList caches)
+                (reverseMinGruList
+                  (networkReplicate (networkRecurrentLayers shape)
+                    (listZerosFixed (networkHiddenDim shape))))
+                outputGradient decoderParameterGradient))))
 
+{-# COMPILE AGDA2HS minGruForwardUnits #-}
+{-# COMPILE AGDA2HS minGruLayerForward #-}
+{-# COMPILE AGDA2HS minGruLayersForward #-}
+{-# COMPILE AGDA2HS minGruInitialStates #-}
+{-# COMPILE AGDA2HS minGruFrameForward #-}
+{-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
+{-# COMPILE AGDA2HS minGruLayerBackward #-}
+{-# COMPILE AGDA2HS minGruBackwardLayers #-}
+{-# COMPILE AGDA2HS reverseMinGruListFrom #-}
+{-# COMPILE AGDA2HS reverseMinGruList #-}
+{-# COMPILE AGDA2HS minGruSequenceFrom #-}
+{-# COMPILE AGDA2HS splitLastMinGruFrame #-}
+{-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
+{-# COMPILE AGDA2HS minGruBackwardFrames #-}
 {-# COMPILE AGDA2HS minGruSequenceCotangents #-}
 
 data SparseAction : Set where
