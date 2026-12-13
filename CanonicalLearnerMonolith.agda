@@ -3653,7 +3653,7 @@ initModelValid observation hiddenWidth layers actions h seed =
           then withThreeNetworkShapes shapeObservation shapeWidth shapeLayers shapeActions
             (λ weightShape budgetShape maskShape ->
               split2 dupInt seed (λ initSeed maskSeed ->
-                finishSparseInit observation hiddenWidth layers actions h initSeed
+                finishSparseInit shapeObservation shapeWidth shapeLayers shapeActions h initSeed
                   (networkWeightCount weightShape)
                   (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
                   (sparseNetworkMaskBuild maskSeed maskShape)))
