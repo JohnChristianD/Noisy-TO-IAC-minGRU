@@ -3888,6 +3888,7 @@ learnerBendManifest = record
       ∷ []
   ; runtimeWhitelist =
       quote initModel
+      ∷ quote initModelFromDimensions
       ∷ quote stepModelConnected
       ∷ quote stepModelConnectedCRN
       ∷ quote stepModelRaw
@@ -5160,7 +5161,7 @@ module ReflectionAudit where
 
   auditTopClauseErrorParts :
     List Name -> Bool -> List Clause -> List Refl.ErrorPart
-  auditTopClauseErrorParts _ _ [] = strErr " [no-clauses]" ∷ []
+  auditTopClauseErrorParts _ _ [] = []
   auditTopClauseErrorParts _ _ (absurd-clause _ _ ∷ _) =
     strErr " [absurd-clause]" ∷ []
   auditTopClauseErrorParts wl allowDup (clause tel ps body ∷ cs) =
