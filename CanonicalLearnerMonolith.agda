@@ -3566,17 +3566,16 @@ stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
 stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> Bool -> ModelStepResult
-stepModelNonterminal h model key0 key1 episode stepIndex noiseSite
-  observation reward anti =
-  withModel model (λ shape params history previousActionGap qOld
-    hasPending previousAction ->
-    if listLengthNat observation == networkObservationDim shape then
-      stepModelNonterminalAfterModel h key0 key1 episode stepIndex
-        noiseSite observation reward anti shape params history
-        previousActionGap qOld hasPending previousAction
-    else
-      ModelStepObservationSizeMismatch
-        (networkObservationDim shape) (listLengthNat observation))
+stepModelNonterminal h
+  (MkModel shape params history previousActionGap qOld hasPending previousAction)
+  key0 key1 episode stepIndex noiseSite observation reward anti =
+  if listLengthNat observation == networkObservationDim shape then
+    stepModelNonterminalAfterModel h key0 key1 episode stepIndex
+      noiseSite observation reward anti shape params history
+      previousActionGap qOld hasPending previousAction
+  else
+    ModelStepObservationSizeMismatch
+      (networkObservationDim shape) (listLengthNat observation)
 
 {-# COMPILE AGDA2HS stepModelNonterminal #-}
 
