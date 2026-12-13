@@ -208,7 +208,7 @@ jobs:
               (map Learner.pWeight
                 (Learner.stoSignUpdateStream beta2 noDecay (Learner.fixedL2StepNumerator learningRate)
                   [Learner.MkParam one zero zero] [one]
-                  (noise : error "unused optimizer noise tail was forced"))
+                  (noise : error "unused optimizer noise tail was forced")))
               [3865470567]
 
             assertEqual
