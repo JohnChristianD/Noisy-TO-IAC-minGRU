@@ -3486,6 +3486,83 @@ stepModelTerminal _
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
+stepModelNonterminalAfterSample :
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int -> Bool ->
+  NetworkShape -> List ParamState -> List MinGruFrame ->
+  Int -> Int -> Bool -> Nat ->
+  List MinGruFrame -> List Int -> List Int -> Nat -> Int ->
+  ModelStepResult
+stepModelNonterminalAfterSample h key0 key1 episode stepIndex noiseSite
+  observation reward anti shape params history previousActionGap qOld
+  hasPending previousAction historyNow scores probabilities action score =
+  let actionValueMean = sparseExpectedActionValue scores probabilities
+      actionGap = fixedSub score actionValueMean
+      previousCurrentQ =
+        if hasPending
+          then minGruSequenceQValue params shape history previousAction
+          else fixedZero
+      previousGradient =
+        if hasPending
+          then minGruSequenceCotangents params shape history previousAction
+          else listZerosFixed (listLengthNat params)
+      paramsNext =
+        if hasPending
+          then updateTrueOnlineTransition h key0 key1 episode stepIndex
+                 noiseSite anti reward previousCurrentQ
+                 previousActionGap qOld score actionGap
+                 previousGradient params
+          else params
+  in ModelStepReady
+       (MkModel shape paramsNext historyNow actionGap
+         (if hasPending then score else fixedZero)
+         True action)
+
+{-# COMPILE AGDA2HS stepModelNonterminalAfterSample #-}
+
+stepModelNonterminalAfterHyper :
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int -> Bool ->
+  NetworkShape -> List ParamState -> List MinGruFrame ->
+  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+  observation reward anti shape params history previousActionGap qOld
+  hasPending previousAction tau =
+  let noiseVector =
+        modelNoiseVector key0 key1 episode zero noiseSite shape anti
+      frame = MkMinGruFrame observation noiseVector
+      historyNow = appendList history (frame ∷ [])
+      scores =
+        minGruSequenceQValues params shape historyNow
+          (networkRange (networkActionCount shape))
+      scaledScores = scaleSparseScores tau scores
+      probabilities = sparsemaxProbsAff scaledScores
+      uniform =
+        uniformForPolicy key0 key1 episode stepIndex noiseSite anti
+      sampled = sampleSparsemaxAff uniform scores probabilities
+  in withSparseAction sampled (λ action score _ ->
+       stepModelNonterminalAfterSample h key0 key1 episode stepIndex
+         noiseSite observation reward anti shape params history
+         previousActionGap qOld hasPending previousAction historyNow
+         scores probabilities action score)
+
+{-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
+
+stepModelNonterminalAfterModel :
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int -> Bool ->
+  NetworkShape -> List ParamState -> List MinGruFrame ->
+  Int -> Int -> Bool -> Nat -> ModelStepResult
+stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
+  observation reward anti shape params history previousActionGap qOld
+  hasPending previousAction =
+  withHyper h (λ _ _ tau _ _ _ _ _ _ ->
+    stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+      observation reward anti shape params history previousActionGap qOld
+      hasPending previousAction tau)
+
+{-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
+
 stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> Bool -> ModelStepResult
@@ -3494,42 +3571,9 @@ stepModelNonterminal h model key0 key1 episode stepIndex noiseSite
   withModel model (λ shape params history previousActionGap qOld
     hasPending previousAction ->
     if listLengthNat observation == networkObservationDim shape then
-      withHyper h (λ _ _ tau _ _ _ _ _ _ ->
-        let noiseVector =
-              modelNoiseVector key0 key1 episode zero noiseSite shape anti
-            frame = MkMinGruFrame observation noiseVector
-            historyNow = appendList history (frame ∷ [])
-            scores =
-              minGruSequenceQValues params shape historyNow
-                (networkRange (networkActionCount shape))
-            scaledScores = scaleSparseScores tau scores
-            probabilities = sparsemaxProbsAff scaledScores
-            uniform =
-              uniformForPolicy key0 key1 episode stepIndex noiseSite anti
-            sampled = sampleSparsemaxAff uniform scores probabilities
-        in withSparseAction sampled (λ action score probability ->
-             let actionValueMean =
-                   sparseExpectedActionValue scores probabilities
-                 actionGap = fixedSub score actionValueMean
-                 previousCurrentQ =
-                   if hasPending
-                     then minGruSequenceQValue params shape history previousAction
-                     else fixedZero
-                 previousGradient =
-                   if hasPending
-                     then minGruSequenceCotangents params shape history previousAction
-                     else listZerosFixed (listLengthNat params)
-                 paramsNext =
-                   if hasPending
-                     then updateTrueOnlineTransition h key0 key1 episode
-                            stepIndex noiseSite anti reward previousCurrentQ
-                            previousActionGap qOld score actionGap
-                            previousGradient params
-                     else params
-             in ModelStepReady
-                  (MkModel shape paramsNext historyNow actionGap
-                    (if hasPending then score else fixedZero)
-                    True action)))
+      stepModelNonterminalAfterModel h key0 key1 episode stepIndex
+        noiseSite observation reward anti shape params history
+        previousActionGap qOld hasPending previousAction
     else
       ModelStepObservationSizeMismatch
         (networkObservationDim shape) (listLengthNat observation))
@@ -3632,6 +3676,9 @@ learnerBendManifest = record
       ∷ quote stepModelRaw
       ∷ quote stepModelTerminal
       ∷ quote stepModelNonterminal
+      ∷ quote stepModelNonterminalAfterModel
+      ∷ quote stepModelNonterminalAfterHyper
+      ∷ quote stepModelNonterminalAfterSample
       ∷ quote listZerosFixed
       ∷ quote listAtFixed
       ∷ quote modelAction
