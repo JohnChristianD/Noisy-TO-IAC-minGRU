@@ -1187,6 +1187,8 @@ split2Spec duplicate duplicateSpec x k =
 -}
 
 {-# FOREIGN AGDA2HS
+import Data.Bits (xor, shiftR, (.&.))
+
 word32 :: Natural -> Word
 word32 value = fromIntegral (value `mod` 4294967296)
 
@@ -1198,6 +1200,14 @@ intToWord32 value = fromIntegral (value `mod` 4294967296)
 
 philoxWord32ToInt :: Word -> Int
 philoxWord32ToInt = fromIntegral
+
+xorWord32 :: Word -> Word -> Word
+xorWord32 = xor
+
+philoxMulHiLo32 :: Word -> Word -> (Word, Word)
+philoxMulHiLo32 left right =
+  let product = left * right
+  in (product `shiftR` 32, product .&. 0xffffffff)
 
 #-}
 
@@ -1248,7 +1258,6 @@ xorWord32Steps32 zero state = state
 xorWord32Steps32 (suc remaining) state =
   xorWord32Steps32 remaining (xorWord32Step32 state zero)
 
-{-# COMPILE AGDA2HS xorWord32Steps32 #-}
 
 xorWord32 : Word -> Word -> Word
 xorWord32 left right =
@@ -1300,10 +1309,8 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 {-# COMPILE AGDA2HS word32 existing #-}
 {-# COMPILE AGDA2HS word32Half #-}
 {-# COMPILE AGDA2HS word32Odd #-}
-{-# COMPILE AGDA2HS xorBit32 #-}
-{-# COMPILE AGDA2HS xorWord32Step32 #-}
-{-# COMPILE AGDA2HS xorWord32 #-}
-{-# COMPILE AGDA2HS philoxMulHiLo32 #-}
+{-# COMPILE AGDA2HS xorWord32 existing #-}
+{-# COMPILE AGDA2HS philoxMulHiLo32 existing #-}
 {-# COMPILE AGDA2HS philoxRound32 #-}
 {-# COMPILE AGDA2HS philoxRounds32 #-}
 {-# COMPILE AGDA2HS philox4x32Core #-}
