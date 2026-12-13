@@ -252,11 +252,11 @@ jobs:
                 pufferObservation =
                   [zero, zero] ++ concatMap
                     (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
-                    ([1..16] :: [Integer])
+                    ([1..16] :: [Int])
                 pufferPermutedObservation =
                   [zero, zero] ++ concatMap
                     (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
-                    ([16,15..1] :: [Integer])
+                    ([16,15..1] :: [Int])
                 pufferEncoding observation =
                   map Learner.evalCotExpr
                     (Learner.cotPufferMinimalEncoder
