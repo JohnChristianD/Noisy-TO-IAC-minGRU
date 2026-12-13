@@ -3032,20 +3032,23 @@ sparseMaskKeepNext seed layer index slots selected =
 
 {-# COMPILE AGDA2HS sparseMaskKeepNext #-}
 
-mutual
-  sparseMaskBuildChoose :
-    Bool -> Int -> Nat -> Nat -> Nat -> Nat -> List Nat -> List Nat ->
-    SparseMaskResult
-  sparseMaskBuildChoose True seed layer index slotsLeft selectedTail slots selected =
-    sparseMaskKeepResult
-      (sparseMaskBuild seed layer (suc index) slotsLeft selectedTail slots selected)
-  sparseMaskBuildChoose False seed layer index slotsLeft selectedTail slots selected =
-    sparseMaskDropResult
-      (sparseMaskBuild seed layer (suc index) slotsLeft (suc selectedTail)
-        slots (zero ∷ selected))
+sparseMaskNextSelectedCount : Bool -> Nat -> Nat
+sparseMaskNextSelectedCount True selectedTail = selectedTail
+sparseMaskNextSelectedCount False selectedTail = suc selectedTail
+{-# COMPILE AGDA2HS sparseMaskNextSelectedCount #-}
 
-  sparseMaskBuild :
-    Int -> Nat -> Nat -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
+sparseMaskNextSelected : Bool -> List Nat -> List Nat
+sparseMaskNextSelected True selected = selected
+sparseMaskNextSelected False selected = zero ∷ selected
+{-# COMPILE AGDA2HS sparseMaskNextSelected #-}
+
+sparseMaskWrapResult : Bool -> SparseMaskResult -> SparseMaskResult
+sparseMaskWrapResult True result = sparseMaskKeepResult result
+sparseMaskWrapResult False result = sparseMaskDropResult result
+{-# COMPILE AGDA2HS sparseMaskWrapResult #-}
+
+sparseMaskBuild :
+  Int -> Nat -> Nat -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
   sparseMaskBuild _ _ _ zero zero [] [] =
     SparseMaskReady SparseMaskNil
   sparseMaskBuild _ _ _ zero zero _ _ =
@@ -3061,14 +3064,16 @@ mutual
     SparseMaskUnavailable
   sparseMaskBuild seed layer index (suc slotsTail) (suc selectedTail)
     (_ ∷ slots) (_ ∷ selected) =
-    sparseMaskBuildChoose
-      (sparseMaskKeepNext seed layer index
-        (suc slotsTail) (suc selectedTail))
-      seed layer index slotsTail selectedTail slots selected
+    let keep = sparseMaskKeepNext seed layer index
+                 (suc slotsTail) (suc selectedTail)
+        nextSelectedTail = sparseMaskNextSelectedCount keep selectedTail
+        nextSelected = sparseMaskNextSelected keep selected
+    in sparseMaskWrapResult keep
+         (sparseMaskBuild seed layer (suc index) slotsTail
+           nextSelectedTail slots nextSelected)
   sparseMaskBuild _ _ _ (suc _) (suc _) _ _ =
     SparseMaskUnavailable
 
-{-# COMPILE AGDA2HS sparseMaskBuildChoose #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
@@ -3713,7 +3718,9 @@ learnerBendManifest = record
       ∷ quote sparseMaskDropResult
       ∷ quote sparseMaskKeepResult
       ∷ quote sparseMaskKeepNext
-      ∷ quote sparseMaskBuildChoose
+      ∷ quote sparseMaskNextSelectedCount
+      ∷ quote sparseMaskNextSelected
+      ∷ quote sparseMaskWrapResult
       ∷ quote sparseMaskBuild
       ∷ quote SparseNetworkMask
       ∷ quote SparseNetworkMaskResult
