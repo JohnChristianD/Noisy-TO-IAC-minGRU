@@ -2,9 +2,6 @@
 --rewriting
 --confluence-check
 --no-eta-equality
---erased-funext
---erased-quotients
---erased-propext
 --prop
 --no-projection-like
 --no-fast-reduce
@@ -17,10 +14,6 @@ open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
--- These imports provide erased function extensionality and set quotients.
-open import Agda.Builtin.Erased.Funext public
-import Agda.Builtin.Erased.Quotient
-open import Agda.Builtin.Erased.Propext public using (propext)
 open import Haskell.Prelude public
 open import Haskell.Prim.Thunk public hiding (↑_)
 
@@ -52,9 +45,6 @@ module PublicAgdaPrimitive = Agda.Primitive
 module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
-module PublicErasedFunext = Agda.Builtin.Erased.Funext
-module PublicErasedQuotient = Agda.Builtin.Erased.Quotient
-module PublicErasedPropext = Agda.Builtin.Erased.Propext
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicThunk = Haskell.Prim.Thunk
 
@@ -145,13 +135,13 @@ fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
 fixedMinInteger : Integer
-fixedMinInteger = -9223372036854775808
+fixedMinInteger = Haskell.Prelude.Integer.negsuc 9223372036854775807
 
 fixedSaturate : Integer -> Int
 fixedSaturate value =
-  if fixedMaxInteger < value then Haskell.Prelude.fromInteger fixedMaxInteger
-  else if value < fixedMinInteger then Haskell.Prelude.fromInteger fixedMinInteger
-  else Haskell.Prelude.fromInteger value
+  if fixedMaxInteger < value then Haskell.Prelude.integerToInt fixedMaxInteger
+  else if value < fixedMinInteger then Haskell.Prelude.integerToInt fixedMinInteger
+  else Haskell.Prelude.integerToInt value
 
 fixedZero : Int
 fixedZero = 0
@@ -212,14 +202,21 @@ fixedSqrtRatio numerator denominator =
        else fixedSaturate
          (fixedIntegerSqrt (natTokens 128) radicand radicand)
 
+integerToDouble : Integer -> Double
+integerToDouble (Haskell.Prelude.Integer.pos value) = primNatToFloat value
+integerToDouble (Haskell.Prelude.Integer.negsuc value) =
+  primFloatNegate (primNatToFloat (suc value))
+
+{-# COMPILE AGDA2HS integerToDouble #-}
+
 fixedToDouble : Int -> Double
 fixedToDouble value =
-  Haskell.Prelude.fromInteger (toInteger value) / 4294967296.0
+  integerToDouble (toInteger value) / 4294967296.0
 
 fixedFromDouble : Double -> Int
 fixedFromDouble value =
-  if value >= 2147483648.0 then Haskell.Prelude.fromInteger fixedMaxInteger
-  else if value <= -2147483648.0 then Haskell.Prelude.fromInteger fixedMinInteger
+  if value >= 2147483648.0 then Haskell.Prelude.integerToInt fixedMaxInteger
+  else if value <= -2147483648.0 then Haskell.Prelude.integerToInt fixedMinInteger
   else fixedSaturate
     (Haskell.Prelude.truncate (value * 4294967296.0))
 
@@ -1201,7 +1198,8 @@ philoxWord32ToInt = fromIntegral
 
 word32 : Nat -> Word
 word32 value =
-  fromInteger (Haskell.Prelude.Integer.pos (mod value 4294967296))
+  Haskell.Prelude.integerToWord
+    (Haskell.Prelude.Integer.pos (mod value 4294967296))
 
 {-
   Every call site supplies a Philox 32-bit lane, so this conversion
@@ -1312,7 +1310,7 @@ intToWord32 value = word32 (unsafeIntToNat value)
 
 philoxWord32ToInt : Word -> Int
 philoxWord32ToInt value =
-  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
+  Haskell.Prelude.integerToInt (toInteger (word32Nat value))
 
 philoxWordsToInt :
   Word × (Word × (Word × Word)) ->
@@ -1370,7 +1368,7 @@ champHyper = MkHyper fixedOne (fixedRatio 19 20) fixedOne fixedOne
 
 {-
   ============================================================================
-  SECTION IV. RNN LEARNER + FINITE REVERSE-MODE TAPE/WORKLIST
+  SECTION IV. RNN LEARNER + DIRECT REVERSE-TIME DIFFERENTIATION
   ============================================================================
 -}
 
@@ -1394,7 +1392,7 @@ natToFixed value =
 
 philoxWord32UnitFixed : Word -> Int
 philoxWord32UnitFixed value =
-  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
+  Haskell.Prelude.integerToInt (toInteger (word32Nat value))
 
 philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
@@ -1789,17 +1787,12 @@ kellyLogGrowth : Int -> Int -> Int
 kellyLogGrowth fraction simpleReturn =
   fixedLog1pFallback (fixedMul fraction simpleReturn)
 
-kellyLogGrowthLoss : Int -> Int -> Int
-kellyLogGrowthLoss fraction simpleReturn =
-  fixedSub fixedZero (kellyLogGrowth fraction simpleReturn)
-
 {-# COMPILE AGDA2HS sigmoidAff #-}
 {-# COMPILE AGDA2HS sigmoidSlopeAff #-}
 {-# COMPILE AGDA2HS pufferCandidateAff #-}
 {-# COMPILE AGDA2HS kellyGrossWealth #-}
 {-# COMPILE AGDA2HS kellyReturnAdmissible #-}
 {-# COMPILE AGDA2HS kellyLogGrowth #-}
-{-# COMPILE AGDA2HS kellyLogGrowthLoss #-}
 
 {-
   Marsaglia's polar method. Each Philox4x32 block supplies two
@@ -3575,6 +3568,7 @@ learnerBendManifest = record
       ∷ quote fixedSqrt
       ∷ quote fixedSqrtRatio
       ∷ quote fixedToDouble
+      ∷ quote integerToDouble
       ∷ quote fixedFromDouble
       ∷ quote fixedExp
       ∷ quote fixedLog
@@ -3595,6 +3589,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
+      ∷ quote primFloatNegate
+      ∷ quote primNatToFloat
       ∷ quote philoxFirstWord
       ∷ quote philoxSecondWord
       ∷ quote philoxFirstUnit
@@ -3607,7 +3603,6 @@ learnerBendManifest = record
       ∷ quote kellyGrossWealth
       ∷ quote kellyReturnAdmissible
       ∷ quote kellyLogGrowth
-      ∷ quote kellyLogGrowthLoss
       ∷ quote normalPolarTry
       ∷ quote normalPolarAttempt
       ∷ quote normalMarsagliaPolarPair
@@ -3646,6 +3641,7 @@ learnerBendManifest = record
        ∷ quote xorWord32Steps32
       ∷ quote xorBit32
       ∷ quote word32
+      ∷ quote Haskell.Prelude.integerToWord
       ∷ quote word32Nat
       ∷ quote word32Odd
       ∷ quote word32Half
@@ -3780,8 +3776,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
-      ∷ quote Haskell.Prelude.Num.fromInteger
-      ∷ quote Haskell.Prelude.Eq._==_
+      ∷       ∷ quote Haskell.Prelude.Eq._==_
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
@@ -3866,6 +3861,7 @@ learnerBendManifest = record
       ∷ quote Double
       ∷ quote Word
       ∷ quote ⊤
+∷ quote ⊥
       ∷ quote List
       ∷ quote _×_
       ∷ quote AffPair
@@ -3985,7 +3981,23 @@ learnerBendManifest = record
       ∷ quote fixedSaturate
       ∷ quote fixedScale
       ∷ quote fixedScaleSquared
-      ∷ quote fixedExp
+      ∷       ∷ quote fixedToDouble
+      ∷ quote fixedFromDouble
+      ∷ quote integerToDouble
+      ∷ quote hsExpDouble
+      ∷ quote hsLogDouble
+      ∷ quote hsLog1pDouble
+      ∷ quote Haskell.Prelude.integerToInt
+      ∷ quote Haskell.Prelude.toInteger
+      ∷ quote Haskell.Prelude.quot
+      ∷ quote Haskell.Prelude.iIntegralInt
+      ∷ quote Haskell.Prelude.iFloatingDouble
+      ∷ quote Haskell.Prelude.iFractionalDouble
+      ∷ quote Haskell.Prelude.Integer.pos
+      ∷ quote Haskell.Prelude.Integer.negsuc
+      ∷ quote primFloatNegate
+      ∷ quote primNatToFloat
+quote fixedExp
       ∷ quote fixedLog
       ∷ quote fixedLog1pFallback
       ∷ quote absAff
@@ -3999,8 +4011,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
-      ∷ quote Haskell.Prelude.Num.fromInteger
-      ∷ quote Haskell.Prelude.iOrdInteger
+      ∷       ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote if_then_else_
       ∷ quote Int
@@ -4025,6 +4036,7 @@ learnerBendManifest = record
       quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote Haskell.Prelude.integerToInt
+      ∷ quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
       ∷ []
   ; trustedPrimitives =
@@ -4047,6 +4059,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.wordToInteger
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
+      ∷ quote primFloatNegate
+      ∷ quote primNatToFloat
       ∷ []
 
   ; trustedTypes =
@@ -4793,6 +4807,14 @@ module ReflectionAudit where
   @0 intIsReusableData :
     isCopyableDataType (def (quote Int) []) ≡ True
   intIsReusableData = refl
+
+  @0 wordIsReusableData :
+    isCopyableDataType (def (quote Word) []) ≡ True
+  wordIsReusableData = refl
+
+  @0 emptyIsReusableData :
+    isCopyableDataType (def (quote ⊥) []) ≡ True
+  emptyIsReusableData = refl
 
   @0 noiseStreamIsAffine :
     isCopyableDataType (def (quote NoiseStream) []) ≡ False
