@@ -3584,6 +3584,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.quot
       ∷ quote Haskell.Prelude.Integral.quot
+      ∷ quote Haskell.Prelude.Integral.div
+      ∷ quote Haskell.Prelude.Integral.mod
       ∷ quote Haskell.Prelude.Integral.toInteger
       ∷ quote Haskell.Prelude.iIntegralInt
       ∷ quote Haskell.Prelude.iOrdInteger
@@ -4056,6 +4058,9 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<=_
       ∷ quote Haskell.Prelude._/_
        ∷ quote Haskell.Prelude.Integral.quot
+       ∷ quote Haskell.Prelude.Integral.div
+       ∷ quote Haskell.Prelude.Integral.mod
+       ∷ quote Haskell.Prelude.Integral.divMod
        ∷ quote Haskell.Prelude.Integral.toInteger
       ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
