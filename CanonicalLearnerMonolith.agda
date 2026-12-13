@@ -2815,23 +2815,38 @@ minGruBackwardFrames params shape frameCaches outputGradient parameterGradient =
       (reverseMinGruList frameCaches)
       (minGruInitialStates shape) outputGradient parameterGradient)
 
+minGruSequenceCotangentsAfterDecoder :
+  List ParamState -> NetworkShape -> List MinGruFrameCache ->
+  List Int × List Int -> List Int
+minGruSequenceCotangentsAfterDecoder params shape frameCaches
+  (outputGradient , decoderParameterGradient) =
+  minGruBackwardFrames params shape frameCaches outputGradient
+    decoderParameterGradient
+
+minGruSequenceCotangentsAfterLastFrame :
+  List ParamState -> NetworkShape -> List MinGruFrameCache -> List Int ->
+  Nat -> List MinGruFrame × MinGruFrame -> List Int
+minGruSequenceCotangentsAfterLastFrame params shape frameCaches output action
+  (_ , MkMinGruFrame _ noise) =
+  minGruSequenceCotangentsAfterDecoder params shape frameCaches
+    (linearBackward params noise (networkDecoderOffset shape)
+      (networkHiddenDim shape) action output (fixedOne ∷ [])
+      (listZerosFixed (networkHiddenDim shape))
+      (listZerosFixed (listLengthNat params)))
+
+minGruSequenceCotangentsAfterForward :
+  List ParamState -> NetworkShape -> List MinGruFrame -> Nat ->
+  List (List Int) × (List MinGruFrameCache × List Int) -> List Int
+minGruSequenceCotangentsAfterForward params shape frames action
+  (_ , (frameCaches , output)) =
+  minGruSequenceCotangentsAfterLastFrame params shape frameCaches output
+    action (splitLastMinGruFrame frames)
+
 minGruSequenceCotangents :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> List Int
 minGruSequenceCotangents params shape frames action =
-  withPair
+  minGruSequenceCotangentsAfterForward params shape frames action
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-    (λ _ (frameCaches , output) ->
-      withPair (splitLastMinGruFrame frames)
-        (λ _ lastFrame ->
-          withMinGruFrame lastFrame (λ _ noise ->
-            withPair
-              (linearBackward params noise (networkDecoderOffset shape)
-                (networkHiddenDim shape) action output (fixedOne ∷ [])
-                (listZerosFixed (networkHiddenDim shape))
-                (listZerosFixed (listLengthNat params)))
-              (λ outputGradient decoderParameterGradient ->
-                minGruBackwardFrames params shape frameCaches outputGradient
-                  decoderParameterGradient))))
 
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
 {-# COMPILE AGDA2HS reverseMinGruListFrom #-}
@@ -2847,6 +2862,9 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS minGruFrameBackward #-}
 {-# COMPILE AGDA2HS minGruBackwardFramesFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardFrames #-}
+{-# COMPILE AGDA2HS minGruSequenceCotangentsAfterDecoder #-}
+{-# COMPILE AGDA2HS minGruSequenceCotangentsAfterLastFrame #-}
+{-# COMPILE AGDA2HS minGruSequenceCotangentsAfterForward #-}
 {-# COMPILE AGDA2HS minGruSequenceCotangents #-}
 
 data SparseAction : Set where
@@ -3760,6 +3778,9 @@ learnerBendManifest = record
       ∷ quote splitLastMinGruFrame
       ∷ quote minGruSequenceQValue
       ∷ quote minGruSequenceQValues
+      ∷ quote minGruSequenceCotangentsAfterDecoder
+      ∷ quote minGruSequenceCotangentsAfterLastFrame
+      ∷ quote minGruSequenceCotangentsAfterForward
       ∷ quote minGruSequenceCotangents
       ∷ quote sortInsertDesc
       ∷ quote sparseThresholdDesc
@@ -3985,7 +4006,10 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ []
   ; cotangentWhitelist =
-      quote minGruSequenceCotangents
+      quote minGruSequenceCotangentsAfterDecoder
+      ∷ quote minGruSequenceCotangentsAfterLastFrame
+      ∷ quote minGruSequenceCotangentsAfterForward
+      ∷ quote minGruSequenceCotangents
       ∷ quote pufferEncoderCotangents
       ∷ quote paramWeights
       ∷ quote linearWeight
