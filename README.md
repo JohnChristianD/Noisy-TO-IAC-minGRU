@@ -36,7 +36,7 @@ For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and it
 5. Apply feature-wise max pooling over the 16 entities. The max operation retains the first entity on ties, as in Puffer's strict-greater argmax update.
 6. Feed the pooled H-vector into L stacked PufferLib MinGRU/highway layers.
 
-The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the reflected cotangent expression. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
+The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the direct encoder reverse pass. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
 
 This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses an `A×H` scalar-Q decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. This learner's SARSA action-value vector is a different objective and layout.
 
@@ -120,15 +120,22 @@ References:
 - J. L. Kelly Jr., “A New Interpretation of Information Rate,” *Bell System Technical Journal* 35(4), 917–926 (1956), DOI: https://doi.org/10.1002/j.1538-7305.1956.tb03809.x.
 - H. Markowitz, “Portfolio Selection,” *The Journal of Finance* 7(1), 77–91 (1952), DOI: https://doi.org/10.1111/j.1540-6261.1952.tb01525.x.
 
-## Cotangent tape and iterative worklist
+## MinGRU reverse scan
 
-`CotExpr` represents a finite scalar expression. `cotTape` recursively converts that expression into a `CotTapeResult`, recording primal-dependent local slopes and structural fuel. `cotangentWorklist` then traverses the finite tape iteratively, using `Nat` handles into a list-backed Q32.32 cotangent arena; `iterativeCotangents` exposes the resulting cotangent list.
+The forward pass caches each frame's layer input, previous recurrent carry, and three affine projections (candidate, update gate, highway gate). The backward pass walks frames in reverse order and walks stacked layers from top to bottom, carrying the recurrent cotangent to the preceding frame. Each unit applies PufferLib's direct reverse-scan equations:
 
-Here, “iterative” describes the explicit worklist traversal only. This is a finite-expression reverse-pass prototype, not Vákár, Plotkin and Lucatelli Nunes' categorical iterative CHAD. The source contains no `ICStep`, `ICTrace`, indexed-category implementation, iteration-extensivity proof, parameterized initial-algebra construction, fibred iteration, or universal structure-preserving theorem.
+- (d_h = d_{h,\mathrm{future}} + d_y s)
+- (d_u = d_h z\,\phi'(u))
+- (d_v = d_h(\tilde h-h_{\mathrm{prev}})z(1-z))
+- (d_q = d_y(h_{\mathrm{next}}-x)s(1-s))
+- (d_{h,\mathrm{prev}} = d_h(1-z))
+- (d_x = d_y(1-s))
 
-The numerical arena uses signed Q32.32 `Int`. Saturating addition and truncating multiplication do not form a lawful commutative-monoid/homomorphism interpretation over the full `Int` carrier. The worklist is therefore a numerical runtime adapter, not an instance of a law-bearing categorical cotangent model. The worklist-to-derivative correspondence remains an open proof obligation.
+Here (z=\sigma(v)), (s=\sigma(q)), and (\tilde h) is PufferCandidate. Its derivative uses the sigmoid branch for (u<0), and the unit-slope linear branch for (u\geq0). ReLU uses zero derivative at zero. Effective noisy weights (w=\mu+\sigma\epsilon) accumulate (dw) into the mean parameter and (\epsilon dw) into the noise-scale parameter.
 
-The tape builder is recursive; the subsequent worklist traversal is iterative. The arena and worklist are list-backed, with linear lookup and append costs. This is not yet a flattened, cache-oriented tape engine.
+For D=66, the encoder caches each entity's input, first-layer ReLU output, second-layer output, and feature-wise max-pool winner. Backpropagation routes each pooled feature's gradient only through its winning entity, then reverses the 16→H and 6→16 matrices. Strict-greater selection keeps the first entity on ties, matching PufferLib.
+
+This is the same explicit reverse-time recurrence and encoder gradient routing used by PufferLib's MinGRU training path, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
 
 ## Church thesis and quote operators: scope
 
