@@ -3995,6 +3995,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<=_
       ∷ quote Haskell.Prelude._/_
       ∷ quote if_then_else_
+       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote exp
       ∷ quote log
       ∷ quote hsLog1pDouble
