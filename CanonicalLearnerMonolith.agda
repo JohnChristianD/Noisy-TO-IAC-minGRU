@@ -3656,8 +3656,8 @@ initModel shape h seed =
                   finishSparseInit observation hiddenWidth layers actions h initSeed
                     (networkWeightCount weightShape)
                     (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
-                    (sparseNetworkMaskBuild maskSeed maskShape)))
-            else SparseInitInvalidShape))))
+                    (sparseNetworkMaskBuild maskSeed maskShape))))
+            else SparseInitInvalidShape)))))
 
 {-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 {-# COMPILE AGDA2HS networkMeanValuesFrom #-}
