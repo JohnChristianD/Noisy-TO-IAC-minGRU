@@ -49,7 +49,6 @@ module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
-module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
 import Numeric (log1p)
