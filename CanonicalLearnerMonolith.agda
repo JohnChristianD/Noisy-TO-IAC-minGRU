@@ -3583,7 +3583,7 @@ learnerBendManifest = record
       ∷ quote sparseExpectedActionValue
       ∷ quote initialParamStates
       ∷ quote natLeBool
-      ∷ quote (Haskell.Prim.Bool._&&_)
+      ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prim.iNumberNat
       ∷ quote natTokens
