@@ -3647,6 +3647,7 @@ learnerBendManifest = record
       ∷ quote xorBit32
       ∷ quote word32
       ∷ quote Haskell.Prelude.integerToWord
+       ∷ quote Agda.Builtin.Word.Word64
       ∷ quote word32Nat
       ∷ quote word32Odd
       ∷ quote word32Half
