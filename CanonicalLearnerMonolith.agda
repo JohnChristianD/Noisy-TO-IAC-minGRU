@@ -3646,7 +3646,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.integerToWord
        ∷ quote Haskell.Prelude._×_.fst
        ∷ quote Haskell.Prelude._×_.snd
-       ∷ quote Haskell.Prim.Integral.Integral.divMod
+       ∷ quote Haskell.Prelude.Integral.divMod
        ∷ quote _,_
        ∷ quote Agda.Builtin.Word.Word64
       ∷ quote word32Nat
