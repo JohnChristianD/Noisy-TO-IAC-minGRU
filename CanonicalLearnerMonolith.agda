@@ -3629,6 +3629,10 @@ learnerBendManifest = record
       ∷ quote philoxThirdWord
       ∷ quote philoxFourthWord
       ∷ quote stoSignUpdateStream
+      ∷ quote maxFixed
+      ∷ quote NoiseStream
+      ∷ quote NoiseNil
+      ∷ quote NoiseCons
       ∷ quote listLengthNat
       ∷ quote philox4x32Ten
       ∷ quote philoxWordsToInt
