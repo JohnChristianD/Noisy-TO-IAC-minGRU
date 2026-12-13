@@ -4712,9 +4712,8 @@ module ReflectionAudit where
       auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
-        then
-          let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-          in ok && nameMember f wl
+        then (let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
+              in ok && nameMember f wl)
         else if isRawDup f then False
         else nameMember f wl && auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (lam _ (Refl.abs _ body)) =
