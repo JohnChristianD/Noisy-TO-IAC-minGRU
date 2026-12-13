@@ -4906,8 +4906,8 @@ module ReflectionAudit where
     auditTermShapeBadElims _ _ [] = []
     auditTermShapeBadElims wl erasedIdxs (arg info term ∷ es) =
       if isRuntimeArg info
-        then auditTermShapeBadHeads wl erasedIdxs term ++
-             auditTermShapeBadElims wl erasedIdxs es
+        then appendNames (auditTermShapeBadHeads wl erasedIdxs term)
+             (auditTermShapeBadElims wl erasedIdxs es)
         else auditTermShapeBadElims wl erasedIdxs es
 
     auditTermShapeBadClauses : List Name -> List Nat -> List Clause -> List Name
