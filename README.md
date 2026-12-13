@@ -14,9 +14,9 @@ The learner runtime defaults to signed `Int` with one Q32.32 representation for 
 - `Haskell.Prelude.Bool`: flags and masks.
 - `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log` and `log1p`; it is not learner state.
 
-For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero. Addition, subtraction and conversion back to `Int` saturate at the signed 64-bit limits. Fixed division requires a nonzero denominator. Fixed square root is integer square root; its total helper maps negative input to zero, while runtime callers supply nonnegative arguments.
+For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.integerToInt`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root is integer square root; its total helper maps negative input to zero, while runtime callers supply nonnegative arguments.
 
-Native `Double` conversion is confined to the transcendental adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `log1p` handles Kelly log-growth and avoids cancellation for small returns. Conversion back to Q32.32 truncates toward zero and saturates. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range saturate or underflow to zero.
+Native `Double` conversion is confined to the transcendental adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `log1p` handles Kelly log-growth and avoids cancellation for small returns. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range clamp to the endpoint or underflow to zero.
 
 The `Hyper` record centralizes discount, trace decay, policy temperature, Munchausen coefficient, learning rate, optimizer envelope decay, decoupled L₂ coefficient, noise scale and Kelly fraction. All nine fields use Q32.32 `Int`.
 
@@ -99,7 +99,7 @@ The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) den
     rho = 1 - lr * l2Decay
     theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
 
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and saturates the final result to `Int`. The scalar identity is:
+The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `integerToInt` wraparound. The scalar identity is:
 
     θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
 

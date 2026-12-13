@@ -76,9 +76,21 @@ jobs:
               (Learner.fixedSqrt 0) 0
             assertEqual "Q32.32 negative square root"
               (Learner.fixedSqrt (-1)) 0
-            assertEqual "Q32.32 wide multiply saturates"
+            assertEqual "Q32.32 wide multiply wraps through native Int"
               (Learner.fixedMul 9223372036854775807 9223372036854775807)
-              9223372036854775807
+              (-4294967296)
+            assertEqual "Q32.32 addition uses native Int wrap"
+              (Learner.fixedAdd maxBound 1) minBound
+            assertEqual "Q32.32 subtraction uses native Int wrap"
+              (Learner.fixedSub minBound 1) maxBound
+            assertEqual "Q32.32 wide division narrows through native Int wrap"
+              (Learner.fixedDiv maxBound 1) (-4294967296)
+            assertEqual "native Int abs preserves minBound wrap"
+              (Learner.absAff minBound) minBound
+            assertEqual "Double ingress clamps above the Q32.32 range"
+              (Learner.fixedFromDouble 1.0e300) maxBound
+            assertEqual "Double ingress clamps below the Q32.32 range"
+              (Learner.fixedFromDouble (-1.0e300)) minBound
 
             let lr = Learner.fixedRatio 1 4
                 wd = Learner.fixedRatio 1 2

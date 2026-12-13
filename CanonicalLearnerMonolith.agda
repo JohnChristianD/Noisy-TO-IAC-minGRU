@@ -127,9 +127,10 @@ hsLog1pDouble x = hsLogDouble (1.0 + x)
 
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
-  intermediates. Conversion back to Int is saturating; multiplication and
-  division truncate toward zero. fixedDiv and fixedRatio require nonzero
-  denominators. fixedSqrt maps negative inputs to zero.
+  intermediates. Integer results narrow through Agda2HS' native
+  integerToInt conversion, which wraps to the signed 64-bit Int representation.
+  Multiplication and division truncate toward zero. fixedDiv and fixedRatio
+  require nonzero denominators. fixedSqrt maps negative inputs to zero.
 -}
 fixedScale : Integer
 fixedScale = 4294967296
@@ -143,12 +144,6 @@ fixedMaxInteger = 9223372036854775807
 fixedMinInteger : Integer
 fixedMinInteger = Haskell.Prelude.Integer.negsuc 9223372036854775807
 
-fixedSaturate : Integer -> Int
-fixedSaturate value =
-  if fixedMaxInteger < value then Haskell.Prelude.integerToInt fixedMaxInteger
-  else if value < fixedMinInteger then Haskell.Prelude.integerToInt fixedMinInteger
-  else Haskell.Prelude.integerToInt value
-
 fixedZero : Int
 fixedZero = 0
 
@@ -157,7 +152,7 @@ fixedOne = 4294967296
 
 fixedDiv : Int -> Int -> Int
 fixedDiv numerator denominator =
-  fixedSaturate
+  Haskell.Prelude.integerToInt
     (quot (toInteger numerator * fixedScale)
           (toInteger denominator))
 
@@ -166,16 +161,14 @@ fixedRatio = fixedDiv
 
 fixedMul : Int -> Int -> Int
 fixedMul left right =
-  fixedSaturate
+  Haskell.Prelude.integerToInt
     (quot (toInteger left * toInteger right) fixedScale)
 
 fixedAdd : Int -> Int -> Int
-fixedAdd left right =
-  fixedSaturate (toInteger left + toInteger right)
+fixedAdd left right = left + right
 
 fixedSub : Int -> Int -> Int
-fixedSub left right =
-  fixedSaturate (toInteger left - toInteger right)
+fixedSub left right = left - right
 
 fixedIntegerSqrt : List Nat -> Integer -> Integer -> Integer
 fixedIntegerSqrt [] _ estimate = estimate
@@ -190,7 +183,7 @@ fixedSqrt value =
   else
     let radicand = toInteger value * fixedScale
     in if radicand == 0 then fixedZero
-       else fixedSaturate
+       else Haskell.Prelude.integerToInt
          (fixedIntegerSqrt (natTokens 128) radicand radicand)
 
 {-
@@ -205,7 +198,7 @@ fixedSqrtRatio numerator denominator =
           quot (toInteger numerator * fixedScaleSquared)
                (toInteger denominator)
     in if radicand == 0 then fixedZero
-       else fixedSaturate
+       else Haskell.Prelude.integerToInt
          (fixedIntegerSqrt (natTokens 128) radicand radicand)
 
 integerToDouble : Integer -> Double
@@ -223,7 +216,7 @@ fixedFromDouble : Double -> Int
 fixedFromDouble value =
   if value >= 2147483648.0 then Haskell.Prelude.integerToInt fixedMaxInteger
   else if value <= -2147483648.0 then Haskell.Prelude.integerToInt fixedMinInteger
-  else fixedSaturate
+  else Haskell.Prelude.integerToInt
     (Haskell.Prelude.truncate (value * 4294967296.0))
 
 fixedExp : Int -> Int
@@ -262,7 +255,7 @@ fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
         else 0
       numerator =
         retentionNumerator * toInteger weight - signedStep
-  in fixedSaturate (quot numerator fixedScaleSquared)
+  in Haskell.Prelude.integerToInt (quot numerator fixedScaleSquared)
 
 {-
   Convenience specification of the per-coordinate update; the runtime
@@ -285,7 +278,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedMinInteger #-}
 {-# COMPILE AGDA2HS fixedZero #-}
 {-# COMPILE AGDA2HS fixedOne #-}
-{-# COMPILE AGDA2HS fixedSaturate #-}
 {-# COMPILE AGDA2HS fixedRatio #-}
 {-# COMPILE AGDA2HS fixedMul #-}
 {-# COMPILE AGDA2HS fixedDiv #-}
@@ -1387,7 +1379,7 @@ champHyper = MkHyper fixedOne (fixedRatio 19 20) fixedOne fixedOne
 {-
   Machine Int is used for signed keys/seeds. Nat carries nonnegative counters,
   lengths and action indices. Continuous model quantities use Q32.32 Prelude Int.
-  Q32.32 uses Integer intermediates and saturating Int results.
+  Q32.32 uses Integer intermediates and native wrapping Int results.
 -}
 
 {-
@@ -1398,7 +1390,7 @@ champHyper = MkHyper fixedOne (fixedRatio 19 20) fixedOne fixedOne
 -}
 natToFixed : Nat -> Int
 natToFixed value =
-  fixedSaturate
+  Haskell.Prelude.integerToInt
     (toInteger value * fixedScale)
 {-# COMPILE AGDA2HS natToFixed #-}
 
@@ -1408,7 +1400,7 @@ philoxWord32UnitFixed value =
 
 philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
-  fixedSaturate
+  Haskell.Prelude.integerToInt
     (2 * toInteger (word32Nat value) - fixedScale)
 
 philoxFirstWord : Word × (Word × (Word × Word)) -> Word
@@ -1458,8 +1450,7 @@ philoxFirstCentered key0 key1 episode stepIndex site block =
 
 
 absAff : Int -> Int
-absAff value =
-  if value < 0 then fixedSaturate (0 - toInteger value) else value
+absAff value = abs value
 
 minFixed : Int -> Int -> Int
 minFixed left right = if left < right then left else right
@@ -3570,7 +3561,6 @@ learnerBendManifest = record
       ∷ quote fixedMinInteger
       ∷ quote fixedZero
       ∷ quote fixedOne
-      ∷ quote fixedSaturate
       ∷ quote fixedRatio
       ∷ quote fixedMul
       ∷ quote fixedDiv
@@ -3654,8 +3644,8 @@ learnerBendManifest = record
       ∷ quote xorBit32
       ∷ quote word32
       ∷ quote Haskell.Prelude.integerToWord
-       ∷ quote Haskell.Prim.Tuple._×_.fst
-       ∷ quote Haskell.Prim.Tuple._×_.snd
+       ∷ quote Haskell.Prelude._×_.fst
+       ∷ quote Haskell.Prelude._×_.snd
        ∷ quote Haskell.Prim.Integral.Integral.divMod
        ∷ quote _,_
        ∷ quote Agda.Builtin.Word.Word64
@@ -3666,7 +3656,6 @@ learnerBendManifest = record
       ∷ quote sigmoidAff
       ∷ quote fixedZero
       ∷ quote fixedOne
-      ∷ quote fixedSaturate
       ∷ quote fixedRatio
       ∷ quote fixedMul
       ∷ quote fixedDiv
@@ -3996,7 +3985,6 @@ learnerBendManifest = record
       ∷ quote fixedMul
       ∷ quote fixedDiv
       ∷ quote fixedRatio
-      ∷ quote fixedSaturate
       ∷ quote fixedScale
       ∷ quote fixedScaleSquared
       ∷ quote fixedToDouble
