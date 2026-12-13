@@ -3662,6 +3662,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote natTokens
       ∷ quote divMod20
       ∷ quote SparseMask
