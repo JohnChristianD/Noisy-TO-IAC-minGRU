@@ -2241,10 +2241,19 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
+splitAtNatAffine : Nat -> List Int -> List Int × List Int
+splitAtNatAffine _ [] = [] , []
+splitAtNatAffine zero xs = [] , xs
+splitAtNatAffine (suc n) (x ∷ xs) =
+  let (front , back) = splitAtNatAffine n xs
+  in (x ∷ front , back)
+
+{-# COMPILE AGDA2HS splitAtNatAffine #-}
+
 splitTriple : Nat -> List Int -> List Int × (List Int × List Int)
 splitTriple width values =
-  withPair (splitAtNat width values) (λ candidates rest ->
-    withPair (splitAtNat width rest) (λ gates highways ->
+  withPair (splitAtNatAffine width values) (λ candidates rest ->
+    withPair (splitAtNatAffine width rest) (λ gates highways ->
       (candidates , (gates , highways))))
 
 {-# COMPILE AGDA2HS splitTriple #-}
@@ -3875,8 +3884,7 @@ learnerBendManifest = record
       ∷ quote linearBackwardInputs
       ∷ quote linearBackwardRows
       ∷ quote linearBackward
-      ∷ quote splitAtNat
-       ∷ quote Haskell.Prelude.splitAtNat
+       ∷ quote splitAtNatAffine
       ∷ quote splitTriple
       ∷ quote pufferEntityInputsFrom
       ∷ quote pufferEntityInputs
@@ -3986,7 +3994,7 @@ learnerBendManifest = record
       ∷ quote sigmoidSlopeAff
       ∷ quote addIntVectors
       ∷ quote addAtFixed
-      ∷ quote splitAtNat
+       ∷ quote splitAtNatAffine
       ∷ quote splitTriple
       ∷ quote pufferEntityInputsFrom
       ∷ quote pufferEntityInputs
