@@ -3777,7 +3777,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
-      ∷       ∷ quote Haskell.Prelude.Eq._==_
+      ∷ quote Haskell.Prelude.Eq._==_
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
@@ -3982,7 +3982,7 @@ learnerBendManifest = record
       ∷ quote fixedSaturate
       ∷ quote fixedScale
       ∷ quote fixedScaleSquared
-      ∷       ∷ quote fixedToDouble
+      ∷ quote fixedToDouble
       ∷ quote fixedFromDouble
       ∷ quote integerToDouble
       ∷ quote hsExpDouble
@@ -4012,7 +4012,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num._+_
       ∷ quote Haskell.Prelude.Num._-_
       ∷ quote Haskell.Prelude.Num._*_
-      ∷       ∷ quote Haskell.Prelude.iOrdInteger
+      ∷ quote Haskell.Prelude.iOrdInteger
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote if_then_else_
       ∷ quote Int
