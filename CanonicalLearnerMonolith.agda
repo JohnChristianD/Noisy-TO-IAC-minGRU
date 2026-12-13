@@ -3465,6 +3465,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.quot
       ∷ quote if_then_else_
+      ∷ quote Agda.Builtin.FromNat.Number.fromNat
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
       ∷ quote philoxFirstWord
@@ -3582,6 +3583,9 @@ learnerBendManifest = record
       ∷ quote sparseExpectedActionValue
       ∷ quote initialParamStates
       ∷ quote natLeBool
+      ∷ quote (Haskell.Prim.Bool._&&_)
+      ∷ quote Agda.Builtin.FromNat.Number.fromNat
+      ∷ quote Haskell.Prim.iNumberNat
       ∷ quote natTokens
       ∷ quote divMod20
       ∷ quote SparseMask
@@ -3997,6 +4001,7 @@ learnerBendManifest = record
   ; trustedInstances =
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prim.iNumberNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote Haskell.Prelude.iNumInt
