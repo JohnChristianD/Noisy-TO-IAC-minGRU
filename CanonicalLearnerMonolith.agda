@@ -2784,16 +2784,25 @@ minGruFrameBackwardAfterLayers params shape noise encoderCache
     encoderBackward params shape noise encoderCache encoderGradient
       nextParameterGradient
 
+minGruFrameBackwardAfterFrame :
+  List ParamState -> NetworkShape -> MinGruFrame -> EncoderCache ->
+  List MinGruLayerCache -> List (List Int) -> List Int -> List Int ->
+  List (List Int) × List Int
+minGruFrameBackwardAfterFrame params shape (MkMinGruFrame _ noise)
+  encoderCache layerCaches stateGradients outputGradient parameterGradient =
+  minGruFrameBackwardAfterLayers params shape noise encoderCache
+    (minGruBackwardLayers params shape noise layerCaches stateGradients
+      outputGradient parameterGradient)
+
 minGruFrameBackward :
   List ParamState -> NetworkShape -> MinGruFrameCache ->
   List (List Int) -> List Int -> List Int ->
   List (List Int) × List Int
 minGruFrameBackward params shape
-  (MkMinGruFrameCache (MkMinGruFrame _ noise) encoderCache layerCaches)
+  (MkMinGruFrameCache frame encoderCache layerCaches)
   stateGradients outputGradient parameterGradient =
-  minGruFrameBackwardAfterLayers params shape noise encoderCache
-    (minGruBackwardLayers params shape noise layerCaches stateGradients
-      outputGradient parameterGradient)
+  minGruFrameBackwardAfterFrame params shape frame encoderCache
+    layerCaches stateGradients outputGradient parameterGradient
 
 minGruBackwardFramesFrom :
   List ParamState -> NetworkShape -> List MinGruFrameCache ->
@@ -2864,6 +2873,7 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS minGruBackwardLayersFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardLayers #-}
 {-# COMPILE AGDA2HS minGruFrameBackwardAfterLayers #-}
+{-# COMPILE AGDA2HS minGruFrameBackwardAfterFrame #-}
 {-# COMPILE AGDA2HS minGruFrameBackward #-}
 {-# COMPILE AGDA2HS minGruBackwardFramesFrom #-}
 {-# COMPILE AGDA2HS minGruBackwardFrames #-}
@@ -3952,6 +3962,7 @@ learnerBendManifest = record
       ∷ quote minGruCellBackwardUnit
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
+      ∷ quote minGruFrameBackwardAfterFrame
       ∷ quote minGruFrameBackward
       ∷ quote minGruBackwardFramesFrom
       ∷ quote minGruCellBackwardUnits
@@ -4064,6 +4075,7 @@ learnerBendManifest = record
       ∷ quote minGruCellBackwardUnit
       ∷ quote minGruBackwardLayersFrom
       ∷ quote minGruFrameBackwardAfterLayers
+      ∷ quote minGruFrameBackwardAfterFrame
       ∷ quote minGruFrameBackward
       ∷ quote minGruBackwardFramesFrom
       ∷ quote minGruCellBackwardUnits
