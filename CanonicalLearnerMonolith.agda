@@ -2,6 +2,7 @@
 --rewriting
 --confluence-check
 --no-eta-equality
+--erased-funext
 --erasure
 --prop
 --no-projection-like
@@ -3690,6 +3691,7 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iIntegralNat
       ∷ quote Haskell.Prelude.iNumberInteger
        ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iEqNat
@@ -4078,6 +4080,8 @@ learnerBendManifest = record
       quote List
       ∷ quote _×_
       ∷ quote Double
+      ∷ quote Word
+      ∷ quote ⊥
       ∷ quote Agda.Primitive.Level
       ∷ quote IsTrue
       ∷ quote IsFalse
@@ -4148,6 +4152,7 @@ learnerBendManifest = record
   ; trustedInstances =
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iIntegralNat
       ∷ quote Haskell.Prelude.iNumberInteger
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
