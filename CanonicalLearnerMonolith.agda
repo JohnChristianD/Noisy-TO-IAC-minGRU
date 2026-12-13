@@ -3585,7 +3585,7 @@ learnerBendManifest = record
       ∷ quote natLeBool
       ∷ quote Haskell.Prelude._&&_
       ∷ quote Haskell.Prelude.Number.fromNat
-      ∷ quote Haskell.Prim.iNumberNat
+      ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote natTokens
       ∷ quote divMod20
       ∷ quote SparseMask
@@ -4001,7 +4001,6 @@ learnerBendManifest = record
   ; trustedInstances =
       quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
-      ∷ quote Haskell.Prim.iNumberNat
       ∷ quote Haskell.Prelude.iEqNat
       ∷ quote Haskell.Prelude.iOrdNat
       ∷ quote Haskell.Prelude.iNumInt
