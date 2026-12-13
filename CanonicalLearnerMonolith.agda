@@ -3644,20 +3644,24 @@ finishSparseInit observation hiddenWidth layers actions h seed total retained
 initModelValid :
   Nat -> Nat -> Nat -> Nat -> Hyper -> Int -> SparseInitResult
 initModelValid observation hiddenWidth layers actions h seed =
-  split2 dupNat observation (λ checkObservation shapeObservation ->
-    split2 dupNat hiddenWidth (λ checkWidth shapeWidth ->
-      split2 dupNat layers (λ checkLayers shapeLayers ->
-        split2 dupNat actions (λ checkActions shapeActions ->
-          if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
-             natLeBool 1 checkLayers && natLeBool 1 checkActions
-          then withThreeNetworkShapes shapeObservation shapeWidth shapeLayers shapeActions
-            (λ weightShape budgetShape maskShape ->
-              split2 dupInt seed (λ initSeed maskSeed ->
-                finishSparseInit shapeObservation shapeWidth shapeLayers shapeActions h initSeed
-                  (networkWeightCount weightShape)
-                  (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
-                  (sparseNetworkMaskBuild maskSeed maskShape)))
-          else SparseInitInvalidShape))))
+  split2 dupNat observation (λ checkObservation observationRest ->
+    split2 dupNat observationRest (λ shapeObservation finishObservation ->
+      split2 dupNat hiddenWidth (λ checkWidth widthRest ->
+        split2 dupNat widthRest (λ shapeWidth finishWidth ->
+          split2 dupNat layers (λ checkLayers layersRest ->
+            split2 dupNat layersRest (λ shapeLayers finishLayers ->
+              split2 dupNat actions (λ checkActions actionsRest ->
+                split2 dupNat actionsRest (λ shapeActions finishActions ->
+                  if natLeBool 1 checkObservation && natLeBool 1 checkWidth &&
+                     natLeBool 1 checkLayers && natLeBool 1 checkActions
+                  then withThreeNetworkShapes shapeObservation shapeWidth shapeLayers shapeActions
+                    (λ weightShape budgetShape maskShape ->
+                      split2 dupInt seed (λ initSeed maskSeed ->
+                        finishSparseInit finishObservation finishWidth finishLayers finishActions h initSeed
+                          (networkWeightCount weightShape)
+                          (networkBudgetRetainedCount (networkMaskBudgets budgetShape))
+                          (sparseNetworkMaskBuild maskSeed maskShape)))
+                  else SparseInitInvalidShape)))))))
 
 initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
 initModel (MkNetworkShape observation hiddenWidth layers actions) h seed =
