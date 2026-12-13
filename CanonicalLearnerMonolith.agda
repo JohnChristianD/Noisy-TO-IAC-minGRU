@@ -3323,34 +3323,31 @@ updateTrueOnlineTransition :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Bool ->
   Int -> Int -> Int -> Int -> Int -> Int ->
   List Int -> List ParamState -> List ParamState
-updateTrueOnlineTransition h key0 key1 episode stepIndex site anti
+updateTrueOnlineTransition
+  (MkHyper gamma lambda tau alpha learningRate beta2 l2Decay _ kellyFraction)
+  key0 key1 episode stepIndex site anti
   reward currentQ previousActionGap qOld nextQ nextActionGap currentGradient params =
-  withHyper h (λ gamma lambda tau alpha learningRate beta2 l2Decay _ kellyFraction ->
-    let previousMunch = fixedMul alpha previousActionGap
-        nextMunch = fixedMul alpha nextActionGap
-        kellyReward = kellyLogGrowth kellyFraction reward
-        delta = fixedSub
-                  (fixedAdd kellyReward
-                    (fixedAdd previousMunch (fixedMul gamma (fixedSub nextQ nextMunch))))
-                  currentQ
-        qDifference = fixedSub currentQ qOld
-        gammaLambda = fixedMul gamma lambda
-        traceDot = sumTraceDot params currentGradient
-        correction = fixedSub fixedOne (fixedMul (fixedMul learningRate gammaLambda) traceDot)
-        traceNext = dutchTraceParams gammaLambda correction params currentGradient
-        lossGradient = trueOnlineLossGradient
-          (fixedAdd delta qDifference) qDifference traceNext currentGradient
-        optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
-          (site + 17) anti (listLengthNat params)
-    in stoSignUpdateStream beta2
-         (fixedL2RetentionNumerator learningRate l2Decay)
-         (fixedL2StepNumerator learningRate)
-         traceNext lossGradient optimizerNoise)
+  let previousMunch = fixedMul alpha previousActionGap
+      nextMunch = fixedMul alpha nextActionGap
+      kellyReward = kellyLogGrowth kellyFraction reward
+      delta = fixedSub
+                (fixedAdd kellyReward
+                  (fixedAdd previousMunch (fixedMul gamma (fixedSub nextQ nextMunch))))
+                currentQ
+      qDifference = fixedSub currentQ qOld
+      gammaLambda = fixedMul gamma lambda
+      traceDot = sumTraceDot params currentGradient
+      correction = fixedSub fixedOne (fixedMul (fixedMul learningRate gammaLambda) traceDot)
+      traceNext = dutchTraceParams gammaLambda correction params currentGradient
+      lossGradient = trueOnlineLossGradient
+        (fixedAdd delta qDifference) qDifference traceNext currentGradient
+      optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
+        (site + 17) anti (listLengthNat params)
+  in stoSignUpdateStream beta2
+       (fixedL2RetentionNumerator learningRate l2Decay)
+       (fixedL2StepNumerator learningRate)
+       traceNext lossGradient optimizerNoise
 
-{-# COMPILE AGDA2HS sumTraceDot #-}
-{-# COMPILE AGDA2HS dutchTraceParams #-}
-{-# COMPILE AGDA2HS trueOnlineLossGradient #-}
-{-# COMPILE AGDA2HS clearDutchTraces #-}
 {-# COMPILE AGDA2HS updateTrueOnlineTransition #-}
 
 stepModelTerminal :
@@ -4853,12 +4850,6 @@ module ReflectionAudit where
     if nameMember fn wl then unlistedRefs wl fns
     else fn ∷ unlistedRefs wl fns
 
-  occurrenceText : List Occur -> ReflString
-  occurrenceText [] = ""
-  occurrenceText (□ ∷ occs) =
-    Agda.Builtin.String.primStringAppend "0" (occurrenceText occs)
-  occurrenceText (■ ∷ occs) =
-    Agda.Builtin.String.primStringAppend "1" (occurrenceText occs)
 
 
   @0 networkShapeIsReusableData :
@@ -4938,9 +4929,8 @@ module ReflectionAudit where
                    (strErr "Affine-use violation in " ∷
                     strErr (primShowQName fn) ∷
                     strErr "; unlisted runtime references: " ∷
-                    map (λ nm -> strErr (primShowQName nm)) (unlistedRefs wl refs) ++
-                    (strErr "; occurrence vector: " ∷
-                     strErr (occurrenceText occs) ∷ []))
+                    map (λ nm -> strErr (primShowQName nm))
+                      (unlistedRefs wl refs))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if not (nameMember fn wl && isAllowedRuntimeData fn)
