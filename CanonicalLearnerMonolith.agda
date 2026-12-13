@@ -4883,13 +4883,18 @@ module ReflectionAudit where
         else c ∷ auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
-        then
-          let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
-          in appendNames (if ok && nameMember f wl then [] else f ∷ [])
-             (auditTermShapeBadElims wl erasedIdxs es)
+        then auditCopyShapeBadHeads wl erasedIdxs f es
         else if isRawDup f || not (nameMember f wl)
           then f ∷ auditTermShapeBadElims wl erasedIdxs es
           else auditTermShapeBadElims wl erasedIdxs es
+
+    auditCopyShapeBadHeads :
+      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
+    auditCopyShapeBadHeads wl erasedIdxs f es =
+      let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
+      in if ok && nameMember f wl
+           then auditTermShapeBadElims wl erasedIdxs es
+           else f ∷ auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (lam _ (Refl.abs _ body)) =
       auditTermShapeBadHeads wl (shiftIdxs erasedIdxs) body
     auditTermShapeBadHeads _ _ (pat-lam [] _) = []
