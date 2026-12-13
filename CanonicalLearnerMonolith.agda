@@ -3876,6 +3876,7 @@ learnerBendManifest = record
       ∷ quote linearBackwardRows
       ∷ quote linearBackward
       ∷ quote splitAtNat
+       ∷ quote Haskell.Prelude.splitAtNat
       ∷ quote splitTriple
       ∷ quote pufferEntityInputsFrom
       ∷ quote pufferEntityInputs
