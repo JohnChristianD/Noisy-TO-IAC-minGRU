@@ -3725,6 +3725,7 @@ learnerBendManifest = record
       ∷ quote zero
       ∷ quote suc
       ∷ quote tt
+      ∷ quote IsTrue.itsTrue
       ∷ quote []
        ∷ quote _∷_
       ∷ quote MkHyper
@@ -3939,6 +3940,8 @@ learnerBendManifest = record
       ∷ quote listLengthNat
       ∷ quote appendList
       ∷ quote fixedZero
+      ∷ quote IsTrue
+      ∷ quote IsTrue.itsTrue
       ∷ quote fixedOne
       ∷ quote fixedAdd
       ∷ quote fixedSub
