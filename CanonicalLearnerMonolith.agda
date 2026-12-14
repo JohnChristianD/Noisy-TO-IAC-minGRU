@@ -2060,16 +2060,18 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim anti =
   in factorizedNoiseRows anti outputFactors inputFactors
 
 modelNoiseLayers :
+  ∀ {@0 n : Nat} →
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
-  List Nat -> List Int
-modelNoiseLayers _ _ _ _ _ _ _ [] = []
+  NatRangeStream n -> List Int
+modelNoiseLayers _ _ _ _ _ _ _ NatRangeDone = []
 modelNoiseLayers key0 key1 episode stepIndex site shape anti
-  (layer ∷ layers) =
+  (NatRangeYield layer layers) =
   appendList
     (factorizedMatrixNoise key0 key1 episode stepIndex
       (site + 2 + layer) (networkHiddenDim shape)
       (3 * networkHiddenDim shape) anti)
-    (modelNoiseLayers key0 key1 episode stepIndex site shape anti layers)
+    (modelNoiseLayers key0 key1 episode stepIndex site shape anti
+      (layers .force))
 
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
