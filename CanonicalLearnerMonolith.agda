@@ -4269,6 +4269,8 @@ learnerBendManifest = record
       ∷ quote Nat
       ∷ quote List
       ∷ quote _×_
+      ∷ quote Agda.Primitive.lzero
+      ∷ quote _,_
       ∷ quote Haskell.Prelude._×_.fst
       ∷ quote Haskell.Prelude._×_.snd
       ∷ quote NetworkShape
