@@ -2139,8 +2139,6 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
         philoxFourthWord words ∷ [])
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromFuel #-}
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
 optimizerNoiseStreamFromFuel :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List ⊤ -> List Int
@@ -2178,6 +2176,8 @@ optimizerNoiseStreamFromIndices
   optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
     (replicateNat count tt)
 
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromFuel #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
 optimizerNoiseStreamFrom :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
