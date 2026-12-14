@@ -284,9 +284,7 @@ fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
 integerToDouble : Integer -> Double
-integerToDouble (Haskell.Prelude.Integer.pos value) = primNatToFloat value
-integerToDouble (Haskell.Prelude.Integer.negsuc value) =
-  primFloatNegate (primNatToFloat (suc value))
+integerToDouble value = fromInteger value
 
 {-# COMPILE AGDA2HS integerToDouble #-}
 
