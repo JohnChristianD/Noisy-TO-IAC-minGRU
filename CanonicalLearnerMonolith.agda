@@ -2367,12 +2367,16 @@ addIntVectors _ [] = []
 addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
-addAtFixedFrom : Nat -> Int -> List Int -> List Int
-addAtFixedFrom _ _ [] = []
-addAtFixedFrom zero amount (value ∷ values) =
+addAtFixedFromFuel : List ⊤ -> Int -> List Int -> List Int
+addAtFixedFromFuel _ _ [] = []
+addAtFixedFromFuel [] amount (value ∷ values) =
   fixedAdd value amount ∷ values
-addAtFixedFrom (suc index) amount (value ∷ values) =
-  value ∷ addAtFixedFrom index amount values
+addAtFixedFromFuel (_ ∷ fuel) amount (value ∷ values) =
+  value ∷ addAtFixedFromFuel fuel amount values
+
+addAtFixedFrom : Nat -> Int -> List Int -> List Int
+addAtFixedFrom index amount values =
+  addAtFixedFromFuel (replicateNat index tt) amount values
 
 addAtFixed : Nat -> Int -> List Int -> List Int
 addAtFixed = addAtFixedFrom
@@ -2426,22 +2430,30 @@ linearBackward params noise offset inputWidth firstRow input
   linearBackwardRows params noise offset inputWidth firstRow input
     outputGradients inputGradient parameterGradient
 
+{-# COMPILE AGDA2HS addAtFixedFromFuel #-}
+{-# COMPILE AGDA2HS addAtFixedFrom #-}
 {-# COMPILE AGDA2HS addIntVectors #-}
 {-# COMPILE AGDA2HS addAtFixed #-}
 {-# COMPILE AGDA2HS linearBackwardInputs #-}
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitAtNatAffineFrom : Nat -> List Int -> List Int × List Int
-splitAtNatAffineFrom _ [] = [] , []
-splitAtNatAffineFrom zero values = [] , values
-splitAtNatAffineFrom (suc width) (value ∷ values) =
-  withPair (splitAtNatAffineFrom width values)
+splitAtNatAffineFuel : List ⊤ -> List Int -> List Int × List Int
+splitAtNatAffineFuel [] values = [] , values
+splitAtNatAffineFuel (_ ∷ fuel) [] = [] , []
+splitAtNatAffineFuel (_ ∷ fuel) (value ∷ values) =
+  withPair (splitAtNatAffineFuel fuel values)
     (λ front back → (value ∷ front , back))
+
+splitAtNatAffineFrom : Nat -> List Int -> List Int × List Int
+splitAtNatAffineFrom width values =
+  splitAtNatAffineFuel (replicateNat width tt) values
 
 splitAtNatAffine : Nat -> List Int -> List Int × List Int
 splitAtNatAffine = splitAtNatAffineFrom
 
+{-# COMPILE AGDA2HS splitAtNatAffineFuel #-}
+{-# COMPILE AGDA2HS splitAtNatAffineFrom #-}
 {-# COMPILE AGDA2HS splitAtNatAffine #-}
 
 splitTriple : Nat -> List Int -> List Int × (List Int × List Int)
@@ -2606,15 +2618,21 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
-basisCotangentFromIndices : Nat -> Nat -> Nat -> List Int
-basisCotangentFromIndices index zero selected = []
-basisCotangentFromIndices index (suc width) selected =
+basisCotangentFromFuel : Nat -> List ⊤ -> Nat -> List Int
+basisCotangentFromFuel _ [] _ = []
+basisCotangentFromFuel index (_ ∷ fuel) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFromIndices (suc index) width selected
+  basisCotangentFromFuel (suc index) fuel selected
+
+basisCotangentFromIndices : Nat -> Nat -> Nat -> List Int
+basisCotangentFromIndices index width selected =
+  basisCotangentFromFuel index (replicateNat width tt) selected
 
 basisCotangentFrom : Nat -> Nat -> Nat -> List Int
 basisCotangentFrom = basisCotangentFromIndices
 
+{-# COMPILE AGDA2HS basisCotangentFromFuel #-}
+{-# COMPILE AGDA2HS basisCotangentFromIndices #-}
 {-# COMPILE AGDA2HS basisCotangentFrom #-}
 
 basisCotangent : Nat -> Nat -> List Int
@@ -3536,24 +3554,32 @@ uniformInitValue seed index fanIn =
             fixedSqrt (fixedDiv (fixedRatio 3 1) (natToFixed safeFanIn))
       in fixedMul centered scale))
 
-matrixMeanValuesFromIndices :
-  Nat -> AffPair Int (AffPair Nat Nat) -> List Int
-matrixMeanValuesFromIndices zero _ = []
-matrixMeanValuesFromIndices (suc count)
+matrixMeanValuesFromFuel :
+  List ⊤ -> AffPair Int (AffPair Nat Nat) -> List Int
+matrixMeanValuesFromFuel [] _ = []
+matrixMeanValuesFromFuel (_ ∷ fuel)
   (MkAffPair seed (MkAffPair index fanIn)) =
   split2 dupInt seed (λ seedForValue seedForNext →
     split2 dupNat index (λ indexForValue indexForNext →
       split2 dupNat fanIn (λ fanInForValue fanInForNext →
         uniformInitValue seedForValue indexForValue fanInForValue ∷
-        matrixMeanValuesFromIndices count
+        matrixMeanValuesFromFuel fuel
           (MkAffPair seedForNext
             (MkAffPair (suc indexForNext) fanInForNext)))))
+
+matrixMeanValuesFromIndices :
+  Nat -> AffPair Int (AffPair Nat Nat) -> List Int
+matrixMeanValuesFromIndices count state =
+  matrixMeanValuesFromFuel (replicateNat count tt) state
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
 matrixMeanValuesFrom seed index fanIn count =
   matrixMeanValuesFromIndices count
     (MkAffPair seed (MkAffPair index fanIn))
+
+{-# COMPILE AGDA2HS matrixMeanValuesFromFuel #-}
+{-# COMPILE AGDA2HS matrixMeanValuesFromIndices #-}
 
 networkMeanValuesFrom :
   Int -> Nat -> List Nat -> List Nat -> List Int
