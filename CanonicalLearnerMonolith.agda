@@ -65,9 +65,7 @@ hsLog1pDouble = log1p
   ============================================================================
 -}
 natLeBool : Nat -> Nat -> Bool
-natLeBool zero _ = True
-natLeBool (suc _) zero = False
-natLeBool (suc m) (suc n) = natLeBool m n
+natLeBool left right = not (Haskell.Prelude.Ord._<_ right left)
 
 {-# COMPILE AGDA2HS natLeBool #-}
 
