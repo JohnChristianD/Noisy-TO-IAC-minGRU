@@ -211,6 +211,8 @@ mutual
     NatRangeDone : NatRangeStep i
     NatRangeYield : Nat → Thunk NatRangeStream i → NatRangeStep i
 
+open NatRangeStream public
+
 {-# COMPILE AGDA2HS NatRangeStream #-}
 {-# COMPILE AGDA2HS NatRangeStep #-}
 
