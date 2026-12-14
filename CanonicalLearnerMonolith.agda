@@ -65,7 +65,7 @@ hsLog1pDouble = log1p
   ============================================================================
 -}
 natLeBool : Nat -> Nat -> Bool
-natLeBool left right = not (Haskell.Prelude.Ord._<_ right left)
+natLeBool left right = not (Agda.Builtin.Nat._<_ right left)
 
 {-# COMPILE AGDA2HS natLeBool #-}
 
