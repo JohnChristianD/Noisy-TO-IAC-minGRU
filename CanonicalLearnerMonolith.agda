@@ -5514,12 +5514,12 @@ module ReflectionAudit where
           (shiftIdxs typeParams) (shiftIdxs levelParams) cod
     auditCopyableDataFields owner zero typeParams levelParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
-        if isErasedDomain (arg info dom)
-          then auditCopyableDataFields owner zero
+        if isRuntimeArg info
+          then isCopyableDataFieldType owner typeParams levelParams dom &&
+               auditCopyableDataFields owner zero
+                 (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+          else auditCopyableDataFields owner zero
             (shiftIdxs typeParams) (shiftIdxs levelParams) cod
-        else isCopyableDataFieldType owner typeParams levelParams dom &&
-             auditCopyableDataFields owner zero
-               (shiftIdxs typeParams) (shiftIdxs levelParams) cod
     auditCopyableDataFields _ _ _ _ _ = True
 
     refsValType : Term -> List Name
@@ -5604,6 +5604,14 @@ module ReflectionAudit where
         (arg (arg-info hidden (modality relevant quantity-0))
           (agda-sort (Refl.lit zero)) ∷ [])) ≡ False
   typeValuesAreNotReusableData = refl
+
+  @0 typeValuedRuntimeFieldIsNotData :
+    auditCopyableDataFields (quote Int) zero [] []
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.lit zero)))
+        (Refl.abs "type" (def (quote Int) []))) ≡ False
+  typeValuedRuntimeFieldIsNotData = refl
 
   {-
     Universe-polymorphic containers may be instantiated at Set0. Track only
