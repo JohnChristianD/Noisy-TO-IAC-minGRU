@@ -2459,8 +2459,8 @@ splitAtNatAffineFrom :
   ∀ {@0 i : Size} → NatRangeStream i ->
   List Int -> List Int × List Int
 splitAtNatAffineFrom _ [] = [] , []
-splitAtNatAffineFrom stream values with unconsNatRange stream
-... | NatRangeDone = [] , values
+splitAtNatAffineFrom stream (value ∷ values) with unconsNatRange stream
+... | NatRangeDone = [] , value ∷ values
 ... | NatRangeYield _ indices =
   let (front , back) =
         splitAtNatAffineFrom (indices .force) values
