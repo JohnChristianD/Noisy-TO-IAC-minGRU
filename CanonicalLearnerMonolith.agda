@@ -1680,12 +1680,6 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-networkRangeFrom : Nat -> (count : Nat) -> NatRangeStream count
-networkRangeFrom = natRangeFrom
-
-networkRange : (count : Nat) -> NatRangeStream count
-networkRange = natRange
-
 networkReplicate : Nat -> Int -> List Int
 networkReplicate zero value = []
 networkReplicate (suc count) value =
@@ -1798,8 +1792,6 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkRecurrentLayers #-}
 {-# COMPILE AGDA2HS networkActionCount #-}
 {-# COMPILE AGDA2HS networkShapeValid #-}
-{-# COMPILE AGDA2HS networkRangeFrom #-}
-{-# COMPILE AGDA2HS networkRange #-}
 {-# COMPILE AGDA2HS networkReplicate #-}
 {-# COMPILE AGDA2HS networkReplicateNat #-}
 {-# COMPILE AGDA2HS networkReplicateIntList #-}
