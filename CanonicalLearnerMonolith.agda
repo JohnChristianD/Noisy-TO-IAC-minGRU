@@ -214,7 +214,7 @@ natRangeStreamFrom start count =
       split2 dupNat start (λ current next →
         NatRangeCons current
           (λ _ → λ where
-            .Thunk.force {j} →
+            .Thunk.force .{j} →
               natRangeStreamFrom {j} (suc next)
                 ((countTail - 1) {{falseEvidence countPositive}})
           )
