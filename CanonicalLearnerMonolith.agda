@@ -3695,7 +3695,6 @@ learnerBendManifest = record
       ∷ quote stepModelNonterminalAfterHyper
       ∷ quote stepModelNonterminalAfterSample
       ∷ quote listZerosFixed
-      ∷ quote listSumFixed
       ∷ quote listAtFixed
       ∷ quote modelAction
       ∷ quote withModel
@@ -3896,7 +3895,6 @@ learnerBendManifest = record
       ∷ quote minGruSequenceCotangentsAfterForward
       ∷ quote minGruSequenceCotangents
       ∷ quote sortInsertDesc
-      ∷ quote sortDescFixed
       ∷ quote sparseThresholdDesc
       ∷ quote sparseRawProbs
       ∷ quote normalizeSparseProbs
@@ -4267,19 +4265,13 @@ learnerBendManifest = record
       ∷ quote Int
       ∷ quote Bool
       ∷ quote Nat
-      ∷ quote zero
       ∷ quote List
-      ∷ quote []
-      ∷ quote _∷_
       ∷ quote _×_
-      ∷ quote Agda.Primitive.lzero
-      ∷ quote _,_
       ∷ quote Haskell.Prelude._×_.fst
       ∷ quote Haskell.Prelude._×_.snd
       ∷ quote NetworkShape
       ∷ quote ParamState
       ∷ quote MinGruFrame
-      ∷ quote MkMinGruFrame
       ∷ quote PufferEntityCache
       ∷ quote EncoderCache
       ∷ quote MinGruLayerCache
