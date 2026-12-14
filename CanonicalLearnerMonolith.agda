@@ -68,6 +68,14 @@ hsLog1pDouble = log1p
 natLeBool : Nat -> Nat -> Bool
 natLeBool left right = not (right < left)
 
+natRangeFrom : Nat -> Nat -> List Nat
+natRangeFrom start count =
+  if count == zero then []
+  else Haskell.Prelude.enumFromTo start (addNat start (monusNat count 1))
+
+natRange : Nat -> List Nat
+natRange = natRangeFrom zero
+
 {-# COMPILE AGDA2HS natLeBool #-}
 
 {-
@@ -1274,14 +1282,21 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
            (lo1 ,
              (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))))
 
+philoxRounds32From :
+  List Nat -> Word -> Word -> Nat ->
+  Word × (Word × (Word × Word)) ->
+  Word × (Word × (Word × Word))
+philoxRounds32From [] _ _ _ counter = counter
+philoxRounds32From (_ ∷ rounds) key0 key1 round counter =
+  philoxRounds32From rounds key0 key1 (suc round)
+    (philoxRound32 key0 key1 round counter)
+
 philoxRounds32 :
   Nat -> Word -> Word -> Nat ->
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
-philoxRounds32 zero _ _ _ counter = counter
-philoxRounds32 (suc remaining) key0 key1 round counter =
-  philoxRounds32 remaining key0 key1 (suc round)
-    (philoxRound32 key0 key1 round counter)
+philoxRounds32 rounds key0 key1 round counter =
+  philoxRounds32From (natRange rounds) key0 key1 round counter
 
 philox4x32Core :
   Word -> Word -> Word -> Word -> Word -> Word ->
@@ -1574,12 +1589,10 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
 networkRangeFrom : Nat -> Nat -> List Nat
-networkRangeFrom start count =
-  if count == zero then []
-  else Haskell.Prelude.enumFromTo start (addNat start (monusNat count 1))
+networkRangeFrom = natRangeFrom
 
 networkRange : Nat -> List Nat
-networkRange count = networkRangeFrom zero count
+networkRange = natRange
 
 networkReplicateIntsFrom : List Nat -> Int -> List Int
 networkReplicateIntsFrom [] _ = []
@@ -1815,10 +1828,10 @@ normalPolarTry u v =
            factor = fixedSqrtRatio radialScale radius
        in (True , (fixedMul u factor , fixedMul v factor))
 
-normalPolarAttempt :
-  Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttempt zero _ _ _ _ _ _ _ = (fixedZero , fixedZero)
-normalPolarAttempt (suc fuel) key0 key1 episode stepIndex site baseBlock block =
+normalPolarAttemptFrom :
+  List Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttemptFrom [] _ _ _ _ _ _ _ = (fixedZero , fixedZero)
+normalPolarAttemptFrom (_ ∷ fuel) key0 key1 episode stepIndex site baseBlock block =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1833,8 +1846,14 @@ normalPolarAttempt (suc fuel) key0 key1 episode stepIndex site baseBlock block =
           (philoxWord32CenteredFixed (philoxFourthWord words))
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
-     else normalPolarAttempt fuel key0 key1 episode stepIndex site
+     else normalPolarAttemptFrom fuel key0 key1 episode stepIndex site
             baseBlock (suc block)
+
+normalPolarAttempt :
+  Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttempt fuel key0 key1 episode stepIndex site baseBlock block =
+  normalPolarAttemptFrom (natRange fuel) key0 key1 episode stepIndex site
+    baseBlock block
 
 {-# COMPILE AGDA2HS normalPolarTry #-}
 {-# COMPILE AGDA2HS normalPolarAttempt #-}
@@ -1975,15 +1994,20 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
-optimizerNoiseFromWords :
-  Bool -> Nat -> List Word -> List Int
-optimizerNoiseFromWords anti zero _ = []
-optimizerNoiseFromWords anti (suc count) [] = []
-optimizerNoiseFromWords anti (suc count) (word ∷ words) =
+optimizerNoiseFromWordsFrom :
+  Bool -> List Nat -> List Word -> List Int
+optimizerNoiseFromWordsFrom _ [] _ = []
+optimizerNoiseFromWordsFrom _ (_ ∷ _) [] = []
+optimizerNoiseFromWordsFrom anti (_ ∷ counts) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWords antiTail count words)
+    in noise ∷ optimizerNoiseFromWordsFrom antiTail counts words)
+
+optimizerNoiseFromWords :
+  Bool -> Nat -> List Word -> List Int
+optimizerNoiseFromWords anti count words =
+  optimizerNoiseFromWordsFrom anti (natRange count) words
 
 {-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
@@ -2002,22 +2026,20 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
-optimizerNoiseStreamFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block zero = []
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
-  (suc zero) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block (suc zero)
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
-  (suc (suc zero)) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block
-      (suc (suc zero))
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
-  (suc (suc (suc zero))) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block
-      (suc (suc (suc zero)))
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
-  (suc (suc (suc (suc count)))) =
+optimizerNoiseStreamFromIndices :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List Nat -> List Int
+optimizerNoiseStreamFromIndices _ _ _ _ _ _ _ [] = []
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (_ ∷ []) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ []) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ _ ∷ []) =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ _ ∷ _ ∷ counts) =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2028,10 +2050,16 @@ optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block
     appendList
       (optimizerNoiseBlock
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
-      (optimizerNoiseStreamFrom
+      (optimizerNoiseStreamFromIndices
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) count)
+        (suc blockTail) counts)
   )))))))
+
+optimizerNoiseStreamFrom :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block count =
+  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+    (natRange count)
 {-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
 
 optimizerNoiseStream :
@@ -2271,12 +2299,16 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
+splitAtNatAffineFrom : List Nat -> List Int -> List Int × List Int
+splitAtNatAffineFrom _ [] = [] , []
+splitAtNatAffineFrom [] values = [] , values
+splitAtNatAffineFrom (_ ∷ indices) (value ∷ values) =
+  let (front , back) = splitAtNatAffineFrom indices values
+  in (value ∷ front , back)
+
 splitAtNatAffine : Nat -> List Int -> List Int × List Int
-splitAtNatAffine _ [] = [] , []
-splitAtNatAffine zero xs = [] , xs
-splitAtNatAffine (suc n) (x ∷ xs) =
-  let (front , back) = splitAtNatAffine n xs
-  in (x ∷ front , back)
+splitAtNatAffine width values =
+  splitAtNatAffineFrom (natRange width) values
 
 {-# COMPILE AGDA2HS splitAtNatAffine #-}
 
@@ -2435,11 +2467,15 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
-basisCotangentFrom : Nat -> Nat -> Nat -> List Int
-basisCotangentFrom _ zero _ = []
-basisCotangentFrom index (suc remaining) selected =
+basisCotangentFromIndices : Nat -> List Nat -> Nat -> List Int
+basisCotangentFromIndices _ [] _ = []
+basisCotangentFromIndices index (_ ∷ remaining) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFrom (suc index) remaining selected
+  basisCotangentFromIndices (suc index) remaining selected
+
+basisCotangentFrom : Nat -> Nat -> Nat -> List Int
+basisCotangentFrom index width selected =
+  basisCotangentFromIndices index (natRange width) selected
 
 {-# COMPILE AGDA2HS basisCotangentFrom #-}
 
@@ -3073,12 +3109,16 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-divMod20From : Nat -> Nat -> Nat -> Nat × Nat
-divMod20From zero quotient remainder = quotient , remainder
-divMod20From (suc remaining) quotient remainder =
+divMod20FromList : List Nat -> Nat -> Nat -> Nat × Nat
+divMod20FromList [] quotient remainder = quotient , remainder
+divMod20FromList (_ ∷ remaining) quotient remainder =
   if remainder == 19
-    then divMod20From remaining (suc quotient) zero
-    else divMod20From remaining quotient (suc remainder)
+    then divMod20FromList remaining (suc quotient) zero
+    else divMod20FromList remaining quotient (suc remainder)
+
+divMod20From : Nat -> Nat -> Nat -> Nat × Nat
+divMod20From count quotient remainder =
+  divMod20FromList (natRange count) quotient remainder
 
 {-# COMPILE AGDA2HS divMod20From #-}
 
@@ -3166,10 +3206,6 @@ sparseMaskKeepNext seed layer index slots selected =
 
 {-# COMPILE AGDA2HS sparseMaskKeepNext #-}
 
-sparseMaskNextSelectedCount : Bool -> Nat -> Nat
-sparseMaskNextSelectedCount True selectedTail = selectedTail
-sparseMaskNextSelectedCount False selectedTail = suc selectedTail
-{-# COMPILE AGDA2HS sparseMaskNextSelectedCount #-}
 
 sparseMaskNextSelected : Bool -> List Nat -> List Nat
 sparseMaskNextSelected True selected = selected
@@ -3182,32 +3218,23 @@ sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
 sparseMaskBuild :
-  Int -> Nat -> Nat -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
-sparseMaskBuild _ _ _ zero zero [] [] =
+  Int -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
+sparseMaskBuild _ _ _ [] [] =
   SparseMaskReady SparseMaskNil
-sparseMaskBuild _ _ _ zero zero _ _ =
+sparseMaskBuild _ _ _ [] (_ ∷ _) =
   SparseMaskUnavailable
-sparseMaskBuild _ _ _ zero (suc _) _ _ =
-  SparseMaskUnavailable
-sparseMaskBuild _ _ _ (suc _) zero [] _ =
-  SparseMaskUnavailable
-sparseMaskBuild seed layer index (suc slotsTail) zero (_ ∷ slots) [] =
+sparseMaskBuild seed layer index (_ ∷ slots) [] =
   sparseMaskDropResult
-    (sparseMaskBuild seed layer (suc index) slotsTail zero slots [])
-sparseMaskBuild seed layer index (suc slotsTail) zero _ _ =
-  SparseMaskUnavailable
-sparseMaskBuild seed layer index (suc slotsTail) (suc selectedTail)
-  (_ ∷ slots) (_ ∷ selected) =
-  let keep = sparseMaskKeepNext seed layer index
-               (suc slotsTail) (suc selectedTail)
-      nextSelectedTail = sparseMaskNextSelectedCount keep selectedTail
+    (sparseMaskBuild seed layer (suc index) slots [])
+sparseMaskBuild seed layer index (_ ∷ slots) (_ ∷ selected) =
+  let slotCount = suc (listLengthNat slots)
+      selectedCount = suc (listLengthNat selected)
+      keep = sparseMaskKeepNext seed layer index slotCount selectedCount
       nextSelected = sparseMaskNextSelected keep selected
   in sparseMaskWrapResult keep
-       (sparseMaskBuild seed layer (suc index) slotsTail
-         nextSelectedTail slots nextSelected)
-sparseMaskBuild _ _ _ (suc _) (suc _) _ _ =
-  SparseMaskUnavailable
+       (sparseMaskBuild seed layer (suc index) slots nextSelected)
 
+{-# COMPILE AGDA2HS sparseMaskBuild #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
@@ -3249,7 +3276,7 @@ sparseNetworkMaskBuildFrom _ _ [] =
   SparseNetworkMaskReady (MkSparseNetworkMask [])
 sparseNetworkMaskBuildFrom seed layer ((slots , retained) ∷ groups) =
   sparseNetworkMaskContinue
-    (sparseMaskBuild seed layer zero slots retained
+    (sparseMaskBuild seed layer zero
       (networkRange slots) (networkRange retained))
     (sparseNetworkMaskBuildFrom seed (suc layer) groups)
 
