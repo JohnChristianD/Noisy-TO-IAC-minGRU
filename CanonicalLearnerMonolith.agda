@@ -3232,18 +3232,14 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-divMod20FromStream :
-  ∀ {@0 n : Nat} → NatRangeStream n -> Nat -> Nat -> Nat × Nat
-divMod20FromStream stream quotient remainder with stream
-... | NatRangeDone = quotient , remainder
-... | NatRangeYield _ remaining =
-  if remainder == 19
-    then divMod20FromStream (remaining .force) (suc quotient) zero
-    else divMod20FromStream (remaining .force) quotient (suc remainder)
-
 divMod20From : Nat -> Nat -> Nat -> Nat × Nat
-divMod20From count quotient remainder =
-  divMod20FromStream (natRange count) quotient remainder
+divMod20From zero quotient remainder = quotient , remainder
+divMod20From (suc count) quotient remainder =
+  split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
+    split2 dupNat remainder (λ remainderForTest remainderForNext →
+      if remainderForTest == 19
+        then divMod20From count (suc quotientForIncrement) zero
+        else divMod20From count quotientForKeep (suc remainderForNext)))
 
 {-# COMPILE AGDA2HS divMod20From #-}
 
