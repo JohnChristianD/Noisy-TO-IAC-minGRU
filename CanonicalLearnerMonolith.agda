@@ -186,7 +186,8 @@ fixedSqrt value =
 -}
 fixedSqrtRatio : Int -> Int -> Int
 fixedSqrtRatio numerator denominator =
-  if numerator <= 0 || denominator <= 0 then fixedZero
+  if numerator <= 0 then fixedZero
+  else if denominator <= 0 then fixedZero
   else
     let radicand =
           quot (toInteger numerator * fixedScaleSquared)
