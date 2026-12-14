@@ -1467,13 +1467,12 @@ listAtFixed : Nat -> Int -> List Int -> Int
 listAtFixed _ fallback [] = fallback
 listAtFixed index fallback (value ∷ values) =
   if index == zero then value
-  else listAtFixed (index - 1) fallback values
+  else listAtFixed (monusNat index 1) fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
 {-# COMPILE AGDA2HS maxFixed #-}
 {-# COMPILE AGDA2HS appendList #-}
-{-# COMPILE AGDA2HS listZerosFixed #-}
 {-# COMPILE AGDA2HS listSumFixed #-}
 {-# COMPILE AGDA2HS listAtFixed #-}
 
@@ -1577,7 +1576,7 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 networkRangeFrom : Nat -> Nat -> List Nat
 networkRangeFrom start count =
   if count == zero then []
-  else Haskell.Prelude.enumFromTo start (start + (count - 1))
+  else Haskell.Prelude.enumFromTo start (addNat start (monusNat count 1))
 
 networkRange : Nat -> List Nat
 networkRange count = networkRangeFrom zero count
@@ -1609,6 +1608,8 @@ networkReplicateIntList count =
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
+
+{-# COMPILE AGDA2HS listZerosFixed #-}
 
 networkSumNat : List Nat -> Nat
 networkSumNat [] = zero
