@@ -1978,43 +1978,33 @@ factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
 factorizedNoiseFactorsFrom :
-  ∀ {@0 n : Nat} →
-  Int -> Int -> Nat -> Nat -> Nat -> NatRangeStream n -> List Int
-factorizedNoiseFactorsFrom key0 key1 episode stepIndex site stream
-  with stream
-... | NatRangeDone = []
-... | NatRangeYield sampleIndex rest
-  with (rest .force)
-... | NatRangeDone =
-  factorizedNoisePairValue (word32Odd sampleIndex)
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index zero = []
+factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index (suc zero) =
+  factorizedNoisePairValue (word32Odd index)
     (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half sampleIndex)) ∷ []
-... | NatRangeYield nextIndex rest2 =
-  if word32Odd sampleIndex
+      (word32Half index)) ∷ []
+factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index
+  (suc (suc count)) =
+  if word32Odd index
   then
     factorizedNoisePairValue True
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half sampleIndex)) ∷
-    factorizedNoiseFactorsFrom key0 key1 episode stepIndex site (rest .force)
-  else if nextIndex == suc sampleIndex
-  then
+        (word32Half index)) ∷
+    factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
+      (suc index) (suc count)
+  else
     appendList
       (factorizedNoisePairBoth
         (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-          (word32Half sampleIndex)))
+          (word32Half index)))
       (factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-        (rest2 .force))
-  else
-    factorizedNoisePairValue False
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half sampleIndex)) ∷
-    factorizedNoiseFactorsFrom key0 key1 episode stepIndex site (rest .force)
+        (suc (suc index)) count)
 
 factorizedNoiseFactors :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
 factorizedNoiseFactors key0 key1 episode stepIndex site index count =
-  factorizedNoiseFactorsFrom key0 key1 episode stepIndex site
-    (networkRangeFrom index count)
+  factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count
 
 factorizedNoiseRow : Bool -> Int -> List Int -> List Int
 factorizedNoiseRow _ _ [] = []
