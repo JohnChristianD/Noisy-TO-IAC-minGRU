@@ -3959,7 +3959,7 @@ learnerBendManifest = record
   ; trustedInstances =
       -- Native Haskell class interface: Type₁ dictionary metadata, not
       -- a learner runtime record eligible for the Set₀ Data audit.
-      quote Haskell.Prim.Fractional.Fractional
+      quote Fractional
       ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
