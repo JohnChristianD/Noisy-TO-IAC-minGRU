@@ -4912,11 +4912,11 @@ module ReflectionAudit where
       >>=TC \ definition -> caseDefinition definition
     where
       caseDefinition : Definition -> TC ⊤
-      caseDefinition (data-type _ cs) =
+      caseDefinition (data-type parameters cs) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if isSet0DataSig ty
-              then validateCopyableDataConstructors fn (typeParameterCount ty) cs
+              then validateCopyableDataConstructors fn parameters cs
               else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
