@@ -4549,6 +4549,7 @@ learnerBendManifest = record
       quote True
       ∷ quote Haskell.Prelude.Integer.pos
       ∷ quote Haskell.Prelude.Integer.negsuc
+      ∷ quote int64
       ∷ quote False
       ∷ quote zero
       ∷ quote suc
