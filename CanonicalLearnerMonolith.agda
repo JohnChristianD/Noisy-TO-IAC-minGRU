@@ -305,7 +305,7 @@ fixedIntegerSqrt stream value estimate with NatRangeStream.unconsNatRange stream
 ... | NatRangeYield _ steps =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
-     else fixedIntegerSqrt (steps .force) value nextEstimate
+     else fixedIntegerSqrt {i = _} (steps .force) value nextEstimate
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
