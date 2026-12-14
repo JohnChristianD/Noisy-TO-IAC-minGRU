@@ -1693,22 +1693,11 @@ networkRangeFrom = natRangeFrom
 networkRange : (count : Nat) -> NatRangeStream count
 networkRange = natRange
 
-networkReplicateIntsFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int
-networkReplicateIntsFrom stream value with stream
-... | NatRangeDone = []
-... | NatRangeYield _ indices =
-  value ∷ networkReplicateIntsFrom (indices .force) value
-
-networkReplicateIntListsFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n -> List Int -> List (List Int)
-networkReplicateIntListsFrom stream values with stream
-... | NatRangeDone = []
-... | NatRangeYield _ indices =
-  values ∷ networkReplicateIntListsFrom (indices .force) values
-
 networkReplicate : Nat -> Int -> List Int
-networkReplicate count = networkReplicateIntsFrom (networkRange count)
+networkReplicate zero value = []
+networkReplicate (suc count) value =
+  split2 dupInt value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicate count valueForTail)
 
 networkReplicateNat : Nat -> Nat -> List Nat
 networkReplicateNat zero value = []
@@ -1717,8 +1706,9 @@ networkReplicateNat (suc count) value =
     valueForHead ∷ networkReplicateNat count valueForTail)
 
 networkReplicateIntList : Nat -> List Int -> List (List Int)
-networkReplicateIntList count =
-  networkReplicateIntListsFrom (networkRange count)
+networkReplicateIntList zero values = []
+networkReplicateIntList (suc count) values =
+  values ∷ networkReplicateIntList count values
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
