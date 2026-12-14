@@ -3695,6 +3695,7 @@ learnerBendManifest = record
       ∷ quote stepModelNonterminalAfterHyper
       ∷ quote stepModelNonterminalAfterSample
       ∷ quote listZerosFixed
+      ∷ quote listSumFixed
       ∷ quote listAtFixed
       ∷ quote modelAction
       ∷ quote withModel
