@@ -4267,6 +4267,7 @@ learnerBendManifest = record
       ∷ quote Int
       ∷ quote Bool
       ∷ quote Nat
+      ∷ quote zero
       ∷ quote List
       ∷ quote []
       ∷ quote _∷_
