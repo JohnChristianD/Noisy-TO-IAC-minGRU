@@ -200,9 +200,10 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 {-# COMPILE AGDA2HS split2 #-}
 
 -- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
-data NatRangeStream (@0 i : Size) : Set where
-  NatRangeNil : NatRangeStream i
-  NatRangeCons : Nat → Thunk NatRangeStream i → NatRangeStream i
+data NatRangeStream : (@0 i : Size) → Set where
+  NatRangeNil : ∀ {@0 i : Size} → NatRangeStream i
+  NatRangeCons :
+    ∀ {@0 i : Size} → Nat → Thunk NatRangeStream i → NatRangeStream i
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
 
@@ -291,8 +292,8 @@ fixedSub left right = left - right
 
 fixedIntegerSqrt :
   ∀ {@0 i : Size} → NatRangeStream i -> Integer -> Integer -> Integer
-fixedIntegerSqrt {i} NatRangeNil _ estimate = estimate
-fixedIntegerSqrt {i} (NatRangeCons _ steps) value estimate =
+fixedIntegerSqrt {i} (NatRangeNil {i = .i}) _ estimate = estimate
+fixedIntegerSqrt {i} (NatRangeCons {i = .i} _ steps) value estimate =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
      else fixedIntegerSqrt (steps .force) value nextEstimate
