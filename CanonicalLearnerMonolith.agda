@@ -3508,16 +3508,15 @@ uniformInitValue seed index fanIn =
 matrixMeanValuesFromIndices :
   Nat -> AffPair Int (AffPair Nat Nat) -> List Int
 matrixMeanValuesFromIndices zero _ = []
-matrixMeanValuesFromIndices (suc count) state =
-  withAffPair state (λ seed indexFanIn →
-    split2 dupInt seed (λ seedForValue seedForNext →
-      withAffPair indexFanIn (λ index fanIn →
-        split2 dupNat index (λ indexForValue indexForNext →
-          split2 dupNat fanIn (λ fanInForValue fanInForNext →
-            uniformInitValue seedForValue indexForValue fanInForValue ∷
-            matrixMeanValuesFromIndices count
-              (MkAffPair seedForNext
-                (MkAffPair (suc indexForNext) fanInForNext))))))
+matrixMeanValuesFromIndices (suc count)
+  (MkAffPair seed (MkAffPair index fanIn)) =
+  split2 dupInt seed (λ seedForValue seedForNext →
+    split2 dupNat index (λ indexForValue indexForNext →
+      split2 dupNat fanIn (λ fanInForValue fanInForNext →
+        uniformInitValue seedForValue indexForValue fanInForValue ∷
+        matrixMeanValuesFromIndices count
+          (MkAffPair seedForNext
+            (MkAffPair (suc indexForNext) fanInForNext)))))
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
