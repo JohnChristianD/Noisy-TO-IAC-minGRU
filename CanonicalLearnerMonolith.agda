@@ -3957,7 +3957,7 @@ learnerBendManifest = record
       -- Audit the native runtime boundary, not its erased Agda specification loop.
       ∷ quote xorWord32
       -- Hackage Data.List.genericReplicate backs the native replicateNat adapter.
-      ∷ quote Haskell.Data.List.replicateNat
+      ∷ quote Haskell.Prelude.replicateNat
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
