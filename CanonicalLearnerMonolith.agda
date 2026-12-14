@@ -214,9 +214,8 @@ natRangeStreamFrom start count =
       split2 dupNat start (λ current next →
         NatRangeCons current
           (λ _ → delay
-            (λ {j} →
-              natRangeStreamFrom {j} (suc next)
-                ((countTail - 1) {{falseEvidence countPositive}})
+            (natRangeStreamFrom (suc next)
+              ((countTail - 1) {{falseEvidence countPositive}})
             )
           )
       )
