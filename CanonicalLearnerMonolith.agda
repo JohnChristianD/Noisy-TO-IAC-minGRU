@@ -3895,6 +3895,7 @@ learnerBendManifest = record
       ∷ quote minGruSequenceCotangentsAfterForward
       ∷ quote minGruSequenceCotangents
       ∷ quote sortInsertDesc
+      ∷ quote sortDescFixed
       ∷ quote sparseThresholdDesc
       ∷ quote sparseRawProbs
       ∷ quote normalizeSparseProbs
