@@ -222,12 +222,6 @@ natRangeFrom = natRangeStreamFrom
 natRange : (count : Nat) → NatRangeStream count
 natRange = natRangeFrom zero
 
-natPred : Nat → Nat
-natPred zero = zero
-natPred (suc n) = n
-
-{-# COMPILE AGDA2HS natPred #-}
-
 
 -- Native Double is isolated behind the two transcendental fallbacks.
 hsExpDouble : Double -> Double
