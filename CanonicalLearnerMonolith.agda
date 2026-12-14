@@ -3372,7 +3372,7 @@ sparseMaskBuild seed layer index slotCount selectedCount
   else
     let keep = sparseMaskKeepNext seed layer index slotCount selectedCount
         nextSelectedCount =
-          if keep then selectedCount - 1 else selectedCount
+          if keep then natPred selectedCount else selectedCount
     in sparseMaskWrapResult keep
          (sparseMaskBuild seed layer (suc index) (natPred slotCount)
            nextSelectedCount (slots .force))
