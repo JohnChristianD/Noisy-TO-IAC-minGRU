@@ -4268,6 +4268,8 @@ learnerBendManifest = record
       ∷ quote Bool
       ∷ quote Nat
       ∷ quote List
+      ∷ quote []
+      ∷ quote _∷_
       ∷ quote _×_
       ∷ quote Agda.Primitive.lzero
       ∷ quote _,_
@@ -4276,6 +4278,7 @@ learnerBendManifest = record
       ∷ quote NetworkShape
       ∷ quote ParamState
       ∷ quote MinGruFrame
+      ∷ quote MkMinGruFrame
       ∷ quote PufferEntityCache
       ∷ quote EncoderCache
       ∷ quote MinGruLayerCache
