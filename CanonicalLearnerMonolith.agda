@@ -2361,6 +2361,9 @@ reluBackward (value ∷ values) (gradient ∷ gradients) =
   fixedMul gradient (reluSlopeAff value) ∷
   reluBackward values gradients
 
+{-# COMPILE AGDA2HS reluVector #-}
+{-# COMPILE AGDA2HS reluBackward #-}
+
 addIntVectors : List Int -> List Int -> List Int
 addIntVectors [] _ = []
 addIntVectors _ [] = []
