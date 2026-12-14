@@ -1338,9 +1338,8 @@ xorWord32Steps32From :
   ∀ {@0 n : Nat} → NatRangeStream n ->
   Nat × (Nat × (Nat × Nat)) ->
   Nat × (Nat × (Nat × Nat))
-xorWord32Steps32From stream state with stream
-... | NatRangeDone = state
-... | NatRangeYield _ remaining =
+xorWord32Steps32From NatRangeDone state = state
+xorWord32Steps32From (NatRangeYield _ remaining) state =
   xorWord32Steps32From (remaining .force) (xorWord32Step32 state zero)
 
 xorWord32Steps32 :
