@@ -71,7 +71,7 @@ natLeBool left right = not (right < left)
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom start count =
   if count == zero then []
-  else Haskell.Prelude.enumFromTo start (start + Agda.Builtin.Nat._-_ count 1)
+  else Haskell.Prelude.enumFromTo start (start + (Agda.Builtin.Nat._-_ count 1))
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
