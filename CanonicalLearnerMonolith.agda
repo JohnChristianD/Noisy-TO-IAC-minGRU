@@ -221,17 +221,10 @@ natRangeStreamFrom start count =
       )
   )
 
-natRangeStreamToList :
-  ∀ {@0 i : Size} → NatRangeStream i → List Nat
-natRangeStreamToList NatRangeNil = []
-natRangeStreamToList (NatRangeCons current rest) =
-  current ∷ natRangeStreamToList (force (rest tt))
+natRangeFrom : Nat → Nat → NatRangeStream ∞
+natRangeFrom = natRangeStreamFrom
 
-natRangeFrom : Nat → Nat → List Nat
-natRangeFrom start count =
-  natRangeStreamToList (natRangeStreamFrom start count)
-
-natRange : Nat → List Nat
+natRange : Nat → NatRangeStream ∞
 natRange = natRangeFrom zero
 
 
@@ -295,12 +288,13 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrt : List Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrt [] _ estimate = estimate
-fixedIntegerSqrt (_ ∷ steps) value estimate =
+fixedIntegerSqrt :
+  NatRangeStream ∞ -> Integer -> Integer -> Integer
+fixedIntegerSqrt NatRangeNil _ estimate = estimate
+fixedIntegerSqrt (NatRangeCons _ steps) value estimate =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
-     else fixedIntegerSqrt steps value nextEstimate
+     else fixedIntegerSqrt (force (steps tt)) value nextEstimate
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
@@ -1359,11 +1353,11 @@ xorWord32Step32 (acc , (left , (right , place))) _ =
       (leftQuotient , (rightQuotient , place + place)))
 
 xorWord32Steps32From :
-  List Nat -> Nat × (Nat × (Nat × Nat)) ->
+  NatRangeStream ∞ -> Nat × (Nat × (Nat × Nat)) ->
   Nat × (Nat × (Nat × Nat))
-xorWord32Steps32From [] state = state
-xorWord32Steps32From (_ ∷ remaining) state =
-  xorWord32Steps32From remaining (xorWord32Step32 state zero)
+xorWord32Steps32From NatRangeNil state = state
+xorWord32Steps32From (NatRangeCons _ remaining) state =
+  xorWord32Steps32From (force (remaining tt)) (xorWord32Step32 state zero)
 
 xorWord32Steps32 :
   Nat -> Nat × (Nat × (Nat × Nat)) ->
@@ -1400,12 +1394,12 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
              (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))))
 
 philoxRounds32From :
-  List Nat -> Word -> Word -> Nat ->
+  NatRangeStream ∞ -> Word -> Word -> Nat ->
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
-philoxRounds32From [] _ _ _ counter = counter
-philoxRounds32From (_ ∷ rounds) key0 key1 round counter =
-  philoxRounds32From rounds key0 key1 (suc round)
+philoxRounds32From NatRangeNil _ _ _ counter = counter
+philoxRounds32From (NatRangeCons _ rounds) key0 key1 round counter =
+  philoxRounds32From (force (rounds tt)) key0 key1 (suc round)
     (philoxRound32 key0 key1 round counter)
 
 philoxRounds32 :
@@ -1595,11 +1589,11 @@ listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
-listAtFixedFrom : List Nat -> Int -> List Int -> Int
+listAtFixedFrom : NatRangeStream ∞ -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
-listAtFixedFrom [] _ (value ∷ _) = value
-listAtFixedFrom (_ ∷ indices) fallback (_ ∷ values) =
-  listAtFixedFrom indices fallback values
+listAtFixedFrom NatRangeNil _ (value ∷ _) = value
+listAtFixedFrom (NatRangeCons _ indices) fallback (_ ∷ values) =
+  listAtFixedFrom (force (indices tt)) fallback values
 
 listAtFixed : Nat -> Int -> List Int -> Int
 listAtFixed index fallback values =
@@ -1709,26 +1703,26 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-networkRangeFrom : Nat -> Nat -> List Nat
+networkRangeFrom : Nat -> Nat -> NatRangeStream ∞
 networkRangeFrom = natRangeFrom
 
-networkRange : Nat -> List Nat
+networkRange : Nat -> NatRangeStream ∞
 networkRange = natRange
 
-networkReplicateIntsFrom : List Nat -> Int -> List Int
-networkReplicateIntsFrom [] _ = []
-networkReplicateIntsFrom (_ ∷ indices) value =
-  value ∷ networkReplicateIntsFrom indices value
+networkReplicateIntsFrom : NatRangeStream ∞ -> Int -> List Int
+networkReplicateIntsFrom NatRangeNil _ = []
+networkReplicateIntsFrom (NatRangeCons _ indices) value =
+  value ∷ networkReplicateIntsFrom (force (indices tt)) value
 
-networkReplicateNatsFrom : List Nat -> Nat -> List Nat
-networkReplicateNatsFrom [] _ = []
-networkReplicateNatsFrom (_ ∷ indices) value =
-  value ∷ networkReplicateNatsFrom indices value
+networkReplicateNatsFrom : NatRangeStream ∞ -> Nat -> List Nat
+networkReplicateNatsFrom NatRangeNil _ = []
+networkReplicateNatsFrom (NatRangeCons _ indices) value =
+  value ∷ networkReplicateNatsFrom (force (indices tt)) value
 
-networkReplicateIntListsFrom : List Nat -> List Int -> List (List Int)
-networkReplicateIntListsFrom [] _ = []
-networkReplicateIntListsFrom (_ ∷ indices) values =
-  values ∷ networkReplicateIntListsFrom indices values
+networkReplicateIntListsFrom : NatRangeStream ∞ -> List Int -> List (List Int)
+networkReplicateIntListsFrom NatRangeNil _ = []
+networkReplicateIntListsFrom (NatRangeCons _ indices) values =
+  values ∷ networkReplicateIntListsFrom (force (indices tt)) values
 
 networkReplicate : Nat -> Int -> List Int
 networkReplicate count = networkReplicateIntsFrom (networkRange count)
@@ -1950,9 +1944,9 @@ normalPolarTry u v =
        in (True , (fixedMul u factor , fixedMul v factor))
 
 normalPolarAttemptFrom :
-  List Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttemptFrom [] _ _ _ _ _ _ _ = (fixedZero , fixedZero)
-normalPolarAttemptFrom (_ ∷ fuel) key0 key1 episode stepIndex site baseBlock block =
+  NatRangeStream ∞ -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttemptFrom NatRangeNil _ _ _ _ _ _ _ = (fixedZero , fixedZero)
+normalPolarAttemptFrom (NatRangeCons _ fuel) key0 key1 episode stepIndex site baseBlock block =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1967,7 +1961,7 @@ normalPolarAttemptFrom (_ ∷ fuel) key0 key1 episode stepIndex site baseBlock b
           (philoxWord32CenteredFixed (philoxFourthWord words))
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
-     else normalPolarAttemptFrom fuel key0 key1 episode stepIndex site
+     else normalPolarAttemptFrom (force (fuel tt)) key0 key1 episode stepIndex site
             baseBlock (suc block)
 
 normalPolarAttempt :
@@ -2116,14 +2110,14 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 optimizerNoiseFromWordsFrom :
-  Bool -> List Nat -> List Word -> List Int
-optimizerNoiseFromWordsFrom _ [] _ = []
-optimizerNoiseFromWordsFrom _ (_ ∷ _) [] = []
-optimizerNoiseFromWordsFrom anti (_ ∷ counts) (word ∷ words) =
+  Bool -> NatRangeStream ∞ -> List Word -> List Int
+optimizerNoiseFromWordsFrom _ _ [] = []
+optimizerNoiseFromWordsFrom _ NatRangeNil _ = []
+optimizerNoiseFromWordsFrom anti (NatRangeCons _ counts) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsFrom antiTail counts words)
+    in noise ∷ optimizerNoiseFromWordsFrom antiTail (force (counts tt)) words)
 
 optimizerNoiseFromWords :
   Bool -> Nat -> List Word -> List Int
@@ -2148,19 +2142,23 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
 optimizerNoiseStreamFromIndices :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List Nat -> List Int
-optimizerNoiseStreamFromIndices _ _ _ _ _ _ _ [] = []
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat ->
+  NatRangeStream ∞ -> List Int
+optimizerNoiseStreamFromIndices _ _ _ _ _ _ _ NatRangeNil = []
 optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (_ ∷ []) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ []) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ _ ∷ []) =
-    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ _ ∷ _ ∷ counts) =
+  (NatRangeCons _ rest1)
+  with force (rest1 tt)
+... | NatRangeNil =
+  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
+... | NatRangeCons _ rest2
+  with force (rest2 tt)
+... | NatRangeNil =
+  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
+... | NatRangeCons _ rest3
+  with force (rest3 tt)
+... | NatRangeNil =
+  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
+... | NatRangeCons _ rest4 =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2173,7 +2171,7 @@ optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
       (optimizerNoiseStreamFromIndices
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) counts)
+        (suc blockTail) (force (rest4 tt))
   )))))))
 
 optimizerNoiseStreamFrom :
@@ -2358,12 +2356,12 @@ addIntVectors _ [] = []
 addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
-addAtFixedFrom : List Nat -> Int -> List Int -> List Int
+addAtFixedFrom : NatRangeStream ∞ -> Int -> List Int -> List Int
 addAtFixedFrom _ _ [] = []
-addAtFixedFrom [] amount (value ∷ values) =
+addAtFixedFrom NatRangeNil amount (value ∷ values) =
   fixedAdd value amount ∷ values
-addAtFixedFrom (_ ∷ indices) amount (value ∷ values) =
-  value ∷ addAtFixedFrom indices amount values
+addAtFixedFrom (NatRangeCons _ indices) amount (value ∷ values) =
+  value ∷ addAtFixedFrom (force (indices tt)) amount values
 
 addAtFixed : Nat -> Int -> List Int -> List Int
 addAtFixed index amount values =
@@ -2424,11 +2422,13 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitAtNatAffineFrom : List Nat -> List Int -> List Int × List Int
+splitAtNatAffineFrom :
+  NatRangeStream ∞ -> List Int -> List Int × List Int
 splitAtNatAffineFrom _ [] = [] , []
-splitAtNatAffineFrom [] values = [] , values
-splitAtNatAffineFrom (_ ∷ indices) (value ∷ values) =
-  let (front , back) = splitAtNatAffineFrom indices values
+splitAtNatAffineFrom NatRangeNil values = [] , values
+splitAtNatAffineFrom (NatRangeCons _ indices) (value ∷ values) =
+  let (front , back) =
+        splitAtNatAffineFrom (force (indices tt)) values
   in (value ∷ front , back)
 
 splitAtNatAffine : Nat -> List Int -> List Int × List Int
@@ -2592,11 +2592,12 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
-basisCotangentFromIndices : Nat -> List Nat -> Nat -> List Int
-basisCotangentFromIndices _ [] _ = []
-basisCotangentFromIndices index (_ ∷ remaining) selected =
+basisCotangentFromIndices :
+  Nat -> NatRangeStream ∞ -> Nat -> List Int
+basisCotangentFromIndices _ NatRangeNil _ = []
+basisCotangentFromIndices index (NatRangeCons _ remaining) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFromIndices (suc index) remaining selected
+  basisCotangentFromIndices (suc index) (force (remaining tt)) selected
 
 basisCotangentFrom : Nat -> Nat -> Nat -> List Int
 basisCotangentFrom index width selected =
@@ -3234,16 +3235,17 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-divMod20FromList : List Nat -> Nat -> Nat -> Nat × Nat
-divMod20FromList [] quotient remainder = quotient , remainder
-divMod20FromList (_ ∷ remaining) quotient remainder =
+divMod20FromStream :
+  NatRangeStream ∞ -> Nat -> Nat -> Nat × Nat
+divMod20FromStream NatRangeNil quotient remainder = quotient , remainder
+divMod20FromStream (NatRangeCons _ remaining) quotient remainder =
   if remainder == 19
-    then divMod20FromList remaining (suc quotient) zero
-    else divMod20FromList remaining quotient (suc remainder)
+    then divMod20FromStream (force (remaining tt)) (suc quotient) zero
+    else divMod20FromStream (force (remaining tt)) quotient (suc remainder)
 
 divMod20From : Nat -> Nat -> Nat -> Nat × Nat
 divMod20From count quotient remainder =
-  divMod20FromList (natRange count) quotient remainder
+  divMod20FromStream (natRange count) quotient remainder
 
 {-# COMPILE AGDA2HS divMod20From #-}
 
@@ -3484,11 +3486,11 @@ uniformInitValue seed index fanIn =
   in fixedMul centered scale
 
 matrixMeanValuesFromIndices :
-  Int -> Nat -> Nat -> List Nat -> List Int
-matrixMeanValuesFromIndices _ _ _ [] = []
-matrixMeanValuesFromIndices seed index fanIn (_ ∷ remaining) =
+  Int -> Nat -> Nat -> NatRangeStream ∞ -> List Int
+matrixMeanValuesFromIndices _ _ _ NatRangeNil = []
+matrixMeanValuesFromIndices seed index fanIn (NatRangeCons _ remaining) =
   uniformInitValue seed index fanIn ∷
-  matrixMeanValuesFromIndices seed (suc index) fanIn remaining
+  matrixMeanValuesFromIndices seed (suc index) fanIn (force (remaining tt))
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
