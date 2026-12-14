@@ -171,12 +171,16 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrt : Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrt zero _ estimate = estimate
-fixedIntegerSqrt (suc fuel) value estimate =
+fixedIntegerSqrtFrom : List Nat -> Integer -> Integer -> Integer
+fixedIntegerSqrtFrom [] _ estimate = estimate
+fixedIntegerSqrtFrom (_ ∷ fuel) value estimate =
   let next = quot (estimate + quot value estimate) 2
   in if estimate <= next then estimate
-     else fixedIntegerSqrt fuel value next
+     else fixedIntegerSqrtFrom fuel value next
+
+fixedIntegerSqrt : Nat -> Integer -> Integer -> Integer
+fixedIntegerSqrt fuel value estimate =
+  fixedIntegerSqrtFrom (natRange fuel) value estimate
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
@@ -1247,12 +1251,18 @@ xorWord32Step32 (acc , (left , (right , place))) _ =
   in (acc + contribution ,
       (leftQuotient , (rightQuotient , place + place)))
 
+xorWord32Steps32From :
+  List Nat -> Nat × (Nat × (Nat × Nat)) ->
+  Nat × (Nat × (Nat × Nat))
+xorWord32Steps32From [] state = state
+xorWord32Steps32From (_ ∷ remaining) state =
+  xorWord32Steps32From remaining (xorWord32Step32 state zero)
+
 xorWord32Steps32 :
   Nat -> Nat × (Nat × (Nat × Nat)) ->
   Nat × (Nat × (Nat × Nat))
-xorWord32Steps32 zero state = state
-xorWord32Steps32 (suc remaining) state =
-  xorWord32Steps32 remaining (xorWord32Step32 state zero)
+xorWord32Steps32 rounds state =
+  xorWord32Steps32From (natRange rounds) state
 
 
 xorWord32 : Word -> Word -> Word
@@ -2239,10 +2249,10 @@ addIntVectors (left ∷ lefts) (right ∷ rights) =
 
 addAtFixed : Nat -> Int -> List Int -> List Int
 addAtFixed _ _ [] = []
-addAtFixed zero amount (value ∷ values) =
-  fixedAdd value amount ∷ values
-addAtFixed (suc index) amount (value ∷ values) =
-  value ∷ addAtFixed index amount values
+addAtFixed index amount (value ∷ values) =
+  if index == zero
+    then fixedAdd value amount ∷ values
+    else value ∷ addAtFixed (monusNat index 1) amount values
 
 linearBackwardInputs :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
@@ -3358,12 +3368,17 @@ uniformInitValue seed index fanIn =
         fixedSqrt (fixedDiv (fixedRatio 3 1) (natToFixed safeFanIn))
   in fixedMul centered scale
 
+matrixMeanValuesFromIndices :
+  Int -> Nat -> Nat -> List Nat -> List Int
+matrixMeanValuesFromIndices _ _ _ [] = []
+matrixMeanValuesFromIndices seed index fanIn (_ ∷ remaining) =
+  uniformInitValue seed index fanIn ∷
+  matrixMeanValuesFromIndices seed (suc index) fanIn remaining
+
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
-matrixMeanValuesFrom _ _ _ zero = []
-matrixMeanValuesFrom seed index fanIn (suc remaining) =
-  uniformInitValue seed index fanIn ∷
-  matrixMeanValuesFrom seed (suc index) fanIn remaining
+matrixMeanValuesFrom seed index fanIn count =
+  matrixMeanValuesFromIndices seed index fanIn (natRange count)
 
 networkMeanValuesFrom :
   Int -> Nat -> List Nat -> List Nat -> List Int
