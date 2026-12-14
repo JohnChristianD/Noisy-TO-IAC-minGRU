@@ -68,6 +68,85 @@ hsLog1pDouble = log1p
 natLeBool : Nat -> Nat -> Bool
 natLeBool left right = not (right < left)
 
+-- PART 0. TYPE-TOPOLOGY DECIDABILITY OF NON-CONTINUITY
+--
+-- Target: TypeTopology.DecidabilityOfNonContinuity
+-- Pinned upstream development:
+-- https://martinescardo.github.io/TypeTopology/TypeTopology.DecidabilityOfNonContinuity.html
+--
+-- The result is (f : ℕ∞ → ℕ) → ¬ continuous f + ¬¬ continuous f.
+-- Its upstream proof assumes function extensionality. Reuse the imported
+-- Agda.Builtin.Erased.Funext postulate enabled by --erased-funext.
+-- The erased theorem declaration below records that external result; it is
+-- not a claim that the full TypeTopology proof has been reproduced locally.
+
+data DNCFalsehood : Set where
+
+DNCNot : Set -> Set
+DNCNot P = P -> DNCFalsehood
+
+-- Decidable order on Nat, used only by the erased Cantor representation.
+dncNatLeBool : Nat -> Nat -> Bool
+dncNatLeBool zero _ = True
+dncNatLeBool (suc _) zero = False
+dncNatLeBool (suc m) (suc n) = dncNatLeBool m n
+
+@0 dncFiniteNatMonotone :
+  (bound index : Nat) ->
+  dncNatLeBool (suc index) bound ≡ True ->
+  dncNatLeBool index bound ≡ True
+dncFiniteNatMonotone bound zero _ = refl
+dncFiniteNatMonotone zero (suc index) ()
+dncFiniteNatMonotone (suc bound) (suc index) p =
+  dncFiniteNatMonotone bound index p
+
+record CantorNatInfinity : Set where
+  no-eta-equality
+  constructor MkCantorNatInfinity
+  field
+    coNatBits : Nat -> Bool
+    @0 coNatMonotone :
+      (n : Nat) -> coNatBits (suc n) ≡ True -> coNatBits n ≡ True
+
+open CantorNatInfinity public
+
+coNatInfinite : CantorNatInfinity
+coNatInfinite =
+  MkCantorNatInfinity (λ _ -> True) (λ _ _ -> refl)
+
+finiteCantorNat : Nat -> CantorNatInfinity
+finiteCantorNat n =
+  MkCantorNatInfinity
+    (λ k -> dncNatLeBool k n)
+    (dncFiniteNatMonotone n)
+
+CantorContinuousAtInfinity :
+  (CantorNatInfinity -> Nat) -> Set
+CantorContinuousAtInfinity f =
+  Σ Nat (λ bound ->
+    (n : Nat) ->
+    dncNatLeBool bound n ≡ True ->
+    f (finiteCantorNat n) ≡ f coNatInfinite)
+
+data DecidableNonContinuity (f : CantorNatInfinity -> Nat) : Set where
+  discontinuous :
+    DNCNot (CantorContinuousAtInfinity f) ->
+    DecidableNonContinuity f
+  notNotContinuous :
+    DNCNot (DNCNot (CantorContinuousAtInfinity f)) ->
+    DecidableNonContinuity f
+
+postulate
+  @0 typeTopologyDecidabilityOfNonContinuity :
+    (f : CantorNatInfinity -> Nat) ->
+    DecidableNonContinuity f
+
+@0 dncInterfaceSmoke :
+  (f : CantorNatInfinity -> Nat) ->
+  DecidableNonContinuity f
+dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
+
+
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom _       zero    = []
 natRangeFrom current (suc n) =
