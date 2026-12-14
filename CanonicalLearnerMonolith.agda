@@ -292,8 +292,8 @@ fixedSub left right = left - right
 
 fixedIntegerSqrt :
   ∀ {@0 i : Size} → NatRangeStream i -> Integer -> Integer -> Integer
-fixedIntegerSqrt {i} (NatRangeNil {i = .i}) _ estimate = estimate
-fixedIntegerSqrt {i} (NatRangeCons {i = .i} _ steps) value estimate =
+fixedIntegerSqrt {i} (NatRangeNil {i = j}) _ estimate = estimate
+fixedIntegerSqrt {i} (NatRangeCons {i = j} _ steps) value estimate =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
      else fixedIntegerSqrt (steps .force) value nextEstimate
