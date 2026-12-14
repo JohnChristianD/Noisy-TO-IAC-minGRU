@@ -1680,34 +1680,34 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-networkReplicateIntFrom : Integer -> Int -> List Int
-networkReplicateIntFrom count value =
-  if count == 0 then []
-  else split2 dupInt value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicateIntFrom (count - 1) valueForTail)
+networkReplicateIntFrom : List ⊤ -> Int -> List Int
+networkReplicateIntFrom [] _ = []
+networkReplicateIntFrom (_ ∷ fuel) value =
+  split2 dupInt value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicateIntFrom fuel valueForTail)
 
 networkReplicate : Nat -> Int -> List Int
 networkReplicate count value =
-  networkReplicateIntFrom (toInteger count) value
+  networkReplicateIntFrom (replicateNat count tt) value
 
-networkReplicateNatFrom : Integer -> Nat -> List Nat
-networkReplicateNatFrom count value =
-  if count == 0 then []
-  else split2 dupNat value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicateNatFrom (count - 1) valueForTail)
+networkReplicateNatFrom : List ⊤ -> Nat -> List Nat
+networkReplicateNatFrom [] _ = []
+networkReplicateNatFrom (_ ∷ fuel) value =
+  split2 dupNat value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicateNatFrom fuel valueForTail)
 
 networkReplicateNat : Nat -> Nat -> List Nat
 networkReplicateNat count value =
-  networkReplicateNatFrom (toInteger count) value
+  networkReplicateNatFrom (replicateNat count tt) value
 
-networkReplicateIntListFrom : Integer -> List Int -> List (List Int)
-networkReplicateIntListFrom count values =
-  if count == 0 then []
-  else values ∷ networkReplicateIntListFrom (count - 1) values
+networkReplicateIntListFrom : List ⊤ -> List Int -> List (List Int)
+networkReplicateIntListFrom [] _ = []
+networkReplicateIntListFrom (_ ∷ fuel) values =
+  values ∷ networkReplicateIntListFrom fuel values
 
 networkReplicateIntList : Nat -> List Int -> List (List Int)
 networkReplicateIntList count values =
-  networkReplicateIntListFrom (toInteger count) values
+  networkReplicateIntListFrom (replicateNat count tt) values
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
@@ -1979,33 +1979,35 @@ factorizedNoisePairBoth : (Int × Int) -> List Int
 factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
-factorizedNoiseFactorsFromInteger :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Integer -> List Int
-factorizedNoiseFactorsFromInteger key0 key1 episode stepIndex site index count =
-  if count == 0 then []
-  else if count == 1 then
-    factorizedNoisePairValue (word32Odd index)
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷ []
-  else if word32Odd index then
+factorizedNoiseFactorsFromFuel :
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> List ⊤ -> List Int
+factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index [] = []
+factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
+  (_ ∷ []) =
+  factorizedNoisePairValue (word32Odd index)
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷ []
+factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
+  (_ ∷ second ∷ remaining) =
+  if word32Odd index then
     factorizedNoisePairValue True
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
         (word32Half index)) ∷
-    factorizedNoiseFactorsFromInteger key0 key1 episode stepIndex site
-      (suc index) (count - 1)
+    factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site
+      (suc index) (second ∷ remaining)
   else
     appendList
       (factorizedNoisePairBoth
         (normalMarsagliaPolarPair key0 key1 episode stepIndex site
           (word32Half index)))
-      (factorizedNoiseFactorsFromInteger key0 key1 episode stepIndex site
-        (suc (suc index)) (count - 2))
+      (factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site
+        (suc (suc index)) remaining)
 
 factorizedNoiseFactorsFrom :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
 factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
-  factorizedNoiseFactorsFromInteger key0 key1 episode stepIndex site index
-    (toInteger count)
+  factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
+    (replicateNat count tt)
 
 factorizedNoiseFactors :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
@@ -2035,26 +2037,26 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim anti =
           inputDim outputDim
   in factorizedNoiseRows anti outputFactors inputFactors
 
-modelNoiseLayersFromInteger :
+modelNoiseLayersFromFuel :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
-  Nat -> Integer -> List Int
-modelNoiseLayersFromInteger
-  key0 key1 episode stepIndex site shape anti layer count =
-  if count == 0 then []
-  else
-    appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex
-        (site + 2 + layer) (networkHiddenDim shape)
-        (3 * networkHiddenDim shape) anti)
-      (modelNoiseLayersFromInteger key0 key1 episode stepIndex
-        site shape anti (suc layer) (count - 1))
+  Nat -> List ⊤ -> List Int
+modelNoiseLayersFromFuel
+  key0 key1 episode stepIndex site shape anti layer [] = []
+modelNoiseLayersFromFuel
+  key0 key1 episode stepIndex site shape anti layer (_ ∷ fuel) =
+  appendList
+    (factorizedMatrixNoise key0 key1 episode stepIndex
+      (site + 2 + layer) (networkHiddenDim shape)
+      (3 * networkHiddenDim shape) anti)
+    (modelNoiseLayersFromFuel key0 key1 episode stepIndex
+      site shape anti (suc layer) fuel)
 
 modelNoiseLayers :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
   Nat -> Nat -> List Int
 modelNoiseLayers key0 key1 episode stepIndex site shape anti layer count =
-  modelNoiseLayersFromInteger key0 key1 episode stepIndex site shape anti
-    layer (toInteger count)
+  modelNoiseLayersFromFuel key0 key1 episode stepIndex site shape anti
+    layer (replicateNat count tt)
 
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
@@ -2083,13 +2085,13 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 
 {-# COMPILE AGDA2HS factorizedNoisePairValue #-}
 {-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsFromInteger #-}
+{-# COMPILE AGDA2HS factorizedNoiseFactorsFromFuel #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactors #-}
 {-# COMPILE AGDA2HS factorizedNoiseRow #-}
 {-# COMPILE AGDA2HS factorizedNoiseRows #-}
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
-{-# COMPILE AGDA2HS modelNoiseLayersFromInteger #-}
+{-# COMPILE AGDA2HS modelNoiseLayersFromFuel #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 optimizerNoiseFromWordsFrom :
@@ -2282,22 +2284,20 @@ linearRow :
 linearRow params noise offset inputWidth outputRow input =
   linearRowFrom params noise offset inputWidth outputRow zero input fixedZero
 
-linearVectorFromInteger :
-  List ParamState -> List Int -> Nat -> Nat -> Nat -> Integer ->
+linearVectorFromFuel :
+  List ParamState -> List Int -> Nat -> Nat -> Nat -> List ⊤ ->
   List Int -> List Int
-linearVectorFromInteger params noise offset inputWidth outputRow count input =
-  if count == 0 then []
-  else
-    linearRow params noise offset inputWidth outputRow input ∷
-    linearVectorFromInteger params noise offset inputWidth (suc outputRow)
-      (count - 1) input
+linearVectorFromFuel params noise offset inputWidth outputRow [] input = []
+linearVectorFromFuel params noise offset inputWidth outputRow (_ ∷ fuel) input =
+  linearRow params noise offset inputWidth outputRow input ∷
+  linearVectorFromFuel params noise offset inputWidth (suc outputRow) fuel input
 
 linearVectorFrom :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
   List Int -> List Int
 linearVectorFrom params noise offset inputWidth outputRow count input =
-  linearVectorFromInteger params noise offset inputWidth outputRow
-    (toInteger count) input
+  linearVectorFromFuel params noise offset inputWidth outputRow
+    (replicateNat count tt) input
 
 linearVector :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
@@ -2307,7 +2307,7 @@ linearVector params noise offset inputWidth outputWidth input =
 
 {-# COMPILE AGDA2HS linearRowFrom #-}
 {-# COMPILE AGDA2HS linearRow #-}
-{-# COMPILE AGDA2HS linearVectorFromInteger #-}
+{-# COMPILE AGDA2HS linearVectorFromFuel #-}
 {-# COMPILE AGDA2HS linearVectorFrom #-}
 {-# COMPILE AGDA2HS linearVector #-}
 
@@ -2482,21 +2482,20 @@ poolFeature feature
   poolFeatureFrom feature entities (suc zero)
     (listAtFixed feature fixedZero firstOutput) zero
 
-poolFeaturesFromInteger :
-  Nat -> Integer -> List PufferEntityCache -> List Int × List Nat
-poolFeaturesFromInteger feature count entities =
-  if count == 0 then [] , []
-  else
-    withPair (poolFeature feature entities) (λ value winner ->
-      withPair
-        (poolFeaturesFromInteger (suc feature) (count - 1) entities)
-        (λ values winners ->
-          (value ∷ values , winner ∷ winners)))
+poolFeaturesFromFuel :
+  Nat -> List ⊤ -> List PufferEntityCache -> List Int × List Nat
+poolFeaturesFromFuel feature [] entities = [] , []
+poolFeaturesFromFuel feature (_ ∷ fuel) entities =
+  withPair (poolFeature feature entities) (λ value winner ->
+    withPair
+      (poolFeaturesFromFuel (suc feature) fuel entities)
+      (λ values winners ->
+        (value ∷ values , winner ∷ winners)))
 
 poolFeaturesFrom :
   Nat -> Nat -> List PufferEntityCache -> List Int × List Nat
 poolFeaturesFrom feature count entities =
-  poolFeaturesFromInteger feature (toInteger count) entities
+  poolFeaturesFromFuel feature (replicateNat count tt) entities
 
 pufferMinimalEncoder :
   List ParamState -> List Int -> List Int -> Nat -> List Int
@@ -2614,7 +2613,7 @@ pufferEncoderCotangents params noise observation hiddenWidth feature =
 {-# COMPILE AGDA2HS pufferPoolSelect #-}
 {-# COMPILE AGDA2HS poolFeatureFrom #-}
 {-# COMPILE AGDA2HS poolFeature #-}
-{-# COMPILE AGDA2HS poolFeaturesFromInteger #-}
+{-# COMPILE AGDA2HS poolFeaturesFromFuel #-}
 {-# COMPILE AGDA2HS poolFeaturesFrom #-}
 {-# COMPILE AGDA2HS pufferMinimalEncoder #-}
 {-# COMPILE AGDA2HS encoderForward #-}
@@ -2770,23 +2769,22 @@ reverseMinGruListFrom (value ∷ values) reversed =
 reverseMinGruList : ∀ {a : Set} -> List a -> List a
 reverseMinGruList values = reverseMinGruListFrom values []
 
-minGruDecodeActionsInteger :
+minGruDecodeActionsFuel :
   List ParamState -> NetworkShape -> List Int -> List Int ->
-  Nat -> Integer -> List Int
-minGruDecodeActionsInteger params shape noise output action count =
-  if count == 0 then []
-  else
-    linearRow params noise (networkDecoderOffset shape)
-      (networkHiddenDim shape) action output ∷
-    minGruDecodeActionsInteger params shape noise output
-      (suc action) (count - 1)
+  Nat -> List ⊤ -> List Int
+minGruDecodeActionsFuel params shape noise output action [] = []
+minGruDecodeActionsFuel params shape noise output action (_ ∷ fuel) =
+  linearRow params noise (networkDecoderOffset shape)
+    (networkHiddenDim shape) action output ∷
+  minGruDecodeActionsFuel params shape noise output
+    (suc action) fuel
 
 minGruDecodeActions :
   List ParamState -> NetworkShape -> List Int -> List Int ->
   Nat -> Nat -> List Int
 minGruDecodeActions params shape noise output action count =
-  minGruDecodeActionsInteger params shape noise output action
-    (toInteger count)
+  minGruDecodeActionsFuel params shape noise output action
+    (replicateNat count tt)
 
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame ->
@@ -3081,7 +3079,7 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
 {-# COMPILE AGDA2HS reverseMinGruListFrom #-}
 {-# COMPILE AGDA2HS reverseMinGruList #-}
-{-# COMPILE AGDA2HS minGruDecodeActionsInteger #-}
+{-# COMPILE AGDA2HS minGruDecodeActionsFuel #-}
 {-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
@@ -3235,23 +3233,20 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-divMod20FromInteger : Integer -> Nat -> Nat -> Nat × Nat
-divMod20FromInteger count quotient remainder =
-  if count == 0 then quotient , remainder
-  else
-    split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
-      split2 dupNat remainder (λ remainderForTest remainderForNext →
-        if remainderForTest == 19
-          then divMod20FromInteger (count - 1)
-            (suc quotientForIncrement) zero
-          else divMod20FromInteger (count - 1)
-            quotientForKeep (suc remainderForNext)))
+divMod20FromFuel : List ⊤ -> Nat -> Nat -> Nat × Nat
+divMod20FromFuel [] quotient remainder = quotient , remainder
+divMod20FromFuel (_ ∷ fuel) quotient remainder =
+  split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
+    split2 dupNat remainder (λ remainderForTest remainderForNext →
+      if remainderForTest == 19
+        then divMod20FromFuel fuel (suc quotientForIncrement) zero
+        else divMod20FromFuel fuel quotientForKeep (suc remainderForNext)))
 
 divMod20From : Nat -> Nat -> Nat -> Nat × Nat
 divMod20From count quotient remainder =
-  divMod20FromInteger (toInteger count) quotient remainder
+  divMod20FromFuel (replicateNat count tt) quotient remainder
 
-{-# COMPILE AGDA2HS divMod20FromInteger #-}
+{-# COMPILE AGDA2HS divMod20FromFuel #-}
 {-# COMPILE AGDA2HS divMod20From #-}
 
 divMod20 : Nat -> Nat × Nat
@@ -3359,33 +3354,37 @@ sparseMaskWrapResult True result = sparseMaskKeepResult result
 sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
-sparseMaskBuildInteger :
-  Int -> Nat -> Nat -> Integer -> Integer -> SparseMaskResult
-sparseMaskBuildInteger seed layer index slots selectedCount =
-  if slots == 0 then
-    if selectedCount == 0
-      then SparseMaskReady SparseMaskNil
-      else SparseMaskUnavailable
-  else if selectedCount == 0 then
-    sparseMaskDropResult
-      (sparseMaskBuildInteger seed layer (suc index)
-        (slots - 1) selectedCount)
-  else
-    let keep =
-          sparseMaskKeepNextInteger seed layer index slots selectedCount
-        nextSelectedCount =
-          if keep then selectedCount - 1 else selectedCount
-    in sparseMaskWrapResult keep
-         (sparseMaskBuildInteger seed layer (suc index)
-           (slots - 1) nextSelectedCount)
+sparseMaskBuildFuel :
+  Int -> Nat -> Nat -> List ⊤ -> List ⊤ -> Integer -> Integer ->
+  SparseMaskResult
+sparseMaskBuildFuel seed layer index [] [] _ _ =
+  SparseMaskReady SparseMaskNil
+sparseMaskBuildFuel seed layer index [] (_ ∷ _) _ _ =
+  SparseMaskUnavailable
+sparseMaskBuildFuel seed layer index (_ ∷ slotsFuel) [] slotsCount selectedCount =
+  sparseMaskDropResult
+    (sparseMaskBuildFuel seed layer (suc index) slotsFuel []
+      (slotsCount - 1) selectedCount)
+sparseMaskBuildFuel seed layer index (_ ∷ slotsFuel)
+  (selectedHead ∷ selectedFuel) slotsCount selectedCount =
+  let keep =
+        sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
+      nextSelectedCount =
+        if keep then selectedCount - 1 else selectedCount
+      nextSelectedFuel =
+        if keep then selectedFuel else selectedHead ∷ selectedFuel
+  in sparseMaskWrapResult keep
+       (sparseMaskBuildFuel seed layer (suc index) slotsFuel
+         nextSelectedFuel (slotsCount - 1) nextSelectedCount)
 
 sparseMaskBuild :
   Int -> Nat -> Nat -> Nat -> Nat -> SparseMaskResult
 sparseMaskBuild seed layer index slots selectedCount =
-  sparseMaskBuildInteger seed layer index
+  sparseMaskBuildFuel seed layer index
+    (replicateNat slots tt) (replicateNat selectedCount tt)
     (toInteger slots) (toInteger selectedCount)
 
-{-# COMPILE AGDA2HS sparseMaskBuildInteger #-}
+{-# COMPILE AGDA2HS sparseMaskBuildFuel #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
