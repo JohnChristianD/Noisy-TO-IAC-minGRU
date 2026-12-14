@@ -209,8 +209,8 @@ data NatRangeStream (@0 i : Size) : Set where
 natRangeStreamFrom :
   ∀ {@0 i : Size} → Nat → Nat → NatRangeStream i
 natRangeStreamFrom start count =
-  split2 dupNat count (λ countGuard countTail →
-    if countGuard < 1 then NatRangeNil else λ {{countPositive}} →
+  split2 dupNat count (λ _ countTail →
+    if countTail < 1 then NatRangeNil else λ {{countPositive}} →
       split2 dupNat start (λ current next →
         NatRangeCons current
           (λ _ → λ where
