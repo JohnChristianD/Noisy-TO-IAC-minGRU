@@ -1916,12 +1916,11 @@ normalPolarTry u v =
        in (True , (fixedMul u factor , fixedMul v factor))
 
 normalPolarAttemptFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n ->
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttemptFrom stream key0 key1 episode stepIndex site baseBlock block
-  with stream
-... | NatRangeDone = (fixedZero , fixedZero)
-... | NatRangeYield _ fuel =
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block zero =
+  fixedZero , fixedZero
+normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block
+  (suc fuel) =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1936,14 +1935,13 @@ normalPolarAttemptFrom stream key0 key1 episode stepIndex site baseBlock block
           (philoxWord32CenteredFixed (philoxFourthWord words))
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
-     else normalPolarAttemptFrom (fuel .force) key0 key1 episode stepIndex site
-            baseBlock (suc block)
+     else normalPolarAttemptFrom key0 key1 episode stepIndex site
+            baseBlock (suc block) fuel
 
 normalPolarAttempt :
   Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
 normalPolarAttempt fuel key0 key1 episode stepIndex site baseBlock block =
-  normalPolarAttemptFrom (natRange fuel) key0 key1 episode stepIndex site
-    baseBlock block
+  normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel
 
 {-# COMPILE AGDA2HS normalPolarTry #-}
 {-# COMPILE AGDA2HS normalPolarAttempt #-}
