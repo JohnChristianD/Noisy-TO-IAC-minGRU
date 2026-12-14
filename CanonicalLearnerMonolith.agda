@@ -2726,6 +2726,7 @@ minGruLayersForward params shape noise layer
           previousStates output
   in (nextState ∷ nextStates , (cache ∷ caches , finalOutput))
 
+{-# COMPILE AGDA2HS minGruLayerForward #-}
 {-# COMPILE AGDA2HS minGruLayersForward #-}
 minGruInitialStates : NetworkShape -> List (List Int)
 minGruInitialStates shape =
