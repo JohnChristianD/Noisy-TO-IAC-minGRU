@@ -3706,6 +3706,8 @@ learnerBendManifest = record
       ∷
       quote listZerosFixed
       ∷
+      quote listSumFixed
+      ∷
       quote listAtFixed
       ∷
       quote modelAction
