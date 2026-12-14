@@ -148,9 +148,9 @@ dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
 
 
 natRangeFrom : Nat -> Nat -> List Nat
-natRangeFrom _       zero    = []
-natRangeFrom current (suc n) =
-  current ∷ natRangeFrom (suc current) n
+natRangeFrom start count =
+  if count == zero then []
+  else enumFromTo start (start + count - 1)
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
@@ -250,9 +250,9 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrt : Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrt zero _ estimate = estimate
-fixedIntegerSqrt (suc steps) value estimate =
+fixedIntegerSqrt : List Nat -> Integer -> Integer -> Integer
+fixedIntegerSqrt [] _ estimate = estimate
+fixedIntegerSqrt (_ ∷ steps) value estimate =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
      else fixedIntegerSqrt steps value nextEstimate
@@ -264,7 +264,7 @@ fixedSqrt value =
     let radicand = toInteger value * fixedScale
     in if radicand == 0 then fixedZero
        else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt 128 radicand radicand)
+         (fixedIntegerSqrt (natRange 128) radicand radicand)
 
 {-
   sqrt((numerator/S)/(denominator/S)) with one wide radicand.
@@ -280,7 +280,7 @@ fixedSqrtRatio numerator denominator =
                (toInteger denominator)
     in if radicand == 0 then fixedZero
        else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt 128 radicand radicand)
+         (fixedIntegerSqrt (natRange 128) radicand radicand)
 
 integerToDouble : Integer -> Double
 integerToDouble (Haskell.Prelude.Integer.pos value) = primNatToFloat value
