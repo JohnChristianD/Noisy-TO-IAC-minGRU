@@ -3685,6 +3685,8 @@ sumTraceDot (_ ∷ _) [] = fixedZero
 sumTraceDot (p ∷ ps) (g ∷ gs) =
   withParam p (λ _ trace _ -> fixedAdd (fixedMul trace g) (sumTraceDot ps gs))
 
+{-# COMPILE AGDA2HS sumTraceDot #-}
+
 dutchTraceParams :
   Int -> Int -> List ParamState -> List Int -> List ParamState
 dutchTraceParams _ _ [] _ = []
@@ -3694,6 +3696,8 @@ dutchTraceParams gammaLambda correction (p ∷ ps) (g ∷ gs) =
     MkParam w
       (fixedAdd (fixedMul gammaLambda trace) (fixedMul correction g))
       envelope ∷ dutchTraceParams gammaLambda correction ps gs)
+
+{-# COMPILE AGDA2HS dutchTraceParams #-}
 
 {-
   StoSignSGD performs descent (weight - lr*sign(gradient)). Negate
@@ -3708,12 +3712,16 @@ trueOnlineLossGradient scale qDiff (p ∷ ps) (g ∷ gs) =
     (fixedSub (fixedMul qDiff g) (fixedMul scale trace)) ∷
       trueOnlineLossGradient scale qDiff ps gs)
 
+{-# COMPILE AGDA2HS trueOnlineLossGradient #-}
+
 
 clearDutchTraces : List ParamState -> List ParamState
 clearDutchTraces [] = []
 clearDutchTraces (p ∷ ps) =
   withParam p (λ weight _ envelope ->
     MkParam weight fixedZero envelope ∷ clearDutchTraces ps)
+
+{-# COMPILE AGDA2HS clearDutchTraces #-}
 
 updateTrueOnlineTransition :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Bool ->
