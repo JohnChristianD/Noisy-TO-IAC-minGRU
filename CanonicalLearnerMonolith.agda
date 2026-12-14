@@ -205,7 +205,7 @@ mutual
     coinductive
     constructor MkNatRangeStream
     field
-      NatRangeStream.unconsNatRange : NatRangeStep i
+      unconsNatRange : NatRangeStep i
 
   data NatRangeStep (@0 i : Size) : Set where
     NatRangeDone : NatRangeStep i
