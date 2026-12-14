@@ -2754,34 +2754,32 @@ reverseMinGruList : ∀ {a : Set} -> List a -> List a
 reverseMinGruList values = reverseMinGruListFrom values []
 
 minGruDecodeActions :
-  ∀ {@0 n : Nat} →
   List ParamState -> NetworkShape -> List Int -> List Int ->
-  NatRangeStream n -> List Int
-minGruDecodeActions _ _ _ _ NatRangeDone = []
-minGruDecodeActions params shape noise output
-  (NatRangeYield action actions) =
+  Nat -> Nat -> List Int
+minGruDecodeActions _ _ _ _ _ zero = []
+minGruDecodeActions params shape noise output action (suc count) =
   linearRow params noise (networkDecoderOffset shape)
     (networkHiddenDim shape) action output ∷
-  minGruDecodeActions params shape noise output (actions .force)
+  minGruDecodeActions params shape noise output (suc action) count
 
 minGruSequenceQValues :
-  ∀ {@0 n : Nat} →
   List ParamState -> NetworkShape -> List MinGruFrame ->
-  NatRangeStream n -> List Int
-minGruSequenceQValues params shape frames actions =
+  Nat -> Nat -> List Int
+minGruSequenceQValues params shape frames firstAction actionCount =
   withPair
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
     (λ _ (_ , output) ->
       withPair (splitLastMinGruFrame frames)
         (λ _ lastFrame ->
           withMinGruFrame lastFrame (λ _ noise ->
-            minGruDecodeActions params shape noise output actions)))
+            minGruDecodeActions params shape noise output
+              firstAction actionCount)))
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
 minGruSequenceQValue params shape frames action =
   listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames (natRangeFrom action 1))
+    (minGruSequenceQValues params shape frames action 1)
 
 minGruCellBackwardUnit :
   Int -> Int -> Int -> Int -> Int -> Int -> Int ->
@@ -3700,8 +3698,8 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
       scores =
-        minGruSequenceQValues params shape historyNow
-          (networkRange (networkActionCount shape))
+        minGruSequenceQValues params shape historyNow zero
+          (networkActionCount shape)
       scaledScores = scaleSparseScores tau scores
       probabilities = sparsemaxProbsAff scaledScores
       uniform =
