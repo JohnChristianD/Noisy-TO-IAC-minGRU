@@ -3492,12 +3492,16 @@ applySparseMask _ _ = []
 -- LeCun-uniform initialization is evaluated in native Int arithmetic.
 uniformInitValue : Int -> Nat -> Nat -> Int
 uniformInitValue seed index fanIn =
-  let centered =
-        philoxFirstCentered seed (seed + 2654435769) zero zero 701 index
-      safeFanIn = if natLeBool 1 fanIn then fanIn else 1
-      scale =
-        fixedSqrt (fixedDiv (fixedRatio 3 1) (natToFixed safeFanIn))
-  in fixedMul centered scale
+  split2 dupInt seed (λ seedForCounter seedForKey →
+    split2 dupNat fanIn (λ fanInForTest fanInForScale →
+      let centered =
+            philoxFirstCentered seedForCounter
+              (seedForKey + 2654435769) zero zero 701 index
+          safeFanIn =
+            if natLeBool 1 fanInForTest then fanInForScale else 1
+          scale =
+            fixedSqrt (fixedDiv (fixedRatio 3 1) (natToFixed safeFanIn))
+      in fixedMul centered scale))
 
 matrixMeanValuesFromIndices :
   Nat -> AffPair Int (AffPair Nat Nat) -> List Int
