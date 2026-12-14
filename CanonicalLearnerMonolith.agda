@@ -292,12 +292,14 @@ fixedSub left right = left - right
 
 fixedIntegerSqrt :
   ∀ {@0 i : Size} → NatRangeStream i -> Integer -> Integer -> Integer
-fixedIntegerSqrt stream value estimate with stream
+fixedIntegerSqrt {i} stream value estimate with stream
 ... | NatRangeDone = estimate
 ... | NatRangeYield _ steps =
   let nextEstimate = quot (estimate + quot value estimate) 2
-  in if estimate <= nextEstimate then estimate
-     else fixedIntegerSqrt {i = _} (steps .force) value nextEstimate
+      recur : ∀ {@0 j : Size< i} → Integer
+      recur {j} =
+        fixedIntegerSqrt {i = j} (steps .force {j = j}) value nextEstimate
+  in if estimate <= nextEstimate then estimate else recur
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
