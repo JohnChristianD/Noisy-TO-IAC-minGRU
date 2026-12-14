@@ -3505,8 +3505,12 @@ matrixMeanValuesFromIndices seed index fanIn stream
   with stream
 ... | NatRangeDone = []
 ... | NatRangeYield _ remaining =
-  uniformInitValue seed index fanIn ∷
-  matrixMeanValuesFromIndices seed (suc index) fanIn (remaining .force)
+  split2 dupInt seed (λ seedForValue seedForTail →
+    split2 dupNat index (λ indexForValue indexForTail →
+      split2 dupNat fanIn (λ fanInForValue fanInForTail →
+        uniformInitValue seedForValue indexForValue fanInForValue ∷
+        matrixMeanValuesFromIndices seedForTail (suc indexForTail)
+          fanInForTail (remaining .force))))
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
