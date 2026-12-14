@@ -1568,7 +1568,7 @@ listAtFixedFrom : Nat -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
 listAtFixedFrom index fallback (value ∷ values) =
   if natLeBool index zero then value
-  else listAtFixedFrom (index - 1) fallback values
+  else listAtFixedFrom (pred index) fallback values
 
 listAtFixed : Nat -> Int -> List Int -> Int
 listAtFixed = listAtFixedFrom
