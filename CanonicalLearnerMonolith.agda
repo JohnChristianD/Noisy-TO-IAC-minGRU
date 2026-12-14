@@ -295,7 +295,7 @@ fixedIntegerSqrt (NatRangeNil {i = _}) _ estimate = estimate
 fixedIntegerSqrt (NatRangeCons {i = streamSize} _ steps) value estimate =
   let nextEstimate = quot (estimate + quot value estimate) 2
   in if estimate <= nextEstimate then estimate
-     else fixedIntegerSqrt (force {i = streamSize} (steps tt)) value nextEstimate
+     else fixedIntegerSqrt (steps tt .force) value nextEstimate
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
