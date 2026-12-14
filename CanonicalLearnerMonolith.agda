@@ -1680,22 +1680,34 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
+networkReplicateIntFrom : Integer -> Int -> List Int
+networkReplicateIntFrom count value =
+  if count == 0 then []
+  else split2 dupInt value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicateIntFrom (count - 1) valueForTail)
+
 networkReplicate : Nat -> Int -> List Int
-networkReplicate zero value = []
-networkReplicate (suc count) value =
-  split2 dupInt value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicate count valueForTail)
+networkReplicate count value =
+  networkReplicateIntFrom (toInteger count) value
+
+networkReplicateNatFrom : Integer -> Nat -> List Nat
+networkReplicateNatFrom count value =
+  if count == 0 then []
+  else split2 dupNat value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicateNatFrom (count - 1) valueForTail)
 
 networkReplicateNat : Nat -> Nat -> List Nat
-networkReplicateNat zero value = []
-networkReplicateNat (suc count) value =
-  split2 dupNat value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicateNat count valueForTail)
+networkReplicateNat count value =
+  networkReplicateNatFrom (toInteger count) value
+
+networkReplicateIntListFrom : Integer -> List Int -> List (List Int)
+networkReplicateIntListFrom count values =
+  if count == 0 then []
+  else values ∷ networkReplicateIntListFrom (count - 1) values
 
 networkReplicateIntList : Nat -> List Int -> List (List Int)
-networkReplicateIntList zero values = []
-networkReplicateIntList (suc count) values =
-  values ∷ networkReplicateIntList count values
+networkReplicateIntList count values =
+  networkReplicateIntListFrom (toInteger count) values
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
@@ -1792,8 +1804,11 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkRecurrentLayers #-}
 {-# COMPILE AGDA2HS networkActionCount #-}
 {-# COMPILE AGDA2HS networkShapeValid #-}
+{-# COMPILE AGDA2HS networkReplicateIntFrom #-}
 {-# COMPILE AGDA2HS networkReplicate #-}
+{-# COMPILE AGDA2HS networkReplicateNatFrom #-}
 {-# COMPILE AGDA2HS networkReplicateNat #-}
+{-# COMPILE AGDA2HS networkReplicateIntListFrom #-}
 {-# COMPILE AGDA2HS networkReplicateIntList #-}
 {-# COMPILE AGDA2HS networkSumNat #-}
 {-# COMPILE AGDA2HS networkMaxNat #-}
