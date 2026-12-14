@@ -193,9 +193,6 @@ split2 :
   (a -> a × a) -> a -> (a -> a -> b) -> b
 split2 duplicate x k = withPair (duplicate x) k
 
-falseEvidence : ∀ {b : Bool} → @0 (b ≡ False) → IsFalse b
-falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
-
 {-# COMPILE AGDA2HS withPair #-}
 {-# COMPILE AGDA2HS split2 #-}
 
