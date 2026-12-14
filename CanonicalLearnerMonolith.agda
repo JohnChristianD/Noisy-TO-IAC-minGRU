@@ -2102,20 +2102,27 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS modelNoiseLayersFromFuel #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
-optimizerNoiseFromWordsFrom :
-  Bool -> Nat -> List Word -> List Int
-optimizerNoiseFromWordsFrom _ _ [] = []
-optimizerNoiseFromWordsFrom _ zero (word ∷ words) = []
-optimizerNoiseFromWordsFrom anti (suc count) (word ∷ words) =
+optimizerNoiseFromWordsFuel :
+  Bool -> List ⊤ -> List Word -> List Int
+optimizerNoiseFromWordsFuel _ _ [] = []
+optimizerNoiseFromWordsFuel _ [] _ = []
+optimizerNoiseFromWordsFuel anti (_ ∷ fuel) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsFrom antiTail count words)
+    in noise ∷ optimizerNoiseFromWordsFuel antiTail fuel words)
+
+optimizerNoiseFromWordsFrom :
+  Bool -> Nat -> List Word -> List Int
+optimizerNoiseFromWordsFrom anti count words =
+  optimizerNoiseFromWordsFuel anti (replicateNat count tt) words
 
 optimizerNoiseFromWords :
   Bool -> Nat -> List Word -> List Int
 optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
 
+{-# COMPILE AGDA2HS optimizerNoiseFromWordsFuel #-}
+{-# COMPILE AGDA2HS optimizerNoiseFromWordsFrom #-}
 {-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
 optimizerNoiseBlock :
@@ -2132,20 +2139,23 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
         philoxFourthWord words ∷ [])
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromFuel #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
-optimizerNoiseStreamFromIndices :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block zero = []
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block (suc zero) =
+optimizerNoiseStreamFromFuel :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List ⊤ -> List Int
+optimizerNoiseStreamFromFuel _ _ _ _ _ _ _ [] = []
+optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
+  (_ ∷ []) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (suc (suc zero)) =
+optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ []) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (suc (suc (suc zero))) =
+optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ _ ∷ []) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-  (suc (suc (suc (suc count)))) =
+optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
+  (_ ∷ _ ∷ _ ∷ _ ∷ fuel) =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2156,10 +2166,17 @@ optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
     appendList
       (optimizerNoiseBlock
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
-      (optimizerNoiseStreamFromIndices
+      (optimizerNoiseStreamFromFuel
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) count)
+        (suc blockTail) fuel)
   )))))))
+
+optimizerNoiseStreamFromIndices :
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+optimizerNoiseStreamFromIndices
+  key0 key1 episode stepIndex site anti block count =
+  optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
+    (replicateNat count tt)
 
 
 optimizerNoiseStreamFrom :
