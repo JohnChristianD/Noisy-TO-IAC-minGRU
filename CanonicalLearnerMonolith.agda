@@ -1389,7 +1389,7 @@ philoxRounds32 (suc rounds) key0 key1 round counter =
         philoxRounds32 rounds
           (word32 key0ForNext) (word32 key1ForNext) (suc roundForNext)
           (philoxRound32 (word32 key0ForRound)
-            (word32 key1ForRound) roundForStep counter)))
+            (word32 key1ForRound) roundForStep counter))))
 
 philox4x32Core :
   Word -> Word -> Word -> Word -> Word -> Word ->
