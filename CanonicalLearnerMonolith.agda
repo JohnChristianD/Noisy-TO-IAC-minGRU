@@ -4191,6 +4191,10 @@ learnerBendManifest = record
       quote minGruBackwardFrames
       ∷
       quote sortDescFixed
+      ∷ quote dupInt
+      ∷ quote dupInteger
+      ∷ quote dupNat
+      ∷ quote dupBool
       ∷ []
   ; contractionWhitelist =
       -- Immutable Data values are reusable; type parameters must also be Data.
@@ -4462,6 +4466,7 @@ learnerBendManifest = record
       quote Haskell.Prelude._×_.fst
       ∷
       quote Haskell.Prelude._×_.snd
+      ∷ quote dupInt
       ∷ []
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
@@ -5055,7 +5060,7 @@ module ReflectionAudit where
     auditCopyArgument : List Name -> List Nat -> Term -> (List Nat × Bool)
     auditCopyArgument wl erasedIdxs (def f es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (ec , ok && isRawDup f)
+      in (ec , ok && nameMember f wl && isRawDup f)
     auditCopyArgument _ _ _ = ([] , False)
 
     auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> (List Nat × Bool)
@@ -5134,7 +5139,8 @@ module ReflectionAudit where
 
     auditCopyArgumentShape : List Name -> List Nat -> Term -> Bool
     auditCopyArgumentShape wl erasedIdxs (def adapter args) =
-      isRawDup adapter && auditElimsShape wl erasedIdxs args
+      nameMember adapter wl && isRawDup adapter &&
+      auditElimsShape wl erasedIdxs args
     auditCopyArgumentShape _ _ _ = False
 
     auditClausesShape : List Name -> List Nat -> List Clause -> Bool
@@ -5205,7 +5211,7 @@ module ReflectionAudit where
     auditCopyAdapterBadHeads : List Name -> List Nat -> Term -> List Name
     auditCopyAdapterBadHeads wl erasedIdxs (def adapter args) =
       let (_ , ok) = auditElimsVec wl erasedIdxs False args
-      in if ok && isRawDup adapter
+      in if ok && nameMember adapter wl && isRawDup adapter
            then []
            else adapter ∷ []
     auditCopyAdapterBadHeads _ _ _ = []
