@@ -1566,9 +1566,9 @@ listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
 listAtFixedFrom : Nat -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
-listAtFixedFrom zero _ (value ∷ values) = value
-listAtFixedFrom (suc index) fallback (value ∷ values) =
-  listAtFixedFrom index fallback values
+listAtFixedFrom index fallback (value ∷ values) =
+  if natLeBool index zero then value
+  else listAtFixedFrom (natPred index) fallback values
 
 listAtFixed : Nat -> Int -> List Int -> Int
 listAtFixed = listAtFixedFrom
