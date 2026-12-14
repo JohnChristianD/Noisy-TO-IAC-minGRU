@@ -5464,40 +5464,54 @@ module ReflectionAudit where
         then auditValType t && auditValTypeArgs es
         else auditValTypeArgs es
 
-    isCopyableDataFieldType : Name -> List Nat -> Term -> Bool
-    isCopyableDataFieldType owner params (var index es) =
-      natMem index params && isCopyableDataFieldTypeArgs owner params es
-    isCopyableDataFieldType owner params (def nm es) =
-      (isContractionType nm || primQNameEquality nm owner) &&
-      isCopyableDataFieldTypeArgs owner params es
-    isCopyableDataFieldType _ _ _ = False
+    isUniverseLevelFieldArgument : List Nat -> Term -> Bool
+    isUniverseLevelFieldArgument levels (var index []) = natMem index levels
+    isUniverseLevelFieldArgument _ ty = isUniverseLevelTerm ty
 
-    isCopyableDataFieldTypeArgs : Name -> List Nat -> List (Arg Term) -> Bool
-    isCopyableDataFieldTypeArgs _ _ [] = True
-    isCopyableDataFieldTypeArgs owner params (arg _ ty ∷ es) =
-      (isUniverseLevelTerm ty ||
-       isCopyableDataFieldType owner params ty) &&
-      isCopyableDataFieldTypeArgs owner params es
+    isCopyableDataFieldType :
+      Name -> List Nat -> List Nat -> Term -> Bool
+    isCopyableDataFieldType owner typeParams levelParams (var index es) =
+      natMem index typeParams &&
+      isCopyableDataFieldTypeArgs owner typeParams levelParams es
+    isCopyableDataFieldType owner typeParams levelParams (def nm es) =
+      (isContractionType nm || primQNameEquality nm owner) &&
+      isCopyableDataFieldTypeArgs owner typeParams levelParams es
+    isCopyableDataFieldType _ _ _ _ = False
+
+    isCopyableDataFieldTypeArgs :
+      Name -> List Nat -> List Nat -> List (Arg Term) -> Bool
+    isCopyableDataFieldTypeArgs _ _ _ [] = True
+    isCopyableDataFieldTypeArgs owner typeParams levelParams (arg _ ty ∷ es) =
+      (isUniverseLevelFieldArgument levelParams ty ||
+       isCopyableDataFieldType owner typeParams levelParams ty) &&
+      isCopyableDataFieldTypeArgs owner typeParams levelParams es
 
     {-
       Each runtime field of a reusable datatype must itself have a Data type.
       Type parameters are tracked by de Bruijn index; erased proofs are not
       runtime fields, while function-valued fields fail closed.
     -}
-    auditCopyableDataFields : Name -> Nat -> List Nat -> Refl.Type -> Bool
-    auditCopyableDataFields owner (suc parameters) params
+    auditCopyableDataFields :
+      Name -> Nat -> List Nat -> List Nat -> Refl.Type -> Bool
+    auditCopyableDataFields owner (suc parameters) typeParams levelParams
       (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-        auditCopyableDataFields owner parameters
-          (if isDataTypeParameterDomain dom then zero ∷ shiftIdxs params
-           else shiftIdxs params)
-          cod
-    auditCopyableDataFields owner zero params
+        if isLevelTypeDomain dom
+          then auditCopyableDataFields owner parameters
+            (shiftIdxs typeParams) (zero ∷ shiftIdxs levelParams) cod
+        else if isDataTypeParameterDomain dom
+          then auditCopyableDataFields owner parameters
+            (zero ∷ shiftIdxs typeParams) (shiftIdxs levelParams) cod
+        else auditCopyableDataFields owner parameters
+          (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+    auditCopyableDataFields owner zero typeParams levelParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         if isErasedDomain (arg info dom)
-          then auditCopyableDataFields owner zero (shiftIdxs params) cod
-        else isCopyableDataFieldType owner params dom &&
-             auditCopyableDataFields owner zero (shiftIdxs params) cod
-    auditCopyableDataFields _ _ _ _ = True
+          then auditCopyableDataFields owner zero
+            (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+        else isCopyableDataFieldType owner typeParams levelParams dom &&
+             auditCopyableDataFields owner zero
+               (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+    auditCopyableDataFields _ _ _ _ _ = True
 
     refsValType : Term -> List Name
     refsValType (var _ es) = refsTypeArgs es
@@ -5568,7 +5582,7 @@ module ReflectionAudit where
   listOfFunctionsAreNotReusableData = refl
 
   @0 functionValuedFieldIsNotData :
-    isCopyableDataFieldType (quote Int) []
+    isCopyableDataFieldType (quote Int) [] []
       (Refl.pi
         (arg (arg-info visible (modality relevant quantity-ω))
           (def (quote Int) []))
@@ -5651,7 +5665,7 @@ module ReflectionAudit where
     else Refl.withReconstructed True (getType ctor)
       >>=TC \ ty ->
         if auditStrictlyPositive owner ty &&
-           auditCopyableDataFields owner parameters [] ty
+           auditCopyableDataFields owner parameters [] [] ty
           then validateCopyableDataConstructors owner parameters ctors
           else typeError
             (strErr "Reusable type has a non-Data or non-positive field: " ∷
