@@ -147,40 +147,7 @@ postulate
 dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
 
 
--- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
-data NatRangeStream (@0 i : Size) : Set where
-  NatRangeNil : NatRangeStream i
-  NatRangeCons : Nat -> (⊤ → Thunk NatRangeStream i) -> NatRangeStream i
 
-{-# COMPILE AGDA2HS NatRangeStream #-}
-
-natRangeStreamFrom :
-  ∀ {@0 i : Size} → Nat → Nat → NatRangeStream i
-natRangeStreamFrom start count =
-  split2 dupNat count (λ countGuard countTail →
-    if countGuard < 1 then NatRangeNil else λ {{countPositive}} →
-      split2 dupNat start (λ current next →
-        NatRangeCons current
-          (λ _ → λ where
-            .Thunk.force →
-              natRangeStreamFrom (suc next)
-                ((countTail - 1) {{falseEvidence countPositive}})
-          )
-      )
-  )
-
-natRangeStreamToList :
-  ∀ {@0 i : Size} → NatRangeStream i → List Nat
-natRangeStreamToList NatRangeNil = []
-natRangeStreamToList (NatRangeCons current rest) =
-  current ∷ natRangeStreamToList (force (rest tt))
-
-natRangeFrom : Nat → Nat → List Nat
-natRangeFrom start count =
-  natRangeStreamToList (natRangeStreamFrom start count)
-
-natRange : Nat → List Nat
-natRange = natRangeFrom zero
 
 {-# COMPILE AGDA2HS natLeBool #-}
 
@@ -231,6 +198,41 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 
 {-# COMPILE AGDA2HS withPair #-}
 {-# COMPILE AGDA2HS split2 #-}
+
+-- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
+data NatRangeStream (@0 i : Size) : Set where
+  NatRangeNil : NatRangeStream i
+  NatRangeCons : Nat -> (⊤ → Thunk NatRangeStream i) -> NatRangeStream i
+
+{-# COMPILE AGDA2HS NatRangeStream #-}
+
+natRangeStreamFrom :
+  ∀ {@0 i : Size} → Nat → Nat → NatRangeStream i
+natRangeStreamFrom start count =
+  split2 dupNat count (λ countGuard countTail →
+    if countGuard < 1 then NatRangeNil else λ {{countPositive}} →
+      split2 dupNat start (λ current next →
+        NatRangeCons current
+          (λ _ → λ where
+            .Thunk.force →
+              natRangeStreamFrom (suc next)
+                ((countTail - 1) {{falseEvidence countPositive}})
+          )
+      )
+  )
+
+natRangeStreamToList :
+  ∀ {@0 i : Size} → NatRangeStream i → List Nat
+natRangeStreamToList NatRangeNil = []
+natRangeStreamToList (NatRangeCons current rest) =
+  current ∷ natRangeStreamToList (force (rest tt))
+
+natRangeFrom : Nat → Nat → List Nat
+natRangeFrom start count =
+  natRangeStreamToList (natRangeStreamFrom start count)
+
+natRange : Nat → List Nat
+natRange = natRangeFrom zero
 
 
 -- Native Double is isolated behind the two transcendental fallbacks.
@@ -1277,8 +1279,7 @@ split2Spec duplicate duplicateSpec x k =
   bendRwt (λ p -> withPair p k ≡ k x x)
     (eqSym (duplicateSpec x)) refl
 
-{-# COMPILE AGDA2HS withPair #-}
-{-# COMPILE AGDA2HS split2 #-}
+
 
 
 
