@@ -2279,21 +2279,18 @@ linearRow params noise offset inputWidth outputRow input =
   linearRowFrom params noise offset inputWidth outputRow zero input fixedZero
 
 linearVectorFrom :
-  ∀ {@0 n : Nat} →
-  List ParamState -> List Int -> Nat -> Nat -> NatRangeStream n ->
+  List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
   List Int -> List Int
-linearVectorFrom _ _ _ _ NatRangeDone _ = []
-linearVectorFrom params noise offset inputWidth
-  (NatRangeYield row rows) input =
-  linearRow params noise offset inputWidth row input ∷
-  linearVectorFrom params noise offset inputWidth (rows .force) input
+linearVectorFrom params noise offset inputWidth outputRow zero input = []
+linearVectorFrom params noise offset inputWidth outputRow (suc count) input =
+  linearRow params noise offset inputWidth outputRow input ∷
+  linearVectorFrom params noise offset inputWidth (suc outputRow) count input
 
 linearVector :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
   List Int -> List Int
 linearVector params noise offset inputWidth outputWidth input =
-  linearVectorFrom params noise offset inputWidth
-    (networkRange outputWidth) input
+  linearVectorFrom params noise offset inputWidth zero outputWidth input
 
 {-# COMPILE AGDA2HS linearRowFrom #-}
 {-# COMPILE AGDA2HS linearRow #-}
