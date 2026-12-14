@@ -200,7 +200,7 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 {-# COMPILE AGDA2HS split2 #-}
 
 -- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
-data NatRangeStream : Size → Set where
+data NatRangeStream : (@0 i : Size) → Set where
   NatRangeNil :
     ∀ {@0 i : Size} → NatRangeStream i
   NatRangeCons :
