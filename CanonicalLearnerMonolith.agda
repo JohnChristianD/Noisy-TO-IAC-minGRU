@@ -2505,12 +2505,14 @@ poolFeature feature
     (listAtFixed feature fixedZero firstOutput) zero
 
 poolFeaturesFrom :
-  List Nat -> List PufferEntityCache -> List Int × List Nat
-poolFeaturesFrom [] _ = [] , []
-poolFeaturesFrom (feature ∷ features) entities =
+  ∀ {@0 n : Nat} →
+  NatRangeStream n -> List PufferEntityCache -> List Int × List Nat
+poolFeaturesFrom NatRangeDone _ = [] , []
+poolFeaturesFrom (NatRangeYield feature features) entities =
   withPair (poolFeature feature entities) (λ value winner ->
-    withPair (poolFeaturesFrom features entities) (λ values winners ->
-      (value ∷ values , winner ∷ winners)))
+    withPair (poolFeaturesFrom (features .force) entities)
+      (λ values winners ->
+        (value ∷ values , winner ∷ winners)))
 
 pufferMinimalEncoder :
   List ParamState -> List Int -> List Int -> Nat -> List Int
@@ -2787,17 +2789,20 @@ reverseMinGruList : ∀ {a : Set} -> List a -> List a
 reverseMinGruList values = reverseMinGruListFrom values []
 
 minGruDecodeActions :
+  ∀ {@0 n : Nat} →
   List ParamState -> NetworkShape -> List Int -> List Int ->
-  List Nat -> List Int
-minGruDecodeActions _ _ _ _ [] = []
-minGruDecodeActions params shape noise output (action ∷ actions) =
+  NatRangeStream n -> List Int
+minGruDecodeActions _ _ _ _ NatRangeDone = []
+minGruDecodeActions params shape noise output
+  (NatRangeYield action actions) =
   linearRow params noise (networkDecoderOffset shape)
     (networkHiddenDim shape) action output ∷
-  minGruDecodeActions params shape noise output actions
+  minGruDecodeActions params shape noise output (actions .force)
 
 minGruSequenceQValues :
-  List ParamState -> NetworkShape -> List MinGruFrame -> List Nat ->
-  List Int
+  ∀ {@0 n : Nat} →
+  List ParamState -> NetworkShape -> List MinGruFrame ->
+  NatRangeStream n -> List Int
 minGruSequenceQValues params shape frames actions =
   withPair
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
@@ -2811,7 +2816,7 @@ minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
 minGruSequenceQValue params shape frames action =
   listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames (action ∷ []))
+    (minGruSequenceQValues params shape frames (natRangeFrom action 1))
 
 minGruCellBackwardUnit :
   Int -> Int -> Int -> Int -> Int -> Int -> Int ->
@@ -3340,34 +3345,32 @@ sparseMaskKeepNext seed layer index slots selected =
 {-# COMPILE AGDA2HS sparseMaskKeepNext #-}
 
 
-sparseMaskNextSelected : Bool -> List Nat -> List Nat
-sparseMaskNextSelected True selected = selected
-sparseMaskNextSelected False selected = zero ∷ selected
-{-# COMPILE AGDA2HS sparseMaskNextSelected #-}
-
 sparseMaskWrapResult : Bool -> SparseMaskResult -> SparseMaskResult
 sparseMaskWrapResult True result = sparseMaskKeepResult result
 sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
 sparseMaskBuild :
-  Int -> Nat -> Nat -> List Nat -> List Nat -> SparseMaskResult
-sparseMaskBuild _ _ _ [] [] =
+  ∀ {@0 n : Nat} →
+  Int -> Nat -> Nat -> Nat -> Nat -> NatRangeStream n -> SparseMaskResult
+sparseMaskBuild _ _ _ _ zero NatRangeDone =
   SparseMaskReady SparseMaskNil
-sparseMaskBuild _ _ _ [] (_ ∷ _) =
+sparseMaskBuild _ _ _ _ (suc _) NatRangeDone =
   SparseMaskUnavailable
-sparseMaskBuild seed layer index (_ ∷ slots) [] =
-  sparseMaskDropResult
-    (sparseMaskBuild seed layer (suc index) slots [])
-sparseMaskBuild seed layer index (_ ∷ slots) (_ ∷ selected) =
-  let slotCount = suc (listLengthNat slots)
-      selectedCount = suc (listLengthNat selected)
-      keep = sparseMaskKeepNext seed layer index slotCount selectedCount
-      nextSelected = sparseMaskNextSelected keep selected
-  in sparseMaskWrapResult keep
-       (sparseMaskBuild seed layer (suc index) slots nextSelected)
+sparseMaskBuild seed layer index slotCount selectedCount
+  (NatRangeYield _ slots) =
+  if selectedCount == zero then
+    sparseMaskDropResult
+      (sparseMaskBuild seed layer (suc index) (slotCount - 1)
+        zero (slots .force))
+  else
+    let keep = sparseMaskKeepNext seed layer index slotCount selectedCount
+        nextSelectedCount =
+          if keep then selectedCount - 1 else selectedCount
+    in sparseMaskWrapResult keep
+         (sparseMaskBuild seed layer (suc index) (slotCount - 1)
+           nextSelectedCount (slots .force))
 
-{-# COMPILE AGDA2HS sparseMaskBuild #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
@@ -3409,8 +3412,7 @@ sparseNetworkMaskBuildFrom _ _ [] =
   SparseNetworkMaskReady (MkSparseNetworkMask [])
 sparseNetworkMaskBuildFrom seed layer ((slots , retained) ∷ groups) =
   sparseNetworkMaskContinue
-    (sparseMaskBuild seed layer zero
-      (networkRange slots) (networkRange retained))
+    (sparseMaskBuild seed layer zero slots retained (networkRange slots))
     (sparseNetworkMaskBuildFrom seed (suc layer) groups)
 
 sparseNetworkMaskBuild : Int -> NetworkShape -> SparseNetworkMaskResult
