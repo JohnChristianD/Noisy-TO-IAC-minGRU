@@ -147,9 +147,14 @@ postulate
 dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
 
 
+natRangeFromList : Nat -> List Nat -> List Nat
+natRangeFromList _ [] = []
+natRangeFromList current (_ ∷ rest) =
+  current ∷ natRangeFromList (suc current) rest
+
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom start count =
-  Haskell.Prelude.takeNat count (enumFromTo start (start + count))
+  natRangeFromList start (enumFromTo 1 count)
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
