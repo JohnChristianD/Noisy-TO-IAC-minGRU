@@ -2662,6 +2662,7 @@ pufferEncoderCotangents params noise observation hiddenWidth feature =
 {-# COMPILE AGDA2HS poolFeaturesFromFuel #-}
 {-# COMPILE AGDA2HS poolFeaturesFrom #-}
 {-# COMPILE AGDA2HS pufferMinimalEncoder #-}
+{-# COMPILE AGDA2HS pufferEncoderForward #-}
 {-# COMPILE AGDA2HS encoderForward #-}
 {-# COMPILE AGDA2HS poolEntityGradientFrom #-}
 {-# COMPILE AGDA2HS poolEntityGradient #-}
