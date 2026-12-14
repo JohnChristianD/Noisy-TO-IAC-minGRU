@@ -1570,18 +1570,14 @@ listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
-listAtFixedFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int -> Int
+listAtFixedFrom : Nat -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
-listAtFixedFrom stream fallback (value ∷ values)
-  with stream
-... | NatRangeDone = value
-... | NatRangeYield _ indices =
-  listAtFixedFrom (indices .force) fallback values
+listAtFixedFrom zero _ (value ∷ values) = value
+listAtFixedFrom (suc index) fallback (value ∷ values) =
+  listAtFixedFrom index fallback values
 
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed index fallback values =
-  listAtFixedFrom (natRange index) fallback values
+listAtFixed = listAtFixedFrom
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
