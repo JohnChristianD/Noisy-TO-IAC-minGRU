@@ -68,10 +68,14 @@ hsLog1pDouble = log1p
 natLeBool : Nat -> Nat -> Bool
 natLeBool left right = not (right < left)
 
+dropLastNat : List Nat -> List Nat
+dropLastNat [] = []
+dropLastNat (_ ∷ []) = []
+dropLastNat (value ∷ rest@(_ ∷ _)) = value ∷ dropLastNat rest
+
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom start count =
-  if count == zero then []
-  else Haskell.Prelude.enumFromTo start (start + (Agda.Builtin.Nat._-_ count 1))
+  dropLastNat (Haskell.Prelude.enumFromTo start (start + count))
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
@@ -1488,11 +1492,15 @@ listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
+listAtFixedFrom : List Nat -> Int -> List Int -> Int
+listAtFixedFrom _ fallback [] = fallback
+listAtFixedFrom [] _ (value ∷ _) = value
+listAtFixedFrom (_ ∷ indices) fallback (_ ∷ values) =
+  listAtFixedFrom indices fallback values
+
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed _ fallback [] = fallback
-listAtFixed index fallback (value ∷ values) =
-  if index == zero then value
-  else listAtFixed (Agda.Builtin.Nat._-_ index 1) fallback values
+listAtFixed index fallback values =
+  listAtFixedFrom (natRange index) fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
@@ -2247,12 +2255,16 @@ addIntVectors _ [] = []
 addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
+addAtFixedFrom : List Nat -> Int -> List Int -> List Int
+addAtFixedFrom _ _ [] = []
+addAtFixedFrom [] amount (value ∷ values) =
+  fixedAdd value amount ∷ values
+addAtFixedFrom (_ ∷ indices) amount (value ∷ values) =
+  value ∷ addAtFixedFrom indices amount values
+
 addAtFixed : Nat -> Int -> List Int -> List Int
-addAtFixed _ _ [] = []
-addAtFixed index amount (value ∷ values) =
-  if index == zero
-    then fixedAdd value amount ∷ values
-    else value ∷ addAtFixed (Agda.Builtin.Nat._-_ index 1) amount values
+addAtFixed index amount values =
+  addAtFixedFrom (natRange index) amount values
 
 linearBackwardInputs :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
