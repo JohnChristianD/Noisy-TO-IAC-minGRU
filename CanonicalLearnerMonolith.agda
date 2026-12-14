@@ -206,6 +206,12 @@ data NatRangeStream (@0 i : Size) : Set where
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
 
+natRangeStreamTail :
+  ∀ {@0 i : Size} → Nat → Nat →
+    {@0 j : Size< i} → NatRangeStream j
+natRangeStreamTail start count {j} =
+  natRangeStreamFrom {j} start count
+
 natRangeStreamFrom :
   ∀ {@0 i : Size} → Nat → Nat → NatRangeStream i
 natRangeStreamFrom start count =
@@ -214,10 +220,9 @@ natRangeStreamFrom start count =
       split2 dupNat start (λ current next →
         NatRangeCons current
           (λ _ → delay
-            (natRangeStreamFrom (suc next)
+            (natRangeStreamTail (suc next)
               ((countTail - 1) {{falseEvidence countPositive}})
             )
-          )
       )
   )
 
