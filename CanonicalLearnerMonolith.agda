@@ -2127,24 +2127,18 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
 optimizerNoiseStreamFromIndices :
-  ∀ {@0 n : Nat} → Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat ->
-  NatRangeStream n -> List Int
-optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block stream
-  with stream
-... | NatRangeDone = []
-... | NatRangeYield _ rest1
-  with (rest1 .force)
-... | NatRangeDone =
+  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block zero = []
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block (suc zero) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-... | NatRangeYield _ rest2
-  with (rest2 .force)
-... | NatRangeDone =
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (suc (suc zero)) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-... | NatRangeYield _ rest3
-  with (rest3 .force)
-... | NatRangeDone =
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (suc (suc (suc zero))) =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-... | NatRangeYield _ rest4 =
+optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
+  (suc (suc (suc (suc count)))) =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2157,14 +2151,14 @@ optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block stre
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
       (optimizerNoiseStreamFromIndices
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) (rest4 .force))
+        (suc blockTail) count)
   )))))))
+
 
 optimizerNoiseStreamFrom :
   Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
 optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block count =
-  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
-    (natRange count)
+  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block count
 {-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
 
 optimizerNoiseStream :
