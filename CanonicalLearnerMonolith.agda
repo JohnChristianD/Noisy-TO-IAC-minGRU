@@ -3510,10 +3510,14 @@ matrixMeanValuesFromIndices :
 matrixMeanValuesFromIndices zero _ = []
 matrixMeanValuesFromIndices (suc count) state =
   withAffPair state (λ seed indexFanIn →
-    withAffPair indexFanIn (λ index fanIn →
-      uniformInitValue seed index fanIn ∷
-      matrixMeanValuesFromIndices count
-        (MkAffPair seed (MkAffPair (suc index) fanIn))))
+    split2 dupInt seed (λ seedForValue seedForNext →
+      withAffPair indexFanIn (λ index fanIn →
+        split2 dupNat index (λ indexForValue indexForNext →
+          split2 dupNat fanIn (λ fanInForValue fanInForNext →
+            uniformInitValue seedForValue indexForValue fanInForValue ∷
+            matrixMeanValuesFromIndices count
+              (MkAffPair seedForNext
+                (MkAffPair (suc indexForNext) fanInForNext))))))
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
