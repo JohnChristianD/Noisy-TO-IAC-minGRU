@@ -4810,8 +4810,8 @@ module ReflectionAudit where
           else typeError
             (strErr "Constructor is absent from its reflected datatype: " ∷
              strErr (primShowQName ctor) ∷ [])
-      checkOwner (record-type constructor _) =
-        if primQNameEquality ctor constructor
+      checkOwner (record-type recordCtor _) =
+        if primQNameEquality ctor recordCtor
           then returnTC tt
           else typeError
             (strErr "Constructor is absent from its reflected record: " ∷
