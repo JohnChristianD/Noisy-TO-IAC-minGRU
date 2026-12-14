@@ -222,6 +222,12 @@ natRangeFrom = natRangeStreamFrom
 natRange : (count : Nat) → NatRangeStream count
 natRange = natRangeFrom zero
 
+natPred : Nat → Nat
+natPred zero = zero
+natPred (suc n) = n
+
+{-# COMPILE AGDA2HS natPred #-}
+
 
 -- Native Double is isolated behind the two transcendental fallbacks.
 hsExpDouble : Double -> Double
@@ -3361,14 +3367,14 @@ sparseMaskBuild seed layer index slotCount selectedCount
   (NatRangeYield _ slots) =
   if selectedCount == zero then
     sparseMaskDropResult
-      (sparseMaskBuild seed layer (suc index) (slotCount - 1)
+      (sparseMaskBuild seed layer (suc index) (natPred slotCount)
         zero (slots .force))
   else
     let keep = sparseMaskKeepNext seed layer index slotCount selectedCount
         nextSelectedCount =
           if keep then selectedCount - 1 else selectedCount
     in sparseMaskWrapResult keep
-         (sparseMaskBuild seed layer (suc index) (slotCount - 1)
+         (sparseMaskBuild seed layer (suc index) (natPred slotCount)
            nextSelectedCount (slots .force))
 
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
