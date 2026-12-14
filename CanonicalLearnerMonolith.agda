@@ -1385,8 +1385,13 @@ philoxRounds32From stream key0 key1 round counter
   with stream
 ... | NatRangeDone = counter
 ... | NatRangeYield _ rounds =
-  philoxRounds32From (rounds .force) key0 key1 (suc round)
-    (philoxRound32 key0 key1 round counter)
+  split2 dupNat (word32Nat key0) (λ key0ForRound key0ForNext →
+    split2 dupNat (word32Nat key1) (λ key1ForRound key1ForNext →
+      split2 dupNat round (λ roundForStep roundForNext →
+        philoxRounds32From (rounds .force)
+          (word32 key0ForNext) (word32 key1ForNext) (suc roundForNext)
+          (philoxRound32 (word32 key0ForRound)
+            (word32 key1ForRound) roundForStep counter))))
 
 philoxRounds32 :
   Nat -> Word -> Word -> Nat ->
