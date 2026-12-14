@@ -2471,12 +2471,11 @@ poolFeature feature
     (listAtFixed feature fixedZero firstOutput) zero
 
 poolFeaturesFrom :
-  ∀ {@0 n : Nat} →
-  NatRangeStream n -> List PufferEntityCache -> List Int × List Nat
-poolFeaturesFrom NatRangeDone _ = [] , []
-poolFeaturesFrom (NatRangeYield feature features) entities =
+  Nat -> Nat -> List PufferEntityCache -> List Int × List Nat
+poolFeaturesFrom feature zero entities = [] , []
+poolFeaturesFrom feature (suc count) entities =
   withPair (poolFeature feature entities) (λ value winner ->
-    withPair (poolFeaturesFrom (features .force) entities)
+    withPair (poolFeaturesFrom (suc feature) count entities)
       (λ values winners ->
         (value ∷ values , winner ∷ winners)))
 
@@ -2485,7 +2484,7 @@ pufferMinimalEncoder :
 pufferMinimalEncoder params noise observation hiddenWidth =
   let entities = pufferEntityCaches params noise hiddenWidth
         (pufferEntityInputs observation)
-  in fst (poolFeaturesFrom (networkRange hiddenWidth) entities)
+  in fst (poolFeaturesFrom zero hiddenWidth entities)
 
 pufferEncoderForward :
   List ParamState -> NetworkShape -> List Int -> List Int ->
@@ -2494,7 +2493,7 @@ pufferEncoderForward params shape noise observation =
   let entities = pufferEntityCaches params noise
         (networkHiddenDim shape) (pufferEntityInputs observation)
   in withPair
-       (poolFeaturesFrom (networkRange (networkHiddenDim shape)) entities)
+       (poolFeaturesFrom zero (networkHiddenDim shape) entities)
        (λ output winners ->
          output , PufferEncoderCache entities winners)
 
