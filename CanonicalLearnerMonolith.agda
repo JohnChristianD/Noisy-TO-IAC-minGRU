@@ -5464,6 +5464,15 @@ module ReflectionAudit where
         then auditValType t && auditValTypeArgs es
         else auditValTypeArgs es
 
+    isLevelTypeDomain : Term -> Bool
+    isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
+    isLevelTypeDomain _ = False
+
+    isDataTypeParameterDomain : Term -> Bool
+    isDataTypeParameterDomain (agda-sort (Refl.lit zero)) = True
+    isDataTypeParameterDomain (agda-sort (Refl.set _)) = True
+    isDataTypeParameterDomain _ = False
+
     isUniverseLevelFieldArgument : List Nat -> Term -> Bool
     isUniverseLevelFieldArgument levels (var index []) = natMem index levels
     isUniverseLevelFieldArgument _ ty = isUniverseLevelTerm ty
@@ -5617,11 +5626,7 @@ module ReflectionAudit where
       isUniverseLevelForSet0 levels level &&
       isUniverseLevelForSet0Args levels es
 
-    isLevelTypeDomain : Term -> Bool
-    isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
-    isLevelTypeDomain _ = False
-
-    isSet0DataSort : List Nat -> Refl.Sort -> Bool
+      isSet0DataSort : List Nat -> Refl.Sort -> Bool
     isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
     isSet0DataSort levels (Refl.set level) =
       isUniverseLevelForSet0 levels level
@@ -5649,11 +5654,6 @@ module ReflectionAudit where
   typeParameterCount (Refl.pi _ (Refl.abs _ cod)) =
     suc (typeParameterCount cod)
   typeParameterCount _ = zero
-
-  isDataTypeParameterDomain : Term -> Bool
-  isDataTypeParameterDomain (agda-sort (Refl.lit zero)) = True
-  isDataTypeParameterDomain (agda-sort (Refl.set _)) = True
-  isDataTypeParameterDomain _ = False
 
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
