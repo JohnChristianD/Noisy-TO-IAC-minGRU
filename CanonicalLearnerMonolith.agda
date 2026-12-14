@@ -71,7 +71,7 @@ natLeBool left right = not (right < left)
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom start count =
   if count == zero then []
-  else Haskell.Prelude.enumFromTo start (start + monusNat count 1)
+  else Haskell.Prelude.enumFromTo start (start + Agda.Builtin.Nat._-_ count 1)
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
@@ -1492,7 +1492,7 @@ listAtFixed : Nat -> Int -> List Int -> Int
 listAtFixed _ fallback [] = fallback
 listAtFixed index fallback (value ∷ values) =
   if index == zero then value
-  else listAtFixed (monusNat index 1) fallback values
+  else listAtFixed (Agda.Builtin.Nat._-_ index 1) fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
@@ -2252,7 +2252,7 @@ addAtFixed _ _ [] = []
 addAtFixed index amount (value ∷ values) =
   if index == zero
     then fixedAdd value amount ∷ values
-    else value ∷ addAtFixed (monusNat index 1) amount values
+    else value ∷ addAtFixed (Agda.Builtin.Nat._-_ index 1) amount values
 
 linearBackwardInputs :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
