@@ -2696,6 +2696,8 @@ minGruForwardUnits
                     (nextForState ∷ nextStates , output ∷ outputs))))
 minGruForwardUnits _ _ _ _ _ = [] , []
 
+{-# COMPILE AGDA2HS minGruForwardUnits #-}
+
 minGruLayerForward :
   List ParamState -> NetworkShape -> List Int -> Nat ->
   List Int -> List Int ->
