@@ -1459,19 +1459,19 @@ appendList [] ys = ys
 appendList (x ∷ xs) ys = x ∷ appendList xs ys
 
 listZerosFixed : Nat -> List Int
-listZerosFixed zero = []
-listZerosFixed (suc count) = fixedZero ∷ listZerosFixed count
+listZerosFixed count = Haskell.Prelude.replicateNat count fixedZero
 
 listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed zero fallback [] = fallback
-listAtFixed zero _ (value ∷ _) = value
-listAtFixed (suc _) fallback [] = fallback
-listAtFixed (suc index) fallback (_ ∷ values) =
-  listAtFixed index fallback values
+listAtFixed index fallback values =
+  listAtFixedAfterDrop fallback (Haskell.Prelude.dropNat index values)
+
+listAtFixedAfterDrop : Int -> List Int -> Int
+listAtFixedAfterDrop fallback [] = fallback
+listAtFixedAfterDrop _ (value ∷ _) = value
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
@@ -1579,27 +1579,21 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
 networkRangeFrom : Nat -> Nat -> List Nat
-networkRangeFrom _ zero = []
-networkRangeFrom start (suc count) =
-  start ∷ networkRangeFrom (suc start) count
+networkRangeFrom start count =
+  Haskell.Prelude.takeNat count
+    (Haskell.Prelude.enumFromTo start (start + count))
 
 networkRange : Nat -> List Nat
 networkRange count = networkRangeFrom zero count
 
 networkReplicate : Nat -> Int -> List Int
-networkReplicate zero _ = []
-networkReplicate (suc count) value =
-  value ∷ networkReplicate count value
+networkReplicate = Haskell.Prelude.replicateNat
 
 networkReplicateNat : Nat -> Nat -> List Nat
-networkReplicateNat zero _ = []
-networkReplicateNat (suc count) value =
-  value ∷ networkReplicateNat count value
+networkReplicateNat = Haskell.Prelude.replicateNat
 
 networkReplicateIntList : Nat -> List Int -> List (List Int)
-networkReplicateIntList zero _ = []
-networkReplicateIntList (suc count) values =
-  values ∷ networkReplicateIntList count values
+networkReplicateIntList = Haskell.Prelude.replicateNat
 
 networkSumNat : List Nat -> Nat
 networkSumNat [] = zero
