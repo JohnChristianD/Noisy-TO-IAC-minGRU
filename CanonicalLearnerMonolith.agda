@@ -4817,7 +4817,7 @@ module ReflectionAudit where
     isCopyableDataTypeArgs : List (Arg Term) -> Bool
     isCopyableDataTypeArgs [] = True
     isCopyableDataTypeArgs (arg _ ty ∷ es) =
-      (isSortOrLevel ty || isCopyableDataType ty) &&
+      (isUniverseLevelTerm ty || isCopyableDataType ty) &&
       isCopyableDataTypeArgs es
 
   isCopyableDomain : Arg Refl.Type -> Bool
@@ -5474,7 +5474,7 @@ module ReflectionAudit where
     isCopyableDataFieldTypeArgs : Name -> List Nat -> List (Arg Term) -> Bool
     isCopyableDataFieldTypeArgs _ _ [] = True
     isCopyableDataFieldTypeArgs owner params (arg _ ty ∷ es) =
-      (isSortOrLevel ty || isUniverseLevelTerm ty ||
+      (isUniverseLevelTerm ty ||
        isCopyableDataFieldType owner params ty) &&
       isCopyableDataFieldTypeArgs owner params es
 
@@ -5483,16 +5483,20 @@ module ReflectionAudit where
       Type parameters are tracked by de Bruijn index; erased proofs are not
       runtime fields, while function-valued fields fail closed.
     -}
-    auditCopyableDataFields : Name -> List Nat -> Refl.Type -> Bool
-    auditCopyableDataFields owner params
+    auditCopyableDataFields : Name -> Nat -> List Nat -> Refl.Type -> Bool
+    auditCopyableDataFields owner (suc parameters) params
+      (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+        auditCopyableDataFields owner parameters
+          (if isDataTypeParameterDomain dom then zero ∷ shiftIdxs params
+           else shiftIdxs params)
+          cod
+    auditCopyableDataFields owner zero params
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
-        if isSortOrLevel dom
-          then auditCopyableDataFields owner (zero ∷ shiftIdxs params) cod
-        else if isErasedDomain (arg info dom)
-          then auditCopyableDataFields owner (shiftIdxs params) cod
+        if isErasedDomain (arg info dom)
+          then auditCopyableDataFields owner zero (shiftIdxs params) cod
         else isCopyableDataFieldType owner params dom &&
-             auditCopyableDataFields owner (shiftIdxs params) cod
-    auditCopyableDataFields _ _ _ = True
+             auditCopyableDataFields owner zero (shiftIdxs params) cod
+    auditCopyableDataFields _ _ _ _ = True
 
     refsValType : Term -> List Name
     refsValType (var _ es) = refsTypeArgs es
@@ -5570,23 +5574,83 @@ module ReflectionAudit where
         (Refl.abs "x" (def (quote Int) []))) ≡ False
   functionValuedFieldIsNotData = refl
 
-  isSet0DataSig : Refl.Type -> Bool
-  isSet0DataSig (agda-sort s) = isZeroSort s
-  isSet0DataSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-    (isSet0Sort dom || auditValType dom) && isSet0DataSig cod
-  isSet0DataSig _ = False
+  @0 typeValuesAreNotReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (agda-sort (Refl.lit zero)) ∷ [])) ≡ False
+  typeValuesAreNotReusableData = refl
 
-  validateCopyableDataConstructors : Name -> List Name -> TC ⊤
-  validateCopyableDataConstructors _ [] = returnTC tt
-  validateCopyableDataConstructors owner (ctor ∷ ctors) =
+  {-
+    Universe-polymorphic containers may be instantiated at Set0. Track only
+    explicit Level binders and accept result levels built from those binders
+    using lzero and level join; lsuc cannot produce a Set0 instance.
+  -}
+  isUniverseLevelForSet0 : List Nat -> Term -> Bool
+  isUniverseLevelForSet0 levels (var index es) =
+    natMem index levels && isUniverseLevelForSet0Args levels es
+  isUniverseLevelForSet0 levels (def nm es) =
+    (primQNameEquality nm (quote lzero) ||
+     primQNameEquality nm (quote _⊔_)) &&
+    isUniverseLevelForSet0Args levels es
+  isUniverseLevelForSet0 _ _ = False
+
+  isUniverseLevelForSet0Args : List Nat -> List (Arg Term) -> Bool
+  isUniverseLevelForSet0Args _ [] = True
+  isUniverseLevelForSet0Args levels (arg _ level ∷ es) =
+    isUniverseLevelForSet0 levels level &&
+    isUniverseLevelForSet0Args levels es
+
+  isLevelTypeDomain : Term -> Bool
+  isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
+  isLevelTypeDomain _ = False
+
+  isSet0DataSort : List Nat -> Refl.Sort -> Bool
+  isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
+  isSet0DataSort levels (Refl.set level) =
+    isUniverseLevelForSet0 levels level
+  isSet0DataSort _ _ = False
+
+  isSet0DataDomain : List Nat -> Term -> Bool
+  isSet0DataDomain levels (agda-sort sort) = isSet0DataSort levels sort
+  isSet0DataDomain _ dom = auditValType dom
+
+  isSet0DataSigWith : List Nat -> Refl.Type -> Bool
+  isSet0DataSigWith levels (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+    isSet0DataDomain levels dom &&
+    isSet0DataSigWith
+      (if isLevelTypeDomain dom then zero ∷ shiftIdxs levels
+       else shiftIdxs levels)
+      cod
+  isSet0DataSigWith levels (agda-sort sort) =
+    isSet0DataSort levels sort
+  isSet0DataSigWith _ _ = False
+
+  isSet0DataSig : Refl.Type -> Bool
+  isSet0DataSig = isSet0DataSigWith []
+
+  typeParameterCount : Refl.Type -> Nat
+  typeParameterCount (Refl.pi _ (Refl.abs _ cod)) =
+    suc (typeParameterCount cod)
+  typeParameterCount _ = zero
+
+  isDataTypeParameterDomain : Term -> Bool
+  isDataTypeParameterDomain (agda-sort (Refl.lit zero)) = True
+  isDataTypeParameterDomain (agda-sort (Refl.set _)) = True
+  isDataTypeParameterDomain _ = False
+
+  validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
+  validateCopyableDataConstructors _ _ [] = returnTC tt
+  validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
     if not (isAllowedDataCon ctor)
       then typeError
         (strErr "Reusable type has an unlisted constructor: " ∷
          strErr (primShowQName ctor) ∷ [])
     else Refl.withReconstructed True (getType ctor)
       >>=TC \ ty ->
-        if auditStrictlyPositive owner ty && auditCopyableDataFields owner [] ty
-          then validateCopyableDataConstructors owner ctors
+        if auditStrictlyPositive owner ty &&
+           auditCopyableDataFields owner parameters [] ty
+          then validateCopyableDataConstructors owner parameters ctors
           else typeError
             (strErr "Reusable type has a non-Data or non-positive field: " ∷
              strErr (primShowQName ctor) ∷ [])
@@ -5601,13 +5665,13 @@ module ReflectionAudit where
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if isSet0DataSig ty
-              then validateCopyableDataConstructors fn cs
+              then validateCopyableDataConstructors fn (typeParameterCount ty) cs
               else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if isSet0DataSig ty
-              then validateCopyableDataConstructors fn (ctor ∷ [])
+              then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
               else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition axiom =
         Refl.withReconstructed True (getType fn)
