@@ -202,7 +202,6 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 -- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
 mutual
   record NatRangeStream (@0 i : Size) : Set where
-    coinductive
     constructor MkNatRangeStream
     field
       unconsNatRange : NatRangeStep i
