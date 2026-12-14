@@ -1465,13 +1465,13 @@ listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
-listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed index fallback values =
-  listAtFixedAfterDrop fallback (Haskell.Prelude.dropNat index values)
-
 listAtFixedAfterDrop : Int -> List Int -> Int
 listAtFixedAfterDrop fallback [] = fallback
 listAtFixedAfterDrop _ (value ∷ _) = value
+
+listAtFixed : Nat -> Int -> List Int -> Int
+listAtFixed index fallback values =
+  listAtFixedAfterDrop fallback (Haskell.Prelude.dropNat index values)
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
