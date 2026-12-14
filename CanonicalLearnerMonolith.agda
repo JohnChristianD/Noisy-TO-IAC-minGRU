@@ -203,6 +203,7 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 mutual
   record NatRangeStream (@0 i : Size) : Set where
     constructor MkNatRangeStream
+    coinductive
     field
       unconsNatRange : NatRangeStep i
 
