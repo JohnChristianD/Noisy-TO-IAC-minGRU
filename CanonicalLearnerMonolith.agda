@@ -2328,17 +2328,15 @@ addIntVectors _ [] = []
 addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
-addAtFixedFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int -> List Int
+addAtFixedFrom : Nat -> Int -> List Int -> List Int
 addAtFixedFrom _ _ [] = []
-addAtFixedFrom stream amount (value ∷ values) with stream
-... | NatRangeDone = fixedAdd value amount ∷ values
-... | NatRangeYield _ indices =
-  value ∷ addAtFixedFrom (indices .force) amount values
+addAtFixedFrom zero amount (value ∷ values) =
+  fixedAdd value amount ∷ values
+addAtFixedFrom (suc index) amount (value ∷ values) =
+  value ∷ addAtFixedFrom index amount values
 
 addAtFixed : Nat -> Int -> List Int -> List Int
-addAtFixed index amount values =
-  addAtFixedFrom (natRange index) amount values
+addAtFixed = addAtFixedFrom
 
 linearBackwardInputs :
   List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
