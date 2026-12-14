@@ -294,9 +294,9 @@ fixedIntegerSqrt :
   ∀ {@0 i : Size} → NatRangeStream i -> Integer -> Integer -> Integer
 fixedIntegerSqrt {i} stream value estimate with stream
 ... | NatRangeDone = estimate
-... | NatRangeYield _ steps =
+... | NatRangeYield {i = k} _ steps =
   let nextEstimate = quot (estimate + quot value estimate) 2
-      recur : ∀ {@0 j : Size< i} → Integer
+      recur : ∀ {@0 j : Size< k} → Integer
       recur {j} =
         fixedIntegerSqrt {i = j} (steps .force {j = j}) value nextEstimate
   in if estimate <= nextEstimate then estimate else recur
