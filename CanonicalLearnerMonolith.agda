@@ -147,16 +147,39 @@ postulate
 dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
 
 
-natRangeFromList : Nat -> List Nat -> List Nat
-natRangeFromList _ [] = []
-natRangeFromList current (_ ∷ rest) =
-  current ∷ natRangeFromList (suc current) rest
+-- A finite, productive Nat spine. Thunk is unboxed by Agda2HS.
+data NatRangeStream (@0 i : Size) : Set where
+  NatRangeNil : NatRangeStream i
+  NatRangeCons : Nat -> (⊤ → Thunk NatRangeStream i) -> NatRangeStream i
 
-natRangeFrom : Nat -> Nat -> List Nat
+{-# COMPILE AGDA2HS NatRangeStream #-}
+
+natRangeStreamFrom :
+  ∀ {@0 i : Size} → Nat → Nat → NatRangeStream i
+natRangeStreamFrom start count =
+  split2 dupNat count (λ countGuard countTail →
+    if countGuard < 1 then NatRangeNil else λ {{countPositive}} →
+      split2 dupNat start (λ current next →
+        NatRangeCons current
+          (λ _ → λ where
+            .Thunk.force →
+              natRangeStreamFrom (suc next)
+                ((countTail - 1) {{falseEvidence countPositive}})
+          )
+      )
+  )
+
+natRangeStreamToList :
+  ∀ {@0 i : Size} → NatRangeStream i → List Nat
+natRangeStreamToList NatRangeNil = []
+natRangeStreamToList (NatRangeCons current rest) =
+  current ∷ natRangeStreamToList (force (rest tt))
+
+natRangeFrom : Nat → Nat → List Nat
 natRangeFrom start count =
-  natRangeFromList start (enumFromTo 1 count)
+  natRangeStreamToList (natRangeStreamFrom start count)
 
-natRange : Nat -> List Nat
+natRange : Nat → List Nat
 natRange = natRangeFrom zero
 
 {-# COMPILE AGDA2HS natLeBool #-}
@@ -193,6 +216,22 @@ dupBoolSpec x = refl
 {-# COMPILE AGDA2HS dupInteger #-}
 {-# COMPILE AGDA2HS dupNat #-}
 {-# COMPILE AGDA2HS dupBool #-}
+
+-- One generic affine split; caller supplies a duplicator for a permitted scalar.
+withPair : ∀ {a b c : Set} -> (a × b) -> (a -> b -> c) -> c
+withPair (x , y) k = k x y
+
+split2 :
+  ∀ {a b : Set} ->
+  (a -> a × a) -> a -> (a -> a -> b) -> b
+split2 duplicate x k = withPair (duplicate x) k
+
+falseEvidence : ∀ {b : Bool} → @0 (b ≡ False) → IsFalse b
+falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
+
+{-# COMPILE AGDA2HS withPair #-}
+{-# COMPILE AGDA2HS split2 #-}
+
 
 -- Native Double is isolated behind the two transcendental fallbacks.
 hsExpDouble : Double -> Double
@@ -1227,18 +1266,6 @@ canonicalLearnerSemantics : CanonicalLearnerSemantics
 canonicalLearnerSemantics =
   mkCanonicalLearnerSemantics qStepStationary qStepSmn
 
-
--- One generic affine split; caller supplies a duplicator for a permitted scalar.
-withPair : ∀ {a b c : Set} -> (a × b) -> (a -> b -> c) -> c
-withPair (x , y) k = k x y
-
-split2 :
-  ∀ {a b : Set} ->
-  (a -> a × a) -> a -> (a -> a -> b) -> b
-split2 duplicate x k = withPair (duplicate x) k
-
-falseEvidence : ∀ {b : Bool} → @0 (b ≡ False) → IsFalse b
-falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 
 @0 split2Spec :
   ∀ {@0 a b : Set}
@@ -3884,6 +3911,10 @@ learnerBendManifest = record
       ∷ quote hsLog1pDouble
       ∷ quote sqrt
       ∷ quote Haskell.Prelude.wordToInteger
+      -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
+      ∷ quote Haskell.Prim.Thunk.Thunk
+      ∷ quote Haskell.Prim.Thunk.delay
+      ∷ quote Haskell.Prim.Thunk.force
       ∷ quote primFloatTimes
       ∷ quote primFloatMinus
       ∷ quote primFloatNegate
