@@ -2028,18 +2028,17 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim anti =
   in factorizedNoiseRows anti outputFactors inputFactors
 
 modelNoiseLayers :
-  ∀ {@0 n : Nat} →
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
-  NatRangeStream n -> List Int
-modelNoiseLayers _ _ _ _ _ _ _ NatRangeDone = []
-modelNoiseLayers key0 key1 episode stepIndex site shape anti
-  (NatRangeYield layer layers) =
+  Nat -> Nat -> List Int
+modelNoiseLayers key0 key1 episode stepIndex site shape anti layer zero = []
+modelNoiseLayers key0 key1 episode stepIndex site shape anti layer
+  (suc count) =
   appendList
     (factorizedMatrixNoise key0 key1 episode stepIndex
       (site + 2 + layer) (networkHiddenDim shape)
       (3 * networkHiddenDim shape) anti)
     (modelNoiseLayers key0 key1 episode stepIndex site shape anti
-      (layers .force))
+      (suc layer) count)
 
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
@@ -2055,8 +2054,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
           (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
             (networkHiddenDim shape) (networkActionCount shape) anti)
           (modelNoiseLayers key0 key1 episode stepIndex
-            (site + 1) shape anti
-            (networkRange (networkRecurrentLayers shape)))))
+            (site + 1) shape anti zero (networkRecurrentLayers shape))))
   else
     appendList
       (factorizedMatrixNoise key0 key1 episode stepIndex site
@@ -2065,7 +2063,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
         (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
           (networkHiddenDim shape) (networkActionCount shape) anti)
         (modelNoiseLayers key0 key1 episode stepIndex site shape anti
-          (networkRange (networkRecurrentLayers shape))))
+          zero (networkRecurrentLayers shape)))
 
 {-# COMPILE AGDA2HS factorizedNoisePairValue #-}
 {-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
