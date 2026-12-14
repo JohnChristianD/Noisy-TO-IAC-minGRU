@@ -2398,20 +2398,15 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitAtNatAffineFrom :
-  ∀ {@0 n : Nat} → NatRangeStream n ->
-  List Int -> List Int × List Int
+splitAtNatAffineFrom : Nat -> List Int -> List Int × List Int
 splitAtNatAffineFrom _ [] = [] , []
-splitAtNatAffineFrom stream (value ∷ values) with stream
-... | NatRangeDone = [] , value ∷ values
-... | NatRangeYield _ indices =
-  let (front , back) =
-        splitAtNatAffineFrom (indices .force) values
-  in (value ∷ front , back)
+splitAtNatAffineFrom zero values = [] , values
+splitAtNatAffineFrom (suc width) (value ∷ values) =
+  withPair (splitAtNatAffineFrom width values)
+    (λ front back → (value ∷ front , back))
 
 splitAtNatAffine : Nat -> List Int -> List Int × List Int
-splitAtNatAffine width values =
-  splitAtNatAffineFrom (natRange width) values
+splitAtNatAffine = splitAtNatAffineFrom
 
 {-# COMPILE AGDA2HS splitAtNatAffine #-}
 
