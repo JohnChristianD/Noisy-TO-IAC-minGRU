@@ -2844,12 +2844,13 @@ minGruSequenceQValues :
 minGruSequenceQValues params shape frames firstAction actionCount =
   withPair
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-    (λ _ (_ , output) ->
-      withPair (splitLastMinGruFrame frames)
-        (λ _ lastFrame ->
-          withMinGruFrame lastFrame (λ _ noise ->
-            minGruDecodeActions params shape noise output
-              firstAction actionCount)))
+    (λ where
+      _ (_ , output) →
+        withPair (splitLastMinGruFrame frames)
+          (λ _ lastFrame →
+            withMinGruFrame lastFrame (λ _ noise →
+              minGruDecodeActions params shape noise output
+                firstAction actionCount)))
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
