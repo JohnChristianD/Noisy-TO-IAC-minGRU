@@ -1374,7 +1374,7 @@ philoxRounds32From :
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
 philoxRounds32From NatRangeDone _ _ _ counter = counter
-philoxRounds32From (NatRangeYield {@0 count = count} _ remaining) key0 key1 round counter =
+philoxRounds32From (NatRangeYield {count = count} _ remaining) key0 key1 round counter =
   split2 dupNat (word32Nat key0) (λ key0ForRound key0ForNext →
     split2 dupNat (word32Nat key1) (λ key1ForRound key1ForNext →
       split2 dupNat round (λ roundForStep roundForNext →
