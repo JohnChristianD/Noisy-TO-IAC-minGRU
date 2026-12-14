@@ -5586,45 +5586,46 @@ module ReflectionAudit where
     explicit Level binders and accept result levels built from those binders
     using lzero and level join; lsuc cannot produce a Set0 instance.
   -}
-  isUniverseLevelForSet0 : List Nat -> Term -> Bool
-  isUniverseLevelForSet0 levels (var index es) =
-    natMem index levels && isUniverseLevelForSet0Args levels es
-  isUniverseLevelForSet0 levels (def nm es) =
-    (primQNameEquality nm (quote lzero) ||
-     primQNameEquality nm (quote _⊔_)) &&
-    isUniverseLevelForSet0Args levels es
-  isUniverseLevelForSet0 _ _ = False
+  mutual
+    isUniverseLevelForSet0 : List Nat -> Term -> Bool
+    isUniverseLevelForSet0 levels (var index es) =
+      natMem index levels && isUniverseLevelForSet0Args levels es
+    isUniverseLevelForSet0 levels (def nm es) =
+      (primQNameEquality nm (quote lzero) ||
+       primQNameEquality nm (quote _⊔_)) &&
+      isUniverseLevelForSet0Args levels es
+    isUniverseLevelForSet0 _ _ = False
 
-  isUniverseLevelForSet0Args : List Nat -> List (Arg Term) -> Bool
-  isUniverseLevelForSet0Args _ [] = True
-  isUniverseLevelForSet0Args levels (arg _ level ∷ es) =
-    isUniverseLevelForSet0 levels level &&
-    isUniverseLevelForSet0Args levels es
+    isUniverseLevelForSet0Args : List Nat -> List (Arg Term) -> Bool
+    isUniverseLevelForSet0Args _ [] = True
+    isUniverseLevelForSet0Args levels (arg _ level ∷ es) =
+      isUniverseLevelForSet0 levels level &&
+      isUniverseLevelForSet0Args levels es
 
-  isLevelTypeDomain : Term -> Bool
-  isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
-  isLevelTypeDomain _ = False
+    isLevelTypeDomain : Term -> Bool
+    isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
+    isLevelTypeDomain _ = False
 
-  isSet0DataSort : List Nat -> Refl.Sort -> Bool
-  isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
-  isSet0DataSort levels (Refl.set level) =
-    isUniverseLevelForSet0 levels level
-  isSet0DataSort _ _ = False
+    isSet0DataSort : List Nat -> Refl.Sort -> Bool
+    isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
+    isSet0DataSort levels (Refl.set level) =
+      isUniverseLevelForSet0 levels level
+    isSet0DataSort _ _ = False
 
-  isSet0DataDomain : List Nat -> Term -> Bool
-  isSet0DataDomain levels (agda-sort sort) = isSet0DataSort levels sort
-  isSet0DataDomain _ dom = auditValType dom
+    isSet0DataDomain : List Nat -> Term -> Bool
+    isSet0DataDomain levels (agda-sort sort) = isSet0DataSort levels sort
+    isSet0DataDomain _ dom = auditValType dom
 
-  isSet0DataSigWith : List Nat -> Refl.Type -> Bool
-  isSet0DataSigWith levels (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-    isSet0DataDomain levels dom &&
-    isSet0DataSigWith
-      (if isLevelTypeDomain dom then zero ∷ shiftIdxs levels
-       else shiftIdxs levels)
-      cod
-  isSet0DataSigWith levels (agda-sort sort) =
-    isSet0DataSort levels sort
-  isSet0DataSigWith _ _ = False
+    isSet0DataSigWith : List Nat -> Refl.Type -> Bool
+    isSet0DataSigWith levels (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+      isSet0DataDomain levels dom &&
+      isSet0DataSigWith
+        (if isLevelTypeDomain dom then zero ∷ shiftIdxs levels
+         else shiftIdxs levels)
+        cod
+    isSet0DataSigWith levels (agda-sort sort) =
+      isSet0DataSort levels sort
+    isSet0DataSigWith _ _ = False
 
   isSet0DataSig : Refl.Type -> Bool
   isSet0DataSig = isSet0DataSigWith []
