@@ -4820,6 +4820,11 @@ module ReflectionAudit where
       (isUniverseLevelTerm ty || isCopyableDataType ty) &&
       isCopyableDataTypeArgs es
 
+    isUniverseLevelTerm : Term -> Bool
+    isUniverseLevelTerm (def nm _) =
+      nameMember nm (trustedUniverses learnerBendManifest)
+    isUniverseLevelTerm _ = False
+
   isCopyableDomain : Arg Refl.Type -> Bool
   isCopyableDomain (arg _ ty) = isCopyableDataType ty
 
@@ -4942,10 +4947,6 @@ module ReflectionAudit where
     Universe constructors occur in reflected type applications, not as
     live runtime values. Their heads are restricted by trustedUniverses.
   -}
-  isUniverseLevelTerm : Term -> Bool
-  isUniverseLevelTerm (def nm _) = trustedUniverse nm
-  isUniverseLevelTerm _ = False
-
   @0 lzeroIsUniverseLevel :
     isUniverseLevelTerm (def (quote Agda.Primitive.lzero) []) ≡ True
   lzeroIsUniverseLevel = refl
