@@ -199,19 +199,19 @@ falseEvidence refl = Haskell.Prelude.IsFalse.itsFalse
 {-# COMPILE AGDA2HS withPair #-}
 {-# COMPILE AGDA2HS split2 #-}
 
--- A finite, productive Nat spine. The erased length index proves
--- finite consumption; Thunk keeps the extracted Haskell tail lazy.
-data NatRangeStream (@0 i : Size) : (@0 count : Nat) → Set where
-  NatRangeDone : NatRangeStream i zero
+-- A finite, productive Nat spine. Its erased length index proves
+-- finite consumption; the unboxed Thunk keeps the extracted tail lazy.
+data NatRangeStream : (@0 count : Nat) → Set where
+  NatRangeDone : NatRangeStream zero
   NatRangeYield :
     ∀ {@0 count : Nat} →
-    Nat → Thunk (λ _ → NatRangeStream i count) i →
-    NatRangeStream i (suc count)
+    Nat → Thunk (λ _ → NatRangeStream count) ∞ →
+    NatRangeStream (suc count)
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
 
 natRangeStreamFrom :
-  ∀ {@0 i : Size} → Nat → (count : Nat) → NatRangeStream i count
+  Nat → (count : Nat) → NatRangeStream count
 natRangeStreamFrom start zero = NatRangeDone
 natRangeStreamFrom start (suc count) =
   NatRangeYield start
@@ -219,10 +219,10 @@ natRangeStreamFrom start (suc count) =
       .Thunk.force → natRangeStreamFrom (suc start) count
     )
 
-natRangeFrom : Nat → (count : Nat) → NatRangeStream ∞ count
+natRangeFrom : Nat → (count : Nat) → NatRangeStream count
 natRangeFrom = natRangeStreamFrom
 
-natRange : (count : Nat) → NatRangeStream ∞ count
+natRange : (count : Nat) → NatRangeStream count
 natRange = natRangeFrom zero
 
 
@@ -287,7 +287,7 @@ fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
 fixedIntegerSqrt :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Integer -> Integer -> Integer
+  ∀ {@0 n : Nat} → NatRangeStream n -> Integer -> Integer -> Integer
 fixedIntegerSqrt stream value estimate with stream
 ... | NatRangeDone = estimate
 ... | NatRangeYield _ steps =
@@ -1352,7 +1352,7 @@ xorWord32Step32 (acc , (left , (right , place))) _ =
       (leftQuotient , (rightQuotient , place + place)))
 
 xorWord32Steps32From :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n ->
+  ∀ {@0 n : Nat} → NatRangeStream n ->
   Nat × (Nat × (Nat × Nat)) ->
   Nat × (Nat × (Nat × Nat))
 xorWord32Steps32From stream state with stream
@@ -1395,7 +1395,7 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
              (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))))
 
 philoxRounds32From :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Word -> Word -> Nat ->
+  ∀ {@0 n : Nat} → NatRangeStream n -> Word -> Word -> Nat ->
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
 philoxRounds32From stream key0 key1 round counter
@@ -1593,7 +1593,7 @@ listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
 listAtFixedFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Int -> List Int -> Int
+  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
 listAtFixedFrom stream fallback (value ∷ values)
   with stream
@@ -1709,28 +1709,28 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-networkRangeFrom : Nat -> (count : Nat) -> NatRangeStream ∞ count
+networkRangeFrom : Nat -> (count : Nat) -> NatRangeStream count
 networkRangeFrom = natRangeFrom
 
-networkRange : (count : Nat) -> NatRangeStream ∞ count
+networkRange : (count : Nat) -> NatRangeStream count
 networkRange = natRange
 
 networkReplicateIntsFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Int -> List Int
+  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int
 networkReplicateIntsFrom stream value with stream
 ... | NatRangeDone = []
 ... | NatRangeYield _ indices =
   value ∷ networkReplicateIntsFrom (indices .force) value
 
 networkReplicateNatsFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Nat -> List Nat
+  ∀ {@0 n : Nat} → NatRangeStream n -> Nat -> List Nat
 networkReplicateNatsFrom stream value with stream
 ... | NatRangeDone = []
 ... | NatRangeYield _ indices =
   value ∷ networkReplicateNatsFrom (indices .force) value
 
 networkReplicateIntListsFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> List Int -> List (List Int)
+  ∀ {@0 n : Nat} → NatRangeStream n -> List Int -> List (List Int)
 networkReplicateIntListsFrom stream values with stream
 ... | NatRangeDone = []
 ... | NatRangeYield _ indices =
@@ -1956,7 +1956,7 @@ normalPolarTry u v =
        in (True , (fixedMul u factor , fixedMul v factor))
 
 normalPolarAttemptFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n ->
+  ∀ {@0 n : Nat} → NatRangeStream n ->
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
 normalPolarAttemptFrom stream key0 key1 episode stepIndex site baseBlock block
   with stream
@@ -2018,8 +2018,8 @@ factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
 factorizedNoiseFactorsFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} →
-  Int -> Int -> Nat -> Nat -> Nat -> NatRangeStream i n -> List Int
+  ∀ {@0 n : Nat} →
+  Int -> Int -> Nat -> Nat -> Nat -> NatRangeStream n -> List Int
 factorizedNoiseFactorsFrom key0 key1 episode stepIndex site stream
   with stream
 ... | NatRangeDone = []
@@ -2127,7 +2127,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 optimizerNoiseFromWordsFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → Bool -> NatRangeStream i n -> List Word -> List Int
+  ∀ {@0 n : Nat} → Bool -> NatRangeStream n -> List Word -> List Int
 optimizerNoiseFromWordsFrom _ _ [] = []
 optimizerNoiseFromWordsFrom anti stream (word ∷ words)
   with stream
@@ -2161,8 +2161,8 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
 optimizerNoiseStreamFromIndices :
-  ∀ {@0 i : Size} {@0 n : Nat} → Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat ->
-  NatRangeStream i n -> List Int
+  ∀ {@0 n : Nat} → Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat ->
+  NatRangeStream n -> List Int
 optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block stream
   with stream
 ... | NatRangeDone = []
@@ -2377,7 +2377,7 @@ addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
 addAtFixedFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Int -> List Int -> List Int
+  ∀ {@0 n : Nat} → NatRangeStream n -> Int -> List Int -> List Int
 addAtFixedFrom _ _ [] = []
 addAtFixedFrom stream amount (value ∷ values) with stream
 ... | NatRangeDone = fixedAdd value amount ∷ values
@@ -2444,7 +2444,7 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackward #-}
 
 splitAtNatAffineFrom :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n ->
+  ∀ {@0 n : Nat} → NatRangeStream n ->
   List Int -> List Int × List Int
 splitAtNatAffineFrom _ [] = [] , []
 splitAtNatAffineFrom stream (value ∷ values) with stream
@@ -2616,7 +2616,7 @@ encoderBackward params _ noise
     parameterGradient
 
 basisCotangentFromIndices :
-  ∀ {@0 i : Size} {@0 n : Nat} → Nat -> NatRangeStream i n -> Nat -> List Int
+  ∀ {@0 n : Nat} → Nat -> NatRangeStream n -> Nat -> List Int
 basisCotangentFromIndices index stream selected with stream
 ... | NatRangeDone = []
 ... | NatRangeYield _ remaining =
@@ -3260,7 +3260,7 @@ initialParamStates _ _ = []
 
 -- A structural pass computes exact quotient and remainder by twenty.
 divMod20FromStream :
-  ∀ {@0 i : Size} {@0 n : Nat} → NatRangeStream i n -> Nat -> Nat -> Nat × Nat
+  ∀ {@0 n : Nat} → NatRangeStream n -> Nat -> Nat -> Nat × Nat
 divMod20FromStream stream quotient remainder with stream
 ... | NatRangeDone = quotient , remainder
 ... | NatRangeYield _ remaining =
@@ -3511,7 +3511,7 @@ uniformInitValue seed index fanIn =
   in fixedMul centered scale
 
 matrixMeanValuesFromIndices :
-  ∀ {@0 i : Size} {@0 n : Nat} → Int -> Nat -> Nat -> NatRangeStream i n -> List Int
+  ∀ {@0 n : Nat} → Int -> Nat -> Nat -> NatRangeStream n -> List Int
 matrixMeanValuesFromIndices seed index fanIn stream
   with stream
 ... | NatRangeDone = []
