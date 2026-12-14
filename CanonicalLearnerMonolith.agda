@@ -1919,12 +1919,12 @@ normalPolarTry u v =
            factor = fixedSqrtRatio radialScale radius
        in (True , (fixedMul u factor , fixedMul v factor))
 
-normalPolarAttemptFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block zero =
+normalPolarAttemptFromFuel :
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List ⊤ -> Int × Int
+normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block [] =
   fixedZero , fixedZero
-normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block
-  (suc fuel) =
+normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block
+  (_ ∷ fuel) =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1939,8 +1939,14 @@ normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block
           (philoxWord32CenteredFixed (philoxFourthWord words))
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
-     else normalPolarAttemptFrom key0 key1 episode stepIndex site
+     else normalPolarAttemptFromFuel key0 key1 episode stepIndex site
             baseBlock (suc block) fuel
+
+normalPolarAttemptFrom :
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel =
+  normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block
+    (replicateNat fuel tt)
 
 normalPolarAttempt :
   Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
@@ -1948,6 +1954,8 @@ normalPolarAttempt fuel key0 key1 episode stepIndex site baseBlock block =
   normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel
 
 {-# COMPILE AGDA2HS normalPolarTry #-}
+{-# COMPILE AGDA2HS normalPolarAttemptFromFuel #-}
+{-# COMPILE AGDA2HS normalPolarAttemptFrom #-}
 {-# COMPILE AGDA2HS normalPolarAttempt #-}
 
 normalMarsagliaPolarPair :
