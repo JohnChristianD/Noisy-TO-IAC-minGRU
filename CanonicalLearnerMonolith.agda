@@ -4640,7 +4640,7 @@ module ReflectionAudit where
     auditCopyableDataFields owner (suc parameters) typeParams levelParams
       (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
         if isLevelTypeDomain dom
-          then auditCopyableDataFields owner parameters
+          then auditCopyableDataFields owner (suc parameters)
             (shiftIdxs typeParams) (zero ∷ shiftIdxs levelParams) cod
         else if isDataTypeParameterDomain dom
           then auditCopyableDataFields owner parameters
@@ -4794,8 +4794,9 @@ module ReflectionAudit where
   isSet0DataSig = isSet0DataSigWith []
 
   typeParameterCount : Refl.Type -> Nat
-  typeParameterCount (Refl.pi _ (Refl.abs _ cod)) =
-    suc (typeParameterCount cod)
+  typeParameterCount (Refl.pi (arg _ dom) (Refl.abs _ cod)) with isLevelTypeDomain dom
+  ... | True  = typeParameterCount cod
+  ... | False = suc (typeParameterCount cod)
   typeParameterCount _ = zero
 
   validateDeclaredConstructor : Name -> Name -> TC ⊤
