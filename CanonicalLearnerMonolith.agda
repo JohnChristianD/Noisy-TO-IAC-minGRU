@@ -3685,407 +3685,513 @@ learnerBendManifest = record
       ∷ quote modelAction
       ∷ []
   ; runtimeWhitelist =
+      -- Executable helper functions only; declaration kinds use their own manifest categories.
       quote initModel
-      ∷ quote stepModelConnected
-      ∷ quote stepModelConnectedCRN
-      ∷ quote stepModelRaw
-      ∷ quote stepModelTerminal
-      ∷ quote stepModelNonterminal
-      ∷ quote stepModelNonterminalAfterModel
-      ∷ quote stepModelNonterminalAfterHyper
-      ∷ quote stepModelNonterminalAfterSample
-      ∷ quote listZerosFixed
-      ∷ quote listAtFixed
-      ∷ quote modelAction
-      ∷ quote withModel
-      ∷ quote withHyper
-      ∷ quote withParam
-      ∷ quote withMinGruFrame
-      ∷ quote NetworkShape
-      ∷ quote withNetworkShape
-      ∷ quote networkObservationDim
-      ∷ quote networkHiddenDim
-      ∷ quote networkRecurrentLayers
-      ∷ quote networkActionCount
-      ∷ quote networkShapeValid
-      ∷ quote networkRangeFrom
-      ∷ quote networkRange
-      ∷ quote networkReplicate
-      ∷ quote networkReplicateNat
-      ∷ quote networkReplicateIntList
-
-      ∷ quote networkSumNat
-      ∷ quote networkMaxNat
-      ∷ quote networkEncoderSlots
-      ∷ quote networkDecoderSlots
-      ∷ quote networkGruLayerSlots
-      ∷ quote networkMatrixSlots
-      ∷ quote networkMaskSlots
-      ∷ quote networkMatrixFanIns
-      ∷ quote networkWeightCount
-      ∷ quote networkDecoderOffset
-      ∷ quote networkRecurrentOffset
-      ∷ quote networkPufferMinimalShape
-      ∷ quote ModelStepResult
-      ∷ quote factorizedNoisePairValue
-      ∷ quote factorizedNoisePairBoth
-      ∷ quote factorizedNoiseFactorsFrom
-      ∷ quote factorizedNoiseFactors
-      ∷ quote factorizedNoiseRow
-      ∷ quote factorizedNoiseRows
-      ∷ quote factorizedMatrixNoise
-      ∷ quote modelNoiseLayers
-      ∷ quote minGruInitialStates
-      ∷ quote minGruSequenceFrom
-      ∷ quote minGruSequenceFromAfter
-      ∷ quote prependMinGruCache
-      ∷ quote networkMaskBudgetsFrom
-      ∷ quote networkMaskBudgets
-      ∷ quote networkBudgetRetainedCount
-      ∷ quote sparseNetworkMaskContinue
-      ∷ quote sparseNetworkMaskBuildFrom
-      ∷ quote sparseNetworkMaskBits
-      ∷ quote sparseNetworkSlotsFrom
-      ∷ quote sparseNetworkRetainedFrom
-      ∷ quote matrixMeanValuesFrom
-      ∷ quote networkMeanValuesFrom
-      ∷ quote matrixSigmaValues
-      ∷ quote networkSigmaValuesFrom
-      ∷ quote split2
-      ∷ quote dupInt
-      ∷ quote dupInteger
-      ∷ quote dupNat
-      ∷ quote dupBool
-      ∷ quote natToFixed
-      ∷ quote philoxWord32UnitFixed
-      ∷ quote philoxWord32CenteredFixed
-      ∷ quote fixedScale
-      ∷ quote fixedScaleSquared
-      ∷ quote fixedMaxInteger
-      ∷ quote fixedMinInteger
-      ∷ quote fixedZero
-      ∷ quote fixedOne
-      ∷ quote fixedRatio
-      ∷ quote fixedMul
-      ∷ quote fixedDiv
-      ∷ quote fixedAdd
-      ∷ quote fixedSub
-      ∷ quote fixedIntegerSqrt
-      ∷ quote fixedSqrt
-      ∷ quote fixedSqrtRatio
-      ∷ quote fixedToDouble
-      ∷ quote Haskell.Prelude.Fractional._/_
-      ∷ quote Haskell.Prelude.iFractionalDouble
-      ∷ quote integerToDouble
-      ∷ quote fixedFromDouble
-      ∷ quote iNumDouble
-      ∷ quote iOrdDouble
-      ∷ quote iRealFracDouble
-      ∷ quote Haskell.Prelude.RealFrac.truncate
-      ∷ quote fixedExp
-      ∷ quote fixedLog
-      ∷ quote fixedLog1pFallback
-      ∷ quote fixedL2RetentionNumerator
-      ∷ quote fixedL2StepNumerator
-      ∷ quote fixedL2WeightUpdateWithStep
-      ∷ quote fixedL2WeightUpdate
-      ∷ quote Haskell.Prelude.wordToInteger
-      ∷ quote Haskell.Prelude.toInteger
-      ∷ quote Haskell.Prelude.integerToInt
-      ∷ quote Haskell.Prelude.quot
-      ∷ quote Haskell.Prelude.Integral.quot
-      ∷ quote Haskell.Prelude.Integral.div
-      ∷ quote Haskell.Prelude.Integral.mod
-      ∷ quote Haskell.Prelude.Integral.toInteger
-      ∷ quote Haskell.Prelude.iIntegralInt
-      ∷ quote Haskell.Prelude.iEqInteger
-      ∷ quote Haskell.Prelude.iOrdInteger
-      ∷ quote if_then_else_
-      ∷ quote Haskell.Prelude.Number.fromNat
-      ∷ quote primFloatTimes
-      ∷ quote primFloatMinus
-      ∷ quote primFloatNegate
-      ∷ quote primNatToFloat
-      ∷ quote philoxFirstWord
-      ∷ quote philoxSecondWord
-      ∷ quote philoxFirstUnit
-      ∷ quote philoxFirstCentered
-      ∷ quote hsExpDouble
-       ∷ quote Haskell.Prelude.Floating.exp
-       ∷ quote Haskell.Prelude.Floating.log
-       ∷ quote Haskell.Prelude.iFloatingDouble
-      ∷ quote hsLogDouble
-      ∷ quote hsLog1pDouble
-      ∷ quote hsLog1pDouble
-      ∷ quote absAff
-      ∷ quote kellyGrossWealth
-      ∷ quote kellyReturnAdmissible
-      ∷ quote kellyLogGrowth
-      ∷ quote normalPolarTry
-      ∷ quote normalPolarAttempt
-      ∷ quote normalMarsagliaPolarPair
-      ∷ quote normalMarsagliaPolar
-      ∷ quote signedSqrtNormal
-      ∷ quote modelNoiseVector
-      ∷ quote optimizerNoiseStream
-      ∷ quote optimizerNoiseStreamFrom
-      ∷ quote optimizerNoiseBlock
-      ∷ quote optimizerNoiseFromWords
-      ∷ quote philoxThirdWord
-      ∷ quote philoxFourthWord
-      ∷ quote stoSignUpdateStream
-      ∷ quote maxFixed
-      ∷ quote listLengthNat
-      ∷ quote philox4x32Ten
-      ∷ quote philoxWordsToInt
-      ∷ quote philoxWord32ToInt
-      ∷ quote Haskell.Prelude.integerToInt
-      ∷ quote Haskell.Prelude.toInteger
-      ∷ quote Haskell.Prelude.quot
-      ∷ quote Haskell.Prelude.Integer.pos
-      ∷ quote Haskell.Prelude.Integer.negsuc
-      ∷ quote Haskell.Prelude.Integer.negsuc
-      ∷ quote intToWord32
-      ∷ quote unsafeIntToNat
-      ∷ quote philox4x32Core
-      ∷ quote philoxRounds32
-      ∷ quote philoxRound32
-      ∷ quote philoxMulHiLo32
-      ∷ quote xorWord32
-      ∷ quote xorWord32Step32
-       ∷ quote xorWord32Steps32
-      ∷ quote xorBit32
-      ∷ quote word32
-      ∷ quote Haskell.Prelude.integerToWord
-       ∷ quote Haskell.Prelude._×_.fst
-       ∷ quote Haskell.Prelude._×_.snd
-       ∷ quote Haskell.Prelude.Integral.divMod
-       ∷ quote _,_
-       ∷ quote Word
-      ∷ quote word32Nat
-      ∷ quote word32Odd
-      ∷ quote word32Half
-      ∷ quote appendList
-      ∷ quote sigmoidAff
-      ∷ quote fixedZero
-      ∷ quote fixedOne
-      ∷ quote fixedRatio
-      ∷ quote fixedMul
-      ∷ quote fixedDiv
-      ∷ quote fixedAdd
-      ∷ quote fixedSub
-      ∷ quote fixedExp
-      ∷ quote fixedSqrt
-      ∷ quote fixedLog
-      ∷ quote hsLog1pDouble
-      ∷ quote Haskell.Prelude.toInteger
-      ∷ quote Haskell.Prelude.integerToInt
-      ∷ quote Haskell.Prelude.quot
-      ∷ quote Haskell.Prelude.iNumInteger
-      ∷ quote Haskell.Prelude.iIntegralInteger
-      ∷ quote Haskell.Prelude.iRealInteger
-      ∷ quote sigmoidSlopeAff
-      ∷ quote pufferCandidateAff
-      ∷ quote paramWeights
-      ∷ quote splitLastMinGruFrame
-      ∷ quote minGruSequenceQValue
-      ∷ quote minGruSequenceQValues
-      ∷ quote minGruSequenceCotangentsAfterDecoder
-      ∷ quote minGruSequenceCotangentsAfterLastFrame
-      ∷ quote minGruSequenceCotangentsAfterForward
-      ∷ quote minGruSequenceCotangents
-      ∷ quote sortInsertDesc
-      ∷ quote sparseThresholdDesc
-      ∷ quote sparseRawProbs
-      ∷ quote normalizeSparseProbs
-      ∷ quote scaleSparseProbs
-      ∷ quote addSparseResidual
-      ∷ quote sparsemaxProbsAff
-      ∷ quote sampleSparseGo
-      ∷ quote sampleSparsemaxAff
-      ∷ quote withSparseAction
-      ∷ quote scaleSparseScores
-      ∷ quote sparseExpectedActionValue
-      ∷ quote initialParamStates
-      ∷ quote natLeBool
-      ∷ quote Haskell.Prelude._&&_
-      ∷ quote Haskell.Prelude.Number.fromNat
-      ∷ quote Haskell.Prelude.iNumberNat
-      ∷ quote Haskell.Prelude.iIntegralNat
-      ∷ quote Haskell.Prelude.iNumberInteger
-       ∷ quote Haskell.Prelude.iNumNat
-      ∷ quote Haskell.Prelude.iEqNat
-      ∷ quote Haskell.Prelude.iOrdNat
-      ∷ quote divMod20
-       ∷ quote divMod20From
-      ∷ quote SparseMask
-      ∷ quote SparseMaskResult
-      ∷ quote sparseMaskBits
-      ∷ quote sparseMaskSlots
-      ∷ quote sparseMaskRetained
-      ∷ quote sparseMaskDropResult
-      ∷ quote sparseMaskKeepResult
-      ∷ quote sparseMaskKeepNext
-      ∷ quote sparseMaskNextSelectedCount
-      ∷ quote sparseMaskNextSelected
-      ∷ quote sparseMaskWrapResult
-      ∷ quote sparseMaskBuild
-      ∷ quote SparseNetworkMask
-      ∷ quote SparseNetworkMaskResult
-      ∷ quote sparseNetworkMaskBuild
-      ∷ quote sparseNetworkSlots
-      ∷ quote sparseNetworkRetainedCount
-      ∷ quote appendMaskBits
-      ∷ quote sparseNetworkWeightBits
-      ∷ quote sparseNetworkParameterBits
-      ∷ quote sparseNetworkSigmaParameterBits
-      ∷ quote applySparseMask
-      ∷ quote uniformInitValue
-      ∷ quote networkMeanValues
-      ∷ quote networkSigmaValues
-      ∷ quote SparseInitResult
-      ∷ quote finishSparseInit
-      ∷ quote sumTraceDot
-      ∷ quote dutchTraceParams
-      ∷ quote trueOnlineLossGradient
-      ∷ quote clearDutchTraces
-      ∷ quote updateTrueOnlineTransition
-      ∷ quote antitheticUnitFixed
-      ∷ quote uniformForPolicy
-      ∷ quote Hyper
-      ∷ quote NetworkShape
-      ∷ quote ParamState
-      ∷ quote Model
-      ∷ quote ModelStepResult
-      ∷ quote MinGruFrame
-      ∷ quote SparseAction
-      ∷ quote Int
-      ∷ quote Bool
-      ∷ quote Integer
-      ∷ quote Nat
-      ∷ quote Double
-      ∷ quote List
-      ∷ quote _×_
-      ∷ quote AffPair
-      ∷ quote Agda.Primitive.Level
-      ∷ quote IsTrue
-      ∷ quote IsFalse
-      ∷ quote ⊤
-      ∷ quote True
-      ∷ quote False
-      ∷ quote zero
-      ∷ quote suc
-      ∷ quote tt
-      ∷ quote IsTrue.itsTrue
-      ∷ quote []
-       ∷ quote _∷_
-      ∷ quote MkHyper
-      ∷ quote MkNetworkShape
-      ∷ quote MkParam
-      ∷ quote MkModel
-      ∷ quote ModelStepReady
-      ∷ quote ModelStepObservationSizeMismatch
-      ∷ quote MkMinGruFrame
-      ∷ quote MkSparseAction
-      ∷ quote SparseMaskNil
-      ∷ quote SparseMaskDrop
-      ∷ quote SparseMaskKeep
-      ∷ quote SparseMaskReady
-      ∷ quote SparseMaskUnavailable
-      ∷ quote MkSparseNetworkMask
-      ∷ quote SparseNetworkMaskReady
-      ∷ quote SparseNetworkMaskUnavailable
-      ∷ quote SparseInitReady
-      ∷ quote SparseInitInvalidShape
-      ∷ quote SparseInitMaskUnavailable
-      ∷ quote withPair
-      ∷ quote Haskell.Prelude.Num._+_
-      ∷ quote Haskell.Prelude.Num._-_
-      ∷ quote Haskell.Prelude.Num._*_
-      ∷ quote Haskell.Prelude.Eq._==_
-      ∷ quote Haskell.Prelude.Ord._<_
-      ∷ quote Haskell.Prelude.Ord._>_
-      ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote if_then_else_
-      ∷ quote Haskell.Prelude.iNumInt
-      ∷ quote Haskell.Prelude.iNumberInt
-      ∷ quote Haskell.Prelude.iEqInt
-      ∷ quote Haskell.Prelude.iOrdInt
-      ∷ quote Agda.Primitive.lzero
-      ∷ quote Agda.Primitive.lsuc
-      ∷ quote Agda.Primitive._⊔_
-      ∷ quote linearWeight
-      ∷ quote linearRowFrom
-      ∷ quote linearRow
-      ∷ quote linearVectorFrom
-      ∷ quote linearVector
-      ∷ quote reluAff
-      ∷ quote reluSlopeAff
-      ∷ quote pufferCandidateSlope
-      ∷ quote reluVector
-      ∷ quote reluBackward
-      ∷ quote addIntVectors
-      ∷ quote addAtFixed
-      ∷ quote linearBackwardInputs
-      ∷ quote linearBackwardRows
-      ∷ quote linearBackward
-       ∷ quote splitAtNatAffine
-      ∷ quote splitTriple
-      ∷ quote pufferEntityInputsFrom
-      ∷ quote pufferEntityInputs
-      ∷ quote pufferEntityCache
-      ∷ quote pufferEntityCaches
-      ∷ quote pufferPoolSelect
-      ∷ quote poolFeatureFrom
-      ∷ quote poolFeature
-      ∷ quote poolFeaturesFrom
-      ∷ quote pufferMinimalEncoder
-      ∷ quote pufferEncoderForward
-      ∷ quote encoderForward
-      ∷ quote poolEntityGradientFrom
-      ∷ quote poolEntityGradient
-      ∷ quote pufferEntityBackward
-      ∷ quote pufferEntitiesBackward
-      ∷ quote encoderBackward
-      ∷ quote basisCotangent
-       ∷ quote basisCotangentFrom
-      ∷ quote pufferEncoderCotangents
-      ∷ quote minGruForwardUnits
-      ∷ quote minGruLayerForward
-      ∷ quote minGruLayersForward
-      ∷ quote minGruInitialStates
-      ∷ quote minGruFrameForwardAfterLayers
-      ∷ quote minGruFrameForwardAfterEncoder
-      ∷ quote minGruFrameForward
-      ∷ quote minGruCellBackwardUnit
-      ∷ quote minGruBackwardLayersAfterRecursive
-      ∷ quote minGruBackwardLayersFrom
-      ∷ quote minGruFrameBackwardAfterLayers
-      ∷ quote minGruFrameBackwardAfterFrame
-      ∷ quote minGruFrameBackward
-      ∷ quote minGruBackwardFramesFrom
-      ∷ quote minGruCellBackwardUnits
-      ∷ quote minGruLayerBackward
-      ∷ quote minGruBackwardLayers
-      ∷ quote reverseMinGruListFrom
-      ∷ quote reverseMinGruList
-      ∷ quote minGruSequenceFrom
-      ∷ quote minGruSequenceFromAfter
-      ∷ quote prependMinGruCache
-      ∷ quote splitLastMinGruFrame
-      ∷ quote minGruDecodeActions
-      ∷ quote minGruBackwardFrames
-      ∷ quote PufferEntityCache
-      ∷ quote EncoderCache
-      ∷ quote MinGruLayerCache
-      ∷ quote MinGruFrameCache
-      ∷ quote MkPufferEntityCache
-      ∷ quote GenericEncoderCache
-      ∷ quote PufferEncoderCache
-      ∷ quote MkMinGruLayerCache
-      ∷ quote MkMinGruFrameCache
+      ∷
+      quote stepModelConnected
+      ∷
+      quote stepModelConnectedCRN
+      ∷
+      quote stepModelRaw
+      ∷
+      quote stepModelTerminal
+      ∷
+      quote stepModelNonterminal
+      ∷
+      quote stepModelNonterminalAfterModel
+      ∷
+      quote stepModelNonterminalAfterHyper
+      ∷
+      quote stepModelNonterminalAfterSample
+      ∷
+      quote listZerosFixed
+      ∷
+      quote listAtFixed
+      ∷
+      quote modelAction
+      ∷
+      quote withModel
+      ∷
+      quote withHyper
+      ∷
+      quote withParam
+      ∷
+      quote withMinGruFrame
+      ∷
+      quote withNetworkShape
+      ∷
+      quote networkObservationDim
+      ∷
+      quote networkHiddenDim
+      ∷
+      quote networkRecurrentLayers
+      ∷
+      quote networkActionCount
+      ∷
+      quote networkShapeValid
+      ∷
+      quote networkRangeFrom
+      ∷
+      quote networkRange
+      ∷
+      quote networkReplicate
+      ∷
+      quote networkReplicateNat
+      ∷
+      quote networkReplicateIntList
+      ∷
+      quote networkSumNat
+      ∷
+      quote networkMaxNat
+      ∷
+      quote networkEncoderSlots
+      ∷
+      quote networkDecoderSlots
+      ∷
+      quote networkGruLayerSlots
+      ∷
+      quote networkMatrixSlots
+      ∷
+      quote networkMaskSlots
+      ∷
+      quote networkMatrixFanIns
+      ∷
+      quote networkWeightCount
+      ∷
+      quote networkDecoderOffset
+      ∷
+      quote networkRecurrentOffset
+      ∷
+      quote networkPufferMinimalShape
+      ∷
+      quote factorizedNoisePairValue
+      ∷
+      quote factorizedNoisePairBoth
+      ∷
+      quote factorizedNoiseFactorsFrom
+      ∷
+      quote factorizedNoiseFactors
+      ∷
+      quote factorizedNoiseRow
+      ∷
+      quote factorizedNoiseRows
+      ∷
+      quote factorizedMatrixNoise
+      ∷
+      quote modelNoiseLayers
+      ∷
+      quote minGruInitialStates
+      ∷
+      quote minGruSequenceFrom
+      ∷
+      quote minGruSequenceFromAfter
+      ∷
+      quote prependMinGruCache
+      ∷
+      quote networkMaskBudgetsFrom
+      ∷
+      quote networkMaskBudgets
+      ∷
+      quote networkBudgetRetainedCount
+      ∷
+      quote sparseNetworkMaskContinue
+      ∷
+      quote sparseNetworkMaskBuildFrom
+      ∷
+      quote sparseNetworkMaskBits
+      ∷
+      quote sparseNetworkSlotsFrom
+      ∷
+      quote sparseNetworkRetainedFrom
+      ∷
+      quote matrixMeanValuesFrom
+      ∷
+      quote networkMeanValuesFrom
+      ∷
+      quote matrixSigmaValues
+      ∷
+      quote networkSigmaValuesFrom
+      ∷
+      quote split2
+      ∷
+      quote natToFixed
+      ∷
+      quote philoxWord32UnitFixed
+      ∷
+      quote philoxWord32CenteredFixed
+      ∷
+      quote fixedScale
+      ∷
+      quote fixedScaleSquared
+      ∷
+      quote fixedMaxInteger
+      ∷
+      quote fixedMinInteger
+      ∷
+      quote fixedZero
+      ∷
+      quote fixedOne
+      ∷
+      quote fixedRatio
+      ∷
+      quote fixedMul
+      ∷
+      quote fixedDiv
+      ∷
+      quote fixedAdd
+      ∷
+      quote fixedSub
+      ∷
+      quote fixedIntegerSqrt
+      ∷
+      quote fixedSqrt
+      ∷
+      quote fixedSqrtRatio
+      ∷
+      quote fixedToDouble
+      ∷
+      quote integerToDouble
+      ∷
+      quote fixedFromDouble
+      ∷
+      quote fixedExp
+      ∷
+      quote fixedLog
+      ∷
+      quote fixedLog1pFallback
+      ∷
+      quote fixedL2RetentionNumerator
+      ∷
+      quote fixedL2StepNumerator
+      ∷
+      quote fixedL2WeightUpdateWithStep
+      ∷
+      quote fixedL2WeightUpdate
+      ∷
+      quote Haskell.Prelude.toInteger
+      ∷
+      quote Haskell.Prelude.quot
+      ∷
+      quote philoxFirstWord
+      ∷
+      quote philoxSecondWord
+      ∷
+      quote philoxFirstUnit
+      ∷
+      quote philoxFirstCentered
+      ∷
+      quote hsExpDouble
+      ∷
+      quote hsLogDouble
+      ∷
+      quote absAff
+      ∷
+      quote kellyGrossWealth
+      ∷
+      quote kellyReturnAdmissible
+      ∷
+      quote kellyLogGrowth
+      ∷
+      quote normalPolarTry
+      ∷
+      quote normalPolarAttempt
+      ∷
+      quote normalMarsagliaPolarPair
+      ∷
+      quote normalMarsagliaPolar
+      ∷
+      quote signedSqrtNormal
+      ∷
+      quote modelNoiseVector
+      ∷
+      quote optimizerNoiseStream
+      ∷
+      quote optimizerNoiseStreamFrom
+      ∷
+      quote optimizerNoiseBlock
+      ∷
+      quote optimizerNoiseFromWords
+      ∷
+      quote philoxThirdWord
+      ∷
+      quote philoxFourthWord
+      ∷
+      quote stoSignUpdateStream
+      ∷
+      quote maxFixed
+      ∷
+      quote listLengthNat
+      ∷
+      quote philox4x32Ten
+      ∷
+      quote philoxWordsToInt
+      ∷
+      quote philoxWord32ToInt
+      ∷
+      quote intToWord32
+      ∷
+      quote philox4x32Core
+      ∷
+      quote philoxRounds32
+      ∷
+      quote philoxRound32
+      ∷
+      quote philoxMulHiLo32
+      ∷
+      quote xorWord32
+      ∷
+      quote xorWord32Step32
+      ∷
+      quote xorWord32Steps32
+      ∷
+      quote xorBit32
+      ∷
+      quote word32
+      ∷
+      quote Haskell.Prelude._×_.fst
+      ∷
+      quote Haskell.Prelude._×_.snd
+      ∷
+      quote word32Nat
+      ∷
+      quote word32Odd
+      ∷
+      quote word32Half
+      ∷
+      quote appendList
+      ∷
+      quote sigmoidAff
+      ∷
+      quote Haskell.Prelude.iRealInteger
+      ∷
+      quote sigmoidSlopeAff
+      ∷
+      quote pufferCandidateAff
+      ∷
+      quote paramWeights
+      ∷
+      quote splitLastMinGruFrame
+      ∷
+      quote minGruSequenceQValue
+      ∷
+      quote minGruSequenceQValues
+      ∷
+      quote minGruSequenceCotangentsAfterDecoder
+      ∷
+      quote minGruSequenceCotangentsAfterLastFrame
+      ∷
+      quote minGruSequenceCotangentsAfterForward
+      ∷
+      quote minGruSequenceCotangents
+      ∷
+      quote sortInsertDesc
+      ∷
+      quote sparseThresholdDesc
+      ∷
+      quote sparseRawProbs
+      ∷
+      quote normalizeSparseProbs
+      ∷
+      quote scaleSparseProbs
+      ∷
+      quote addSparseResidual
+      ∷
+      quote sparsemaxProbsAff
+      ∷
+      quote sampleSparseGo
+      ∷
+      quote sampleSparsemaxAff
+      ∷
+      quote withSparseAction
+      ∷
+      quote scaleSparseScores
+      ∷
+      quote sparseExpectedActionValue
+      ∷
+      quote initialParamStates
+      ∷
+      quote natLeBool
+      ∷
+      quote Haskell.Prelude._&&_
+      ∷
+      quote divMod20
+      ∷
+      quote divMod20From
+      ∷
+      quote sparseMaskBits
+      ∷
+      quote sparseMaskSlots
+      ∷
+      quote sparseMaskRetained
+      ∷
+      quote sparseMaskDropResult
+      ∷
+      quote sparseMaskKeepResult
+      ∷
+      quote sparseMaskKeepNext
+      ∷
+      quote sparseMaskNextSelectedCount
+      ∷
+      quote sparseMaskNextSelected
+      ∷
+      quote sparseMaskWrapResult
+      ∷
+      quote sparseMaskBuild
+      ∷
+      quote sparseNetworkMaskBuild
+      ∷
+      quote sparseNetworkSlots
+      ∷
+      quote sparseNetworkRetainedCount
+      ∷
+      quote appendMaskBits
+      ∷
+      quote sparseNetworkWeightBits
+      ∷
+      quote sparseNetworkParameterBits
+      ∷
+      quote sparseNetworkSigmaParameterBits
+      ∷
+      quote applySparseMask
+      ∷
+      quote uniformInitValue
+      ∷
+      quote networkMeanValues
+      ∷
+      quote networkSigmaValues
+      ∷
+      quote finishSparseInit
+      ∷
+      quote sumTraceDot
+      ∷
+      quote dutchTraceParams
+      ∷
+      quote trueOnlineLossGradient
+      ∷
+      quote clearDutchTraces
+      ∷
+      quote updateTrueOnlineTransition
+      ∷
+      quote antitheticUnitFixed
+      ∷
+      quote uniformForPolicy
+      ∷
+      quote withPair
+      ∷
+      quote linearWeight
+      ∷
+      quote linearRowFrom
+      ∷
+      quote linearRow
+      ∷
+      quote linearVectorFrom
+      ∷
+      quote linearVector
+      ∷
+      quote reluAff
+      ∷
+      quote reluSlopeAff
+      ∷
+      quote pufferCandidateSlope
+      ∷
+      quote reluVector
+      ∷
+      quote reluBackward
+      ∷
+      quote addIntVectors
+      ∷
+      quote addAtFixed
+      ∷
+      quote linearBackwardInputs
+      ∷
+      quote linearBackwardRows
+      ∷
+      quote linearBackward
+      ∷
+      quote splitAtNatAffine
+      ∷
+      quote splitTriple
+      ∷
+      quote pufferEntityInputsFrom
+      ∷
+      quote pufferEntityInputs
+      ∷
+      quote pufferEntityCache
+      ∷
+      quote pufferEntityCaches
+      ∷
+      quote pufferPoolSelect
+      ∷
+      quote poolFeatureFrom
+      ∷
+      quote poolFeature
+      ∷
+      quote poolFeaturesFrom
+      ∷
+      quote pufferMinimalEncoder
+      ∷
+      quote pufferEncoderForward
+      ∷
+      quote encoderForward
+      ∷
+      quote poolEntityGradientFrom
+      ∷
+      quote poolEntityGradient
+      ∷
+      quote pufferEntityBackward
+      ∷
+      quote pufferEntitiesBackward
+      ∷
+      quote encoderBackward
+      ∷
+      quote basisCotangent
+      ∷
+      quote basisCotangentFrom
+      ∷
+      quote pufferEncoderCotangents
+      ∷
+      quote minGruForwardUnits
+      ∷
+      quote minGruLayerForward
+      ∷
+      quote minGruLayersForward
+      ∷
+      quote minGruFrameForwardAfterLayers
+      ∷
+      quote minGruFrameForwardAfterEncoder
+      ∷
+      quote minGruFrameForward
+      ∷
+      quote minGruCellBackwardUnit
+      ∷
+      quote minGruBackwardLayersAfterRecursive
+      ∷
+      quote minGruBackwardLayersFrom
+      ∷
+      quote minGruFrameBackwardAfterLayers
+      ∷
+      quote minGruFrameBackwardAfterFrame
+      ∷
+      quote minGruFrameBackward
+      ∷
+      quote minGruBackwardFramesFrom
+      ∷
+      quote minGruCellBackwardUnits
+      ∷
+      quote minGruLayerBackward
+      ∷
+      quote minGruBackwardLayers
+      ∷
+      quote reverseMinGruListFrom
+      ∷
+      quote reverseMinGruList
+      ∷
+      quote minGruDecodeActions
+      ∷
+      quote minGruBackwardFrames
+      ∷
+      quote sortDescFixed
       ∷ []
-
   ; contractionWhitelist =
       -- Immutable Data values are reusable; type parameters must also be Data.
       -- The optimizer uses a lazy List spine of reusable scalar values.
@@ -4122,165 +4228,240 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ []
   ; cotangentWhitelist =
+      -- Cotangent helper functions only; declaration kinds use their own manifest categories.
       quote minGruSequenceCotangentsAfterDecoder
-      ∷ quote minGruSequenceCotangentsAfterLastFrame
-      ∷ quote minGruSequenceCotangentsAfterForward
-      ∷ quote minGruSequenceCotangents
-      ∷ quote pufferEncoderCotangents
-      ∷ quote paramWeights
-      ∷ quote linearWeight
-      ∷ quote linearRowFrom
-      ∷ quote linearRow
-      ∷ quote linearVectorFrom
-      ∷ quote linearVector
-      ∷ quote linearBackwardInputs
-      ∷ quote linearBackwardRows
-      ∷ quote linearBackward
-      ∷ quote reluAff
-      ∷ quote reluSlopeAff
-      ∷ quote reluVector
-      ∷ quote reluBackward
-      ∷ quote pufferCandidateAff
-      ∷ quote pufferCandidateSlope
-      ∷ quote sigmoidAff
-      ∷ quote sigmoidSlopeAff
-      ∷ quote addIntVectors
-      ∷ quote addAtFixed
-       ∷ quote splitAtNatAffine
-      ∷ quote splitTriple
-      ∷ quote pufferEntityInputsFrom
-      ∷ quote pufferEntityInputs
-      ∷ quote pufferEntityCache
-      ∷ quote pufferEntityCaches
-      ∷ quote pufferPoolSelect
-      ∷ quote poolFeatureFrom
-      ∷ quote poolFeature
-      ∷ quote poolFeaturesFrom
-      ∷ quote pufferMinimalEncoder
-      ∷ quote pufferEncoderForward
-      ∷ quote encoderForward
-      ∷ quote poolEntityGradientFrom
-      ∷ quote poolEntityGradient
-      ∷ quote pufferEntityBackward
-      ∷ quote pufferEntitiesBackward
-      ∷ quote encoderBackward
-      ∷ quote basisCotangent
-       ∷ quote basisCotangentFrom
-      ∷ quote minGruForwardUnits
-      ∷ quote minGruLayerForward
-      ∷ quote minGruLayersForward
-      ∷ quote minGruInitialStates
-      ∷ quote minGruFrameForward
-      ∷ quote minGruCellBackwardUnit
-      ∷ quote minGruBackwardLayersAfterRecursive
-      ∷ quote minGruBackwardLayersFrom
-      ∷ quote minGruFrameBackwardAfterLayers
-      ∷ quote minGruFrameBackwardAfterFrame
-      ∷ quote minGruFrameBackward
-      ∷ quote minGruBackwardFramesFrom
-      ∷ quote minGruCellBackwardUnits
-      ∷ quote minGruLayerBackward
-      ∷ quote minGruBackwardLayers
-      ∷ quote reverseMinGruListFrom
-      ∷ quote reverseMinGruList
-      ∷ quote minGruSequenceFrom
-      ∷ quote minGruSequenceFromAfter
-      ∷ quote prependMinGruCache
-      ∷ quote splitLastMinGruFrame
-      ∷ quote minGruDecodeActions
-      ∷ quote minGruSequenceQValue
-      ∷ quote minGruSequenceQValues
-      ∷ quote minGruBackwardFrames
-      ∷ quote withMinGruFrame
-      ∷ quote withParam
-      ∷ quote withPair
-      ∷ quote split2
-      ∷ quote dupInt
-      ∷ quote networkPufferMinimalShape
-      ∷ quote networkObservationDim
-      ∷ quote networkHiddenDim
-      ∷ quote networkRecurrentLayers
-      ∷ quote networkActionCount
-      ∷ quote networkEncoderSlots
-      ∷ quote networkDecoderSlots
-      ∷ quote networkGruLayerSlots
-      ∷ quote networkDecoderOffset
-      ∷ quote networkRecurrentOffset
-      ∷ quote networkRange
-      ∷ quote networkRangeFrom
-      ∷ quote networkReplicate
-      ∷ quote networkReplicateNat
-      ∷ quote networkReplicateIntList
-      ∷ quote networkSumNat
-      ∷ quote natLeBool
-      ∷ quote listAtFixed
-      ∷ quote listZerosFixed
-      ∷ quote listLengthNat
-      ∷ quote appendList
-      ∷ quote fixedZero
-      ∷ quote IsTrue
-      ∷ quote IsTrue.itsTrue
-      ∷ quote fixedOne
-      ∷ quote fixedAdd
-      ∷ quote fixedSub
-      ∷ quote fixedMul
-      ∷ quote fixedDiv
-      ∷ quote fixedRatio
-      ∷ quote fixedScale
-      ∷ quote fixedScaleSquared
-      ∷ quote fixedToDouble
-      ∷ quote fixedFromDouble
-      ∷ quote integerToDouble
-      ∷ quote hsExpDouble
-      ∷ quote hsLogDouble
-      ∷ quote hsLog1pDouble
-      ∷ quote Haskell.Prelude.integerToInt
-      ∷ quote Haskell.Prelude.toInteger
-      ∷ quote Haskell.Prelude.quot
-      ∷ quote Haskell.Prelude.iIntegralInt
-      ∷ quote Haskell.Prelude.iIntegralInteger
-      ∷ quote Haskell.Prelude.iFloatingDouble
-      ∷ quote Haskell.Prelude.iFractionalDouble
-      ∷ quote Haskell.Prelude.Integer.pos
-      ∷ quote Haskell.Prelude.Integer.negsuc
-      ∷ quote primFloatNegate
-      ∷ quote primNatToFloat
-      ∷ quote fixedExp
-      ∷ quote fixedLog
-      ∷ quote fixedLog1pFallback
-      ∷ quote absAff
-      ∷ quote Haskell.Prelude._&&_
-      ∷ quote Haskell.Prelude.Number.fromNat
-      ∷ quote Haskell.Prelude.iNumberNat
-      ∷ quote Haskell.Prelude.iNumberInteger
-      ∷ quote Haskell.Prelude.iEqNat
-      ∷ quote Haskell.Prelude.iOrdNat
-      ∷ quote Haskell.Prelude.Eq._==_
-      ∷ quote Haskell.Prelude.Num._+_
-      ∷ quote Haskell.Prelude.Num._-_
-      ∷ quote Haskell.Prelude.Num._*_
-      ∷ quote Haskell.Prelude.iOrdInteger
-      ∷ quote Haskell.Prelude.Ord._<_
-      ∷ quote if_then_else_
-      ∷ quote Int
-      ∷ quote Bool
-      ∷ quote Nat
-      ∷ quote List
-      ∷ quote _×_
-      ∷ quote Haskell.Prelude._×_.fst
-      ∷ quote Haskell.Prelude._×_.snd
-      ∷ quote NetworkShape
-      ∷ quote ParamState
-      ∷ quote MinGruFrame
-      ∷ quote PufferEntityCache
-      ∷ quote EncoderCache
-      ∷ quote MinGruLayerCache
-      ∷ quote MinGruFrameCache
-      ∷ quote MkPufferEntityCache
-      ∷ quote GenericEncoderCache
-      ∷ quote PufferEncoderCache
-      ∷ quote MkMinGruLayerCache
-      ∷ quote MkMinGruFrameCache
+      ∷
+      quote minGruSequenceCotangentsAfterLastFrame
+      ∷
+      quote minGruSequenceCotangentsAfterForward
+      ∷
+      quote minGruSequenceCotangents
+      ∷
+      quote pufferEncoderCotangents
+      ∷
+      quote paramWeights
+      ∷
+      quote linearWeight
+      ∷
+      quote linearRowFrom
+      ∷
+      quote linearRow
+      ∷
+      quote linearVectorFrom
+      ∷
+      quote linearVector
+      ∷
+      quote linearBackwardInputs
+      ∷
+      quote linearBackwardRows
+      ∷
+      quote linearBackward
+      ∷
+      quote reluAff
+      ∷
+      quote reluSlopeAff
+      ∷
+      quote reluVector
+      ∷
+      quote reluBackward
+      ∷
+      quote pufferCandidateAff
+      ∷
+      quote pufferCandidateSlope
+      ∷
+      quote sigmoidAff
+      ∷
+      quote sigmoidSlopeAff
+      ∷
+      quote addIntVectors
+      ∷
+      quote addAtFixed
+      ∷
+      quote splitAtNatAffine
+      ∷
+      quote splitTriple
+      ∷
+      quote pufferEntityInputsFrom
+      ∷
+      quote pufferEntityInputs
+      ∷
+      quote pufferEntityCache
+      ∷
+      quote pufferEntityCaches
+      ∷
+      quote pufferPoolSelect
+      ∷
+      quote poolFeatureFrom
+      ∷
+      quote poolFeature
+      ∷
+      quote poolFeaturesFrom
+      ∷
+      quote pufferMinimalEncoder
+      ∷
+      quote pufferEncoderForward
+      ∷
+      quote encoderForward
+      ∷
+      quote poolEntityGradientFrom
+      ∷
+      quote poolEntityGradient
+      ∷
+      quote pufferEntityBackward
+      ∷
+      quote pufferEntitiesBackward
+      ∷
+      quote encoderBackward
+      ∷
+      quote basisCotangent
+      ∷
+      quote basisCotangentFrom
+      ∷
+      quote minGruForwardUnits
+      ∷
+      quote minGruLayerForward
+      ∷
+      quote minGruLayersForward
+      ∷
+      quote minGruInitialStates
+      ∷
+      quote minGruFrameForward
+      ∷
+      quote minGruCellBackwardUnit
+      ∷
+      quote minGruBackwardLayersAfterRecursive
+      ∷
+      quote minGruBackwardLayersFrom
+      ∷
+      quote minGruFrameBackwardAfterLayers
+      ∷
+      quote minGruFrameBackwardAfterFrame
+      ∷
+      quote minGruFrameBackward
+      ∷
+      quote minGruBackwardFramesFrom
+      ∷
+      quote minGruCellBackwardUnits
+      ∷
+      quote minGruLayerBackward
+      ∷
+      quote minGruBackwardLayers
+      ∷
+      quote reverseMinGruListFrom
+      ∷
+      quote reverseMinGruList
+      ∷
+      quote minGruSequenceFrom
+      ∷
+      quote minGruSequenceFromAfter
+      ∷
+      quote prependMinGruCache
+      ∷
+      quote splitLastMinGruFrame
+      ∷
+      quote minGruDecodeActions
+      ∷
+      quote minGruSequenceQValue
+      ∷
+      quote minGruSequenceQValues
+      ∷
+      quote minGruBackwardFrames
+      ∷
+      quote withMinGruFrame
+      ∷
+      quote withParam
+      ∷
+      quote withPair
+      ∷
+      quote split2
+      ∷
+      quote networkPufferMinimalShape
+      ∷
+      quote networkObservationDim
+      ∷
+      quote networkHiddenDim
+      ∷
+      quote networkRecurrentLayers
+      ∷
+      quote networkActionCount
+      ∷
+      quote networkEncoderSlots
+      ∷
+      quote networkDecoderSlots
+      ∷
+      quote networkGruLayerSlots
+      ∷
+      quote networkDecoderOffset
+      ∷
+      quote networkRecurrentOffset
+      ∷
+      quote networkRange
+      ∷
+      quote networkRangeFrom
+      ∷
+      quote networkReplicate
+      ∷
+      quote networkReplicateNat
+      ∷
+      quote networkReplicateIntList
+      ∷
+      quote networkSumNat
+      ∷
+      quote natLeBool
+      ∷
+      quote listAtFixed
+      ∷
+      quote listZerosFixed
+      ∷
+      quote listLengthNat
+      ∷
+      quote appendList
+      ∷
+      quote fixedZero
+      ∷
+      quote fixedOne
+      ∷
+      quote fixedAdd
+      ∷
+      quote fixedSub
+      ∷
+      quote fixedMul
+      ∷
+      quote fixedDiv
+      ∷
+      quote fixedRatio
+      ∷
+      quote fixedScale
+      ∷
+      quote fixedScaleSquared
+      ∷
+      quote fixedToDouble
+      ∷
+      quote fixedFromDouble
+      ∷
+      quote integerToDouble
+      ∷
+      quote hsExpDouble
+      ∷
+      quote hsLogDouble
+      ∷
+      quote Haskell.Prelude.toInteger
+      ∷
+      quote Haskell.Prelude.quot
+      ∷
+      quote fixedExp
+      ∷
+      quote fixedLog
+      ∷
+      quote fixedLog1pFallback
+      ∷
+      quote absAff
+      ∷
+      quote Haskell.Prelude._&&_
+      ∷
+      quote Haskell.Prelude._×_.fst
+      ∷
+      quote Haskell.Prelude._×_.snd
       ∷ []
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
@@ -4770,6 +4951,22 @@ module ReflectionAudit where
   isAllowedRuntimeData nm =
     nameMember nm (runtimeDataTypes learnerBendManifest) || isContractionType nm
 
+  {-
+    References are admitted by declaration category. Only executable helper
+    functions need membership in the selected closure's function whitelist.
+  -}
+  isAllowedReference : List Name -> Name -> Bool
+  isAllowedReference wl nm =
+    nameMember nm wl ||
+    isAllowedRuntimeData nm ||
+    isAllowedDataCon nm ||
+    trustedAxiom nm ||
+    trustedPrimitive nm ||
+    trustedType nm ||
+    trustedInstance nm ||
+    trustedUniverse nm ||
+    isRawDup nm
+
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
 
@@ -4777,20 +4974,18 @@ module ReflectionAudit where
   isAllowedSmnDdcSymbol nm = nameMember nm (metatheorySymbols learnerBendManifest)
 
   isLeafAllowed : List Name -> Name -> Name -> Bool
-  isLeafAllowed wl owner fn =
-    nameMember fn wl &&
-    ( trustedAxiom fn ||
-      trustedPrimitive fn ||
-      trustedType fn ||
-      trustedInstance fn ||
-      trustedUniverse fn ||
-      isRawDup fn
-    )
+  isLeafAllowed _ _ fn =
+    trustedAxiom fn ||
+    trustedPrimitive fn ||
+    trustedInstance fn ||
+    trustedUniverse fn ||
+    isRawDup fn ||
+    (trustedType fn && not (isAllowedRuntimeData fn))
 
   mutual
     auditPattern : List Name -> Refl.Pattern -> Bool
     auditPattern wl (Refl.con c ps) =
-      nameMember c wl && isAllowedDataCon c && auditPatterns wl ps
+      isAllowedDataCon c && auditPatterns wl ps
     auditPattern _ (Refl.var _)    = True
     auditPattern _ (Refl.lit _)    = True
     auditPattern _ (Refl.dot _)    = False
@@ -4823,14 +5018,14 @@ module ReflectionAudit where
       in (incAt x ec , ok)
     auditTermVec wl erasedIdxs _ (con c es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (ec , ok && nameMember c wl && isAllowedDataCon c)
+      in (ec , ok && isAllowedDataCon c)
     auditTermVec wl erasedIdxs allowDup (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
         then (let (ec , ok) = auditCopyPairSpine wl erasedIdxs es
               in (ec , ok && nameMember f wl))
         else if isRawDup f then ([] , False)
         else (let (ec , ok) = auditElimsVec wl erasedIdxs False es
-              in (ec , ok && nameMember f wl))
+              in (ec , ok && isAllowedReference wl f))
     auditTermVec wl erasedIdxs _ (lam _ (Refl.abs _ body)) =
       popLam0 (auditTermVec wl (shiftIdxs erasedIdxs) False body)
     auditTermVec _ _ _ (pat-lam [] _) = ([] , False)
@@ -4861,7 +5056,7 @@ module ReflectionAudit where
     auditCopyArgument : List Name -> List Nat -> Term -> (List Nat × Bool)
     auditCopyArgument wl erasedIdxs (def f es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (ec , ok && nameMember f wl && isRawDup f)
+      in (ec , ok && isRawDup f)
     auditCopyArgument _ _ _ = ([] , False)
 
     auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> (List Nat × Bool)
@@ -4894,13 +5089,12 @@ module ReflectionAudit where
     auditTermShape wl erasedIdxs (var _ es) =
       auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (con c es) =
-      nameMember c wl && isAllowedDataCon c &&
-      auditElimsShape wl erasedIdxs es
+      isAllowedDataCon c && auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
         then auditCopyPairShape wl erasedIdxs es && nameMember f wl
         else if isRawDup f then False
-        else nameMember f wl && auditElimsShape wl erasedIdxs es
+        else isAllowedReference wl f && auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (lam _ (Refl.abs _ body)) =
       auditTermShape wl (shiftIdxs erasedIdxs) body
     auditTermShape _ _ (pat-lam [] _) = False
@@ -4941,8 +5135,7 @@ module ReflectionAudit where
 
     auditCopyArgumentShape : List Name -> List Nat -> Term -> Bool
     auditCopyArgumentShape wl erasedIdxs (def adapter args) =
-      nameMember adapter wl && isRawDup adapter &&
-      auditElimsShape wl erasedIdxs args
+      isRawDup adapter && auditElimsShape wl erasedIdxs args
     auditCopyArgumentShape _ _ _ = False
 
     auditClausesShape : List Name -> List Nat -> List Clause -> Bool
@@ -4965,13 +5158,13 @@ module ReflectionAudit where
     auditTermShapeBadHeads wl erasedIdxs (var _ es) =
       auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (con c es) =
-      if nameMember c wl && isAllowedDataCon c
+      if isAllowedDataCon c
         then auditTermShapeBadElims wl erasedIdxs es
         else c ∷ auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
         then auditCopyShapeBadHeads wl erasedIdxs f es
-        else if isRawDup f || not (nameMember f wl)
+        else if isRawDup f || not (isAllowedReference wl f)
           then f ∷ auditTermShapeBadElims wl erasedIdxs es
           else auditTermShapeBadElims wl erasedIdxs es
 
@@ -5013,7 +5206,7 @@ module ReflectionAudit where
     auditCopyAdapterBadHeads : List Name -> List Nat -> Term -> List Name
     auditCopyAdapterBadHeads wl erasedIdxs (def adapter args) =
       let (_ , ok) = auditElimsVec wl erasedIdxs False args
-      in if ok && nameMember adapter wl && isRawDup adapter
+      in if ok && isRawDup adapter
            then []
            else adapter ∷ []
     auditCopyAdapterBadHeads _ _ _ = []
@@ -5264,6 +5457,37 @@ module ReflectionAudit where
         then auditValType t && auditValTypeArgs es
         else auditValTypeArgs es
 
+    isCopyableDataFieldType : Name -> List Nat -> Term -> Bool
+    isCopyableDataFieldType owner params (var index es) =
+      natMem index params && isCopyableDataFieldTypeArgs owner params es
+    isCopyableDataFieldType owner params (def nm es) =
+      (isContractionType nm || primQNameEquality nm owner) &&
+      isCopyableDataFieldTypeArgs owner params es
+    isCopyableDataFieldType _ _ _ = False
+
+    isCopyableDataFieldTypeArgs : Name -> List Nat -> List (Arg Term) -> Bool
+    isCopyableDataFieldTypeArgs _ _ [] = True
+    isCopyableDataFieldTypeArgs owner params (arg _ ty ∷ es) =
+      (isSortOrLevel ty || isUniverseLevelTerm ty ||
+       isCopyableDataFieldType owner params ty) &&
+      isCopyableDataFieldTypeArgs owner params es
+
+    {-
+      Each runtime field of a reusable datatype must itself have a Data type.
+      Type parameters are tracked by de Bruijn index; erased proofs are not
+      runtime fields, while function-valued fields fail closed.
+    -}
+    auditCopyableDataFields : Name -> List Nat -> Refl.Type -> Bool
+    auditCopyableDataFields owner params
+      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+        if isSortOrLevel dom
+          then auditCopyableDataFields owner (zero ∷ shiftIdxs params) cod
+        else if isErasedDomain (arg info dom)
+          then auditCopyableDataFields owner (shiftIdxs params) cod
+        else isCopyableDataFieldType owner params dom &&
+             auditCopyableDataFields owner (shiftIdxs params) cod
+    auditCopyableDataFields _ _ _ = True
+
     refsValType : Term -> List Name
     refsValType (var _ es) = refsTypeArgs es
     refsValType (def d es) = d ∷ refsTypeArgs es
@@ -5290,7 +5514,7 @@ module ReflectionAudit where
   unlistedRefs : List Name -> List Name -> List Name
   unlistedRefs _ [] = []
   unlistedRefs wl (fn ∷ fns) =
-    if nameMember fn wl then unlistedRefs wl fns
+    if isAllowedReference wl fn then unlistedRefs wl fns
     else fn ∷ unlistedRefs wl fns
 
 
@@ -5315,11 +5539,91 @@ module ReflectionAudit where
     isCopyableDataType (def (quote ⊥) []) ≡ True
   emptyIsReusableData = refl
 
+  @0 listOfIntsIsReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (def (quote Int) []) ∷ [])) ≡ True
+  listOfIntsIsReusableData = refl
+
+  @0 listOfFunctionsAreNotReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (def (quote Int) []))
+            (Refl.abs "x" (def (quote Int) []))) ∷ [])) ≡ False
+  listOfFunctionsAreNotReusableData = refl
+
+  @0 functionValuedFieldIsNotData :
+    isCopyableDataFieldType (quote Int) []
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs "x" (def (quote Int) []))) ≡ False
+  functionValuedFieldIsNotData = refl
+
   isSet0DataSig : Refl.Type -> Bool
   isSet0DataSig (agda-sort s) = isZeroSort s
   isSet0DataSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
     (isSet0Sort dom || auditValType dom) && isSet0DataSig cod
   isSet0DataSig _ = False
+
+  validateCopyableDataConstructors : Name -> List Name -> TC ⊤
+  validateCopyableDataConstructors _ [] = returnTC tt
+  validateCopyableDataConstructors owner (ctor ∷ ctors) =
+    if not (isAllowedDataCon ctor)
+      then typeError
+        (strErr "Reusable type has an unlisted constructor: " ∷
+         strErr (primShowQName ctor) ∷ [])
+    else Refl.withReconstructed True (getType ctor)
+      >>=TC \ ty ->
+        if auditStrictlyPositive owner ty && auditCopyableDataFields owner [] ty
+          then validateCopyableDataConstructors owner ctors
+          else typeError
+            (strErr "Reusable type has a non-Data or non-positive field: " ∷
+             strErr (primShowQName ctor) ∷ [])
+
+  validateCopyableDataType : Name -> TC ⊤
+  validateCopyableDataType fn =
+    Refl.withReconstructed True (getDefinition fn)
+      >>=TC \ definition -> caseDefinition definition
+    where
+      caseDefinition : Definition -> TC ⊤
+      caseDefinition (data-type _ cs) =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if isSet0DataSig ty
+              then validateCopyableDataConstructors fn cs
+              else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+      caseDefinition (record-type ctor _) =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if isSet0DataSig ty
+              then validateCopyableDataConstructors fn (ctor ∷ [])
+              else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+      caseDefinition axiom =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if trustedType fn && isSet0Sort ty
+              then returnTC tt
+              else typeError (strErr "Reusable axiom is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+      caseDefinition prim-fun =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if trustedType fn && isSet0Sort ty
+              then returnTC tt
+              else typeError (strErr "Reusable primitive is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+      caseDefinition (function _) =
+        typeError (strErr "Reusable type is a function definition: " ∷ strErr (primShowQName fn) ∷ [])
+      caseDefinition (data-cons _ _) =
+        typeError (strErr "Reusable type name resolves to a constructor: " ∷ strErr (primShowQName fn) ∷ [])
+
+  validateCopyableDataTypes : List Name -> TC ⊤
+  validateCopyableDataTypes [] = returnTC tt
+  validateCopyableDataTypes (fn ∷ fns) =
+    validateCopyableDataType fn >>TC validateCopyableDataTypes fns
 
   auditPolType : Refl.Type -> Bool
   auditPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
@@ -5378,7 +5682,7 @@ module ReflectionAudit where
                         (firstClauseShapeBadHeads wl cs))))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
-        if not (nameMember fn wl && isAllowedRuntimeData fn)
+        if not (isAllowedRuntimeData fn)
           then typeError (strErr "Un-whitelisted datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
           else if isAgda2HsErasedConstraint fn
             then returnTC ([] , cs)
@@ -5389,7 +5693,7 @@ module ReflectionAudit where
                   then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , cs)
       caseDef (record-type c _) =
-        if not (nameMember fn wl && isAllowedRuntimeData fn)
+        if not (isAllowedRuntimeData fn)
           then typeError (strErr "Un-whitelisted record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
           else
             Refl.withReconstructed True (getType fn)
@@ -5398,8 +5702,7 @@ module ReflectionAudit where
                   then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                   else returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
-        if not (nameMember d wl && nameMember fn wl &&
-                isAllowedRuntimeData d && isAllowedDataCon fn)
+        if not (isAllowedRuntimeData d && isAllowedDataCon fn)
           then typeError (strErr "Un-whitelisted constructor: " ∷ strErr (primShowQName fn) ∷ [])
           else
             Refl.withReconstructed True (getType fn)
@@ -5413,13 +5716,25 @@ module ReflectionAudit where
                   -}
                   else returnTC ([] , removeName d (refsPolType ty))
       caseDef axiom =
-        if nameMember fn wl && (trustedAxiom fn || trustedType fn || trustedInstance fn)
+        if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
-          else typeError (strErr "Un-whitelisted axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
+        else if trustedType fn
+          then Refl.withReconstructed True (getType fn)
+            >>=TC \ ty ->
+              if isSet0Sort ty
+                then returnTC ([] , [])
+                else typeError (strErr "Trusted atomic type is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+        else typeError (strErr "Un-whitelisted axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
       caseDef prim-fun =
-        if nameMember fn wl && trustedPrimitive fn
+        if trustedPrimitive fn
           then returnTC ([] , [])
-          else typeError (strErr "Un-whitelisted primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
+        else if trustedType fn
+          then Refl.withReconstructed True (getType fn)
+            >>=TC \ ty ->
+              if isSet0Sort ty
+                then returnTC ([] , [])
+                else typeError (strErr "Trusted atomic type is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+        else typeError (strErr "Un-whitelisted primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
   {-
     Each live symbol must be in the canonical whitelist before it is treated
@@ -5429,16 +5744,16 @@ module ReflectionAudit where
   mutual
     auditClosure : Nat -> List Name -> List Name -> List Name -> Name -> Name -> TC (List Name)
     auditClosure zero wl seen ancestors owner fn =
-      if not (nameMember fn wl)
-        then typeError (strErr "Symbol absent from global runtime whitelist: " ∷ strErr (primShowQName fn) ∷ [])
+      if not (isAllowedReference wl fn)
+        then typeError (strErr "Symbol absent from its manifest category: " ∷ strErr (primShowQName fn) ∷ [])
       else if nameMember fn ancestors
         then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
       else if nameMember fn seen then returnTC seen
       else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
       else typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
     auditClosure (suc fuel) wl seen ancestors owner fn =
-      if not (nameMember fn wl)
-        then typeError (strErr "Symbol absent from global runtime whitelist: " ∷ strErr (primShowQName fn) ∷ [])
+      if not (isAllowedReference wl fn)
+        then typeError (strErr "Symbol absent from its manifest category: " ∷ strErr (primShowQName fn) ∷ [])
       else if nameMember fn ancestors
         then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
       else if nameMember fn seen then returnTC seen
@@ -5494,6 +5809,7 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
+      validateCopyableDataTypes (contractionWhitelist learnerBendManifest) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       checkSmnDdcList (metatheorySymbols learnerBendManifest) >>TC
       collectAndCheck 4096 (runtimeWhitelist learnerBendManifest) [] (runtimeRoots learnerBendManifest) >>=TC \ closure ->
