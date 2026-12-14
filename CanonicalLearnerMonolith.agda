@@ -3039,9 +3039,10 @@ minGruBackwardLayers params shape noise layerCaches stateGradients
       (reverseMinGruList layerCaches)
       (reverseMinGruList stateGradients)
       outputGradient parameterGradient)
-    (λ reversedPreviousStateGradients (encoderGradient , finalParameterGradient) ->
-      (reverseMinGruList reversedPreviousStateGradients ,
-        (encoderGradient , finalParameterGradient)))
+    (λ where
+      reversedPreviousStateGradients (encoderGradient , finalParameterGradient) →
+        (reverseMinGruList reversedPreviousStateGradients ,
+          (encoderGradient , finalParameterGradient)))
 
 minGruFrameBackwardAfterLayers :
   List ParamState -> NetworkShape -> List Int -> EncoderCache ->
