@@ -68,14 +68,10 @@ hsLog1pDouble = log1p
 natLeBool : Nat -> Nat -> Bool
 natLeBool left right = not (right < left)
 
-natRangeFromFuel : Nat -> List Nat -> List Nat
-natRangeFromFuel _ [] = []
-natRangeFromFuel value (_ ∷ fuel) =
-  value ∷ natRangeFromFuel (suc value) fuel
-
 natRangeFrom : Nat -> Nat -> List Nat
-natRangeFrom start count =
-  natRangeFromFuel start (Haskell.Prelude.replicateNat count zero)
+natRangeFrom _       zero    = []
+natRangeFrom current (suc n) =
+  current ∷ natRangeFrom (suc current) n
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
