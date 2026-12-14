@@ -5634,7 +5634,7 @@ module ReflectionAudit where
       isUniverseLevelForSet0 levels level &&
       isUniverseLevelForSet0Args levels es
 
-      isSet0DataSort : List Nat -> Refl.Sort -> Bool
+    isSet0DataSort : List Nat -> Refl.Sort -> Bool
     isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
     isSet0DataSort levels (Refl.set level) =
       isUniverseLevelForSet0 levels level
