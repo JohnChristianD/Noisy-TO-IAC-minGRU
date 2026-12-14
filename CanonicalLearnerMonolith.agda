@@ -2093,21 +2093,18 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 optimizerNoiseFromWordsFrom :
-  ∀ {@0 n : Nat} → Bool -> NatRangeStream n -> List Word -> List Int
+  Bool -> Nat -> List Word -> List Int
 optimizerNoiseFromWordsFrom _ _ [] = []
-optimizerNoiseFromWordsFrom anti stream (word ∷ words)
-  with stream
-... | NatRangeDone = []
-... | NatRangeYield _ counts =
+optimizerNoiseFromWordsFrom _ zero (word ∷ words) = []
+optimizerNoiseFromWordsFrom anti (suc count) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsFrom antiTail (counts .force) words)
+    in noise ∷ optimizerNoiseFromWordsFrom antiTail count words)
 
 optimizerNoiseFromWords :
   Bool -> Nat -> List Word -> List Int
-optimizerNoiseFromWords anti count words =
-  optimizerNoiseFromWordsFrom anti (natRange count) words
+optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
 
 {-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
