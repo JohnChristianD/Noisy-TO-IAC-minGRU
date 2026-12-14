@@ -3342,11 +3342,13 @@ sparseMaskKeepResult SparseMaskUnavailable = SparseMaskUnavailable
 
 sparseMaskKeepNext : Int -> Nat -> Nat -> Nat -> Nat -> Bool
 sparseMaskKeepNext seed layer index slots selected =
-  let randomUnit =
-        philoxFirstUnit seed (seed + 2654435769) layer zero zero index
-      threshold =
-        fixedDiv (natToFixed selected) (natToFixed slots)
-  in randomUnit < threshold
+  split2 dupInt seed (λ seedForCounter seedForKey →
+    let randomUnit =
+          philoxFirstUnit seedForCounter (seedForKey + 2654435769)
+            layer zero zero index
+        threshold =
+          fixedDiv (natToFixed selected) (natToFixed slots)
+    in randomUnit < threshold)
 
 {-# COMPILE AGDA2HS sparseMaskKeepNext #-}
 
@@ -3523,8 +3525,14 @@ networkMeanValuesFrom :
   Int -> Nat -> List Nat -> List Nat -> List Int
 networkMeanValuesFrom _ _ [] [] = []
 networkMeanValuesFrom seed index (slots ∷ slotGroups) (fanIn ∷ fanIns) =
-  appendList (matrixMeanValuesFrom seed index fanIn slots)
-    (networkMeanValuesFrom seed (index + slots) slotGroups fanIns)
+  split2 dupInt seed (λ seedForMatrix seedForRest →
+    split2 dupNat index (λ indexForMatrix indexForRest →
+      split2 dupNat slots (λ slotsForMatrix slotsForRest →
+        appendList
+          (matrixMeanValuesFrom seedForMatrix indexForMatrix
+            fanIn slotsForMatrix)
+          (networkMeanValuesFrom seedForRest
+            (indexForRest + slotsForRest) slotGroups fanIns)))
 networkMeanValuesFrom _ _ _ _ = []
 
 networkMeanValues : Int -> NetworkShape -> List Int
@@ -3542,8 +3550,9 @@ networkSigmaValuesFrom :
   Int -> List Nat -> List Nat -> List Int
 networkSigmaValuesFrom _ [] [] = []
 networkSigmaValuesFrom noiseScale (slots ∷ slotGroups) (fanIn ∷ fanIns) =
-  appendList (matrixSigmaValues noiseScale fanIn slots)
-    (networkSigmaValuesFrom noiseScale slotGroups fanIns)
+  split2 dupInt noiseScale (λ scaleForMatrix scaleForRest →
+    appendList (matrixSigmaValues scaleForMatrix fanIn slots)
+      (networkSigmaValuesFrom scaleForRest slotGroups fanIns))
 networkSigmaValuesFrom _ _ _ = []
 
 networkSigmaValues : Int -> NetworkShape -> List Int
