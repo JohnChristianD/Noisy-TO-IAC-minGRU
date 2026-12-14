@@ -2735,6 +2735,8 @@ minGruInitialStates shape =
   networkReplicateIntList (networkRecurrentLayers shape)
     (listZerosFixed (networkHiddenDim shape))
 
+{-# COMPILE AGDA2HS minGruInitialStates #-}
+
 minGruFrameForwardAfterLayers :
   List Int -> List Int -> EncoderCache ->
   List (List Int) × (List MinGruLayerCache × List Int) ->
