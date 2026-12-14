@@ -3336,25 +3336,20 @@ sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
 sparseMaskBuild :
-  ∀ {@0 n : Nat} →
-  Int -> Nat -> Nat -> Nat -> Nat -> NatRangeStream n -> SparseMaskResult
-sparseMaskBuild _ _ _ _ zero NatRangeDone =
+  Int -> Nat -> Nat -> Nat -> Nat -> SparseMaskResult
+sparseMaskBuild seed layer index zero zero =
   SparseMaskReady SparseMaskNil
-sparseMaskBuild _ _ _ _ (suc _) NatRangeDone =
+sparseMaskBuild seed layer index zero (suc selectedCount) =
   SparseMaskUnavailable
-sparseMaskBuild seed layer index slotCount selectedCount
-  (NatRangeYield _ slots) =
-  if selectedCount == zero then
-    sparseMaskDropResult
-      (sparseMaskBuild seed layer (suc index) (natPred slotCount)
-        zero (slots .force))
-  else
-    let keep = sparseMaskKeepNext seed layer index slotCount selectedCount
-        nextSelectedCount =
-          if keep then natPred selectedCount else selectedCount
-    in sparseMaskWrapResult keep
-         (sparseMaskBuild seed layer (suc index) (natPred slotCount)
-           nextSelectedCount (slots .force))
+sparseMaskBuild seed layer index (suc slots) zero =
+  sparseMaskDropResult
+    (sparseMaskBuild seed layer (suc index) slots zero)
+sparseMaskBuild seed layer index (suc slots) (suc selectedCount) =
+  let keep = sparseMaskKeepNext seed layer index (suc slots) (suc selectedCount)
+      nextSelectedCount =
+        if keep then selectedCount else suc selectedCount
+  in sparseMaskWrapResult keep
+       (sparseMaskBuild seed layer (suc index) slots nextSelectedCount)
 
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
@@ -3397,7 +3392,7 @@ sparseNetworkMaskBuildFrom _ _ [] =
   SparseNetworkMaskReady (MkSparseNetworkMask [])
 sparseNetworkMaskBuildFrom seed layer ((slots , retained) ∷ groups) =
   sparseNetworkMaskContinue
-    (sparseMaskBuild seed layer zero slots retained (networkRange slots))
+    (sparseMaskBuild seed layer zero slots retained)
     (sparseNetworkMaskBuildFrom seed (suc layer) groups)
 
 sparseNetworkMaskBuild : Int -> NetworkShape -> SparseNetworkMaskResult
