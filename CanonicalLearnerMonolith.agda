@@ -171,16 +171,12 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrtFrom : List Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrtFrom [] _ estimate = estimate
-fixedIntegerSqrtFrom (_ ∷ fuel) value estimate =
-  let next = quot (estimate + quot value estimate) 2
-  in if estimate <= next then estimate
-     else fixedIntegerSqrtFrom fuel value next
-
 fixedIntegerSqrt : Nat -> Integer -> Integer -> Integer
-fixedIntegerSqrt fuel value estimate =
-  fixedIntegerSqrtFrom (natRange fuel) value estimate
+fixedIntegerSqrt zero _ estimate = estimate
+fixedIntegerSqrt (suc steps) value estimate =
+  let nextEstimate = quot (estimate + quot value estimate) 2
+  in if estimate <= nextEstimate then estimate
+     else fixedIntegerSqrt steps value nextEstimate
 
 fixedSqrt : Int -> Int
 fixedSqrt value =
