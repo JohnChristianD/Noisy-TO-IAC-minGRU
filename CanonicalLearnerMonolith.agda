@@ -223,6 +223,7 @@ natRangeStreamFrom start count =
             (natRangeStreamTail (suc next)
               ((countTail - 1) {{falseEvidence countPositive}})
             )
+          )
       )
   )
 
