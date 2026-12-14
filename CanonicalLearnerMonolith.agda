@@ -205,7 +205,7 @@ data NatRangeStream (@0 i : Size) : (@0 count : Nat) → Set where
   NatRangeDone : NatRangeStream i zero
   NatRangeYield :
     ∀ {@0 count : Nat} →
-    Nat → Thunk (λ j → NatRangeStream j count) i →
+    Nat → Thunk (λ _ → NatRangeStream i count) i →
     NatRangeStream i (suc count)
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
