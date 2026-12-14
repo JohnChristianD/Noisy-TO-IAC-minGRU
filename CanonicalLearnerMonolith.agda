@@ -213,7 +213,7 @@ natRangeStreamFrom {i} start count =
     if countTail < 1 then NatRangeNil else λ {{countPositive}} →
       split2 dupNat start (λ current next →
         NatRangeCons current
-          (delay λ where
+          (λ where
             .Thunk.force →
               natRangeStreamFrom (suc next)
                 ((countTail - 1) {{falseEvidence countPositive}})
