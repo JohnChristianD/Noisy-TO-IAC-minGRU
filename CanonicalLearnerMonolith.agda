@@ -286,40 +286,6 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedIntegerSqrt :
-  ∀ {@0 n : Nat} → NatRangeStream n -> Integer -> Integer -> Integer
-fixedIntegerSqrt stream value estimate with stream
-... | NatRangeDone = estimate
-... | NatRangeYield _ steps =
-  let nextEstimate = quot (estimate + quot value estimate) 2
-  in if estimate <= nextEstimate then estimate
-     else fixedIntegerSqrt (steps .force) value nextEstimate
-
-fixedSqrt : Int -> Int
-fixedSqrt value =
-  if value < 0 then fixedZero
-  else
-    let radicand = toInteger value * fixedScale
-    in if radicand == 0 then fixedZero
-       else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt (natRange 128) radicand radicand)
-
-{-
-  sqrt((numerator/S)/(denominator/S)) with one wide radicand.
-  Q32.32 output raw = isqrt(numeratorRaw * S² / denominatorRaw).
--}
-fixedSqrtRatio : Int -> Int -> Int
-fixedSqrtRatio numerator denominator =
-  if numerator <= 0 then fixedZero
-  else if denominator <= 0 then fixedZero
-  else
-    let radicand =
-          quot (toInteger numerator * fixedScaleSquared)
-               (toInteger denominator)
-    in if radicand == 0 then fixedZero
-       else Haskell.Prelude.integerToInt
-         (fixedIntegerSqrt (natRange 128) radicand radicand)
-
 integerToDouble : Integer -> Double
 integerToDouble (Haskell.Prelude.Integer.pos value) = primNatToFloat value
 integerToDouble (Haskell.Prelude.Integer.negsuc value) =
@@ -339,6 +305,21 @@ fixedFromDouble value =
         (Haskell.Prelude.truncate (value * 4294967296.0))
     else Haskell.Prelude.integerToInt fixedMinInteger
   else Haskell.Prelude.integerToInt fixedMaxInteger
+
+-- Delegate roots to Haskell's native Double sqrt implementation.
+-- Learner values remain Q32.32 Int; conversion back truncates to that scale.
+fixedSqrt : Int -> Int
+fixedSqrt value =
+  if value < fixedZero then fixedZero
+  else fixedFromDouble (sqrt (fixedToDouble value))
+
+fixedSqrtRatio : Int -> Int -> Int
+fixedSqrtRatio numerator denominator =
+  if numerator <= fixedZero then fixedZero
+  else if denominator <= fixedZero then fixedZero
+  else
+    fixedFromDouble
+      (sqrt (fixedToDouble numerator / fixedToDouble denominator))
 
 fixedExp : Int -> Int
 fixedExp value =
@@ -404,7 +385,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedDiv #-}
 {-# COMPILE AGDA2HS fixedAdd #-}
 {-# COMPILE AGDA2HS fixedSub #-}
-{-# COMPILE AGDA2HS fixedIntegerSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedToDouble #-}
