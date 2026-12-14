@@ -2547,17 +2547,14 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
-basisCotangentFromIndices :
-  ∀ {@0 n : Nat} → Nat -> NatRangeStream n -> Nat -> List Int
-basisCotangentFromIndices index stream selected with stream
-... | NatRangeDone = []
-... | NatRangeYield _ remaining =
+basisCotangentFromIndices : Nat -> Nat -> Nat -> List Int
+basisCotangentFromIndices index zero selected = []
+basisCotangentFromIndices index (suc width) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFromIndices (suc index) (remaining .force) selected
+  basisCotangentFromIndices (suc index) width selected
 
 basisCotangentFrom : Nat -> Nat -> Nat -> List Int
-basisCotangentFrom index width selected =
-  basisCotangentFromIndices index (natRange width) selected
+basisCotangentFrom = basisCotangentFromIndices
 
 {-# COMPILE AGDA2HS basisCotangentFrom #-}
 
