@@ -4237,7 +4237,7 @@ module ReflectionAudit where
     auditTermShape wl erasedIdxs (con _ es) =
       auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (def f es) =
-      if nameMember f (copyEliminators learnerBendManifest)
+      if isPrimitiveCopyBoundary f
         then auditCopyPairShape wl erasedIdxs es
         else if isRawDup f then False
         else auditElimsShape wl erasedIdxs es
@@ -4306,7 +4306,7 @@ module ReflectionAudit where
     auditTermShapeBadHeads wl erasedIdxs (con _ es) =
       auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (def f es) =
-      if nameMember f (copyEliminators learnerBendManifest)
+      if isPrimitiveCopyBoundary f
         then auditCopyShapeBadHeads wl erasedIdxs f es
         else if isRawDup f
           then f ∷ auditTermShapeBadElims wl erasedIdxs es
@@ -4955,7 +4955,7 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (trustedType fn || isContractionType fn) && isSet0Sort ty
+            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
