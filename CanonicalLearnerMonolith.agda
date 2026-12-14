@@ -3626,27 +3626,24 @@ stepModelConnectedCRN = stepModelConnected
 {-# COMPILE AGDA2HS stepModelConnectedCRN #-}
 
 
+data DataKind : Set where
+  affineKind reusableDataKind : DataKind
+
 record BendManifest : Set where
   no-eta-equality
   constructor mkBendManifest
   field
     runtimeRoots : List Name
-    runtimeCopyAdapters : List Name
-    contractionWhitelist : List Name
+    reusableDataTypes : List Name
     cotangentRoots : List Name
-    cotangentCopyAdapters : List Name
     trustedAxioms : List Name
     trustedPrimitives : List Name
-    trustedTypes : List Name
-    runtimeDataTypes : List Name
-    dataConstructors : List Name
     trustedInstances : List Name
     trustedUniverses : List Name
     erasedConstraints : List Name
     rewriteRules : List Name
     metatheorySymbols : List Name
     copyPolicy : List (Name × Name)
-    copyEliminators : List Name
 
 open BendManifest public
 
@@ -3676,14 +3673,7 @@ learnerBendManifest = record
       ∷ quote stepModelConnectedCRN
       ∷ quote modelAction
       ∷ []
-  ; runtimeCopyAdapters =
-      -- Raw adapters explicitly admitted at runtime copy boundaries.
-      quote dupInt
-      ∷ quote dupInteger
-      ∷ quote dupNat
-      ∷ quote dupBool
-      ∷ []
-  ; contractionWhitelist =
+  ; reusableDataTypes =
       -- Immutable Data values are reusable; type parameters must also be Data.
       -- The optimizer uses a lazy List spine of reusable scalar values.
       quote Int
@@ -3717,10 +3707,6 @@ learnerBendManifest = record
   ; cotangentRoots =
       quote minGruSequenceCotangents
       ∷ quote pufferEncoderCotangents
-      ∷ []
-  ; cotangentCopyAdapters =
-      -- Raw adapters admitted at cotangent copy boundaries.
-      quote dupInt
       ∷ []
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
@@ -3757,87 +3743,6 @@ learnerBendManifest = record
       ∷ quote primFloatMinus
       ∷ quote primFloatNegate
       ∷ quote primNatToFloat
-      ∷ []
-
-  ; trustedTypes =
-      quote List
-      ∷ quote _×_
-      ∷ quote Double
-      ∷ quote Agda.Primitive.Level
-      ∷ quote Integer
-       ∷ quote Word
-      ∷ quote Integer
-      ∷ []
-
-  ; runtimeDataTypes =
-      quote List
-      ∷ quote _×_
-      ∷ quote Double
-      ∷ quote Word
-      ∷ quote Word
-      ∷ quote ⊥
-      ∷ quote Agda.Primitive.Level
-      ∷ quote IsTrue
-      ∷ quote IsFalse
-      ∷ quote ⊤
-      ∷ quote AffPair
-      ∷ quote Hyper
-      ∷ quote NetworkShape
-      ∷ quote ParamState
-      ∷ quote Model
-      ∷ quote ModelStepResult
-      ∷ quote MinGruFrame
-      ∷ quote SparseAction
-      ∷ quote SparseMask
-      ∷ quote SparseMaskResult
-      ∷ quote SparseNetworkMask
-      ∷ quote SparseNetworkMaskResult
-      ∷ quote SparseInitResult
-      ∷ quote PufferEntityCache
-      ∷ quote EncoderCache
-      ∷ quote MinGruLayerCache
-      ∷ quote MinGruFrameCache
-      ∷ []
-
-  ; dataConstructors =
-      quote True
-      ∷ quote Haskell.Prelude.Integer.pos
-      ∷ quote Haskell.Prelude.Integer.negsuc
-      ∷ quote int64
-      ∷ quote False
-      ∷ quote zero
-      ∷ quote suc
-      ∷ quote IsTrue.itsTrue
-      ∷ quote IsFalse.itsFalse
-      ∷ quote tt
-      ∷ quote []
-      ∷ quote _∷_
-       ∷ quote _,_
-      ∷ quote MkAffPair
-      ∷ quote MkHyper
-      ∷ quote MkNetworkShape
-      ∷ quote MkParam
-      ∷ quote MkModel
-      ∷ quote ModelStepReady
-      ∷ quote ModelStepObservationSizeMismatch
-      ∷ quote MkMinGruFrame
-      ∷ quote MkSparseAction
-      ∷ quote SparseMaskNil
-      ∷ quote SparseMaskDrop
-      ∷ quote SparseMaskKeep
-      ∷ quote SparseMaskReady
-      ∷ quote SparseMaskUnavailable
-      ∷ quote MkSparseNetworkMask
-      ∷ quote SparseNetworkMaskReady
-      ∷ quote SparseNetworkMaskUnavailable
-      ∷ quote SparseInitReady
-      ∷ quote SparseInitInvalidShape
-      ∷ quote SparseInitMaskUnavailable
-      ∷ quote MkPufferEntityCache
-      ∷ quote GenericEncoderCache
-      ∷ quote PufferEncoderCache
-      ∷ quote MkMinGruLayerCache
-      ∷ quote MkMinGruFrameCache
       ∷ []
 
   ; trustedInstances =
@@ -3975,10 +3880,6 @@ learnerBendManifest = record
       ∷ (quote split2 , quote dupNat)
       ∷ (quote split2 , quote dupBool)
       ∷ []
-  ; copyEliminators =
-      quote split2
-      ∷ []
-
   }
 {-
   ============================================================================
@@ -4031,6 +3932,11 @@ module ReflectionAudit where
   rawCopyMember raw ((_ , candidate) ∷ policies) =
     primQNameEquality raw candidate || rawCopyMember raw policies
 
+  copyAdapterNames : List (Name × Name) -> List Name
+  copyAdapterNames [] = []
+  copyAdapterNames ((_ , adapter) ∷ policies) =
+    adapter ∷ copyAdapterNames policies
+
 
   isQuantityRuntime : Quantity -> Bool
   isQuantityRuntime quantity-0 = False
@@ -4064,7 +3970,7 @@ module ReflectionAudit where
   mutual
     isCopyableDataType : Term -> Bool
     isCopyableDataType (def nm es) =
-      nameMember nm (contractionWhitelist learnerBendManifest) &&
+      nameMember nm (reusableDataTypes learnerBendManifest) &&
       isCopyableDataTypeArgs es
     isCopyableDataType _ = False
 
@@ -4181,15 +4087,18 @@ module ReflectionAudit where
   trustedPrimitive : Name -> Bool
   trustedPrimitive nm = nameMember nm (trustedPrimitives learnerBendManifest)
 
+  classifyDataKind : Name -> DataKind
+  classifyDataKind nm with nameMember nm (reusableDataTypes learnerBendManifest)
+  ... | True  = reusableDataKind
+  ... | False = affineKind
+
   isContractionType : Name -> Bool
-  isContractionType nm = nameMember nm (contractionWhitelist learnerBendManifest)
+  isContractionType nm with classifyDataKind nm
+  ... | reusableDataKind = True
+  ... | affineKind = False
 
-  trustedType : Name -> Bool
-  trustedType nm =
-    nameMember nm (trustedTypes learnerBendManifest) || isContractionType nm
-
-  isAllowedDataCon : Name -> Bool
-  isAllowedDataCon nm = nameMember nm (dataConstructors learnerBendManifest)
+  isUniverseTypeName : Name -> Bool
+  isUniverseTypeName nm = primQNameEquality nm (quote Level)
 
   trustedInstance : Name -> Bool
   trustedInstance nm = nameMember nm (trustedInstances learnerBendManifest)
@@ -4208,10 +4117,6 @@ module ReflectionAudit where
   isAgda2HsErasedConstraint : Name -> Bool
   isAgda2HsErasedConstraint nm = nameMember nm (erasedConstraints learnerBendManifest)
 
-  isAllowedRuntimeData : Name -> Bool
-  isAllowedRuntimeData nm =
-    nameMember nm (runtimeDataTypes learnerBendManifest) || isContractionType nm
-
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
 
@@ -4228,8 +4133,8 @@ module ReflectionAudit where
 
   mutual
     auditPattern : List Name -> Refl.Pattern -> Bool
-    auditPattern wl (Refl.con c ps) =
-      isAllowedDataCon c && auditPatterns wl ps
+    auditPattern wl (Refl.con _ ps) =
+      auditPatterns wl ps
     auditPattern _ (Refl.var _)    = True
     auditPattern _ (Refl.lit _)    = True
     auditPattern _ (Refl.dot _)    = False
@@ -4247,8 +4152,8 @@ module ReflectionAudit where
     isTypeLevelArg erasedIdxs (Refl.pi (arg _ d) (Refl.abs _ c)) =
       isTypeLevelArg erasedIdxs d &&
       isTypeLevelArg (if isSortOrLevel d then zero ∷ shiftIdxs erasedIdxs else shiftIdxs erasedIdxs) c
-    isTypeLevelArg erasedIdxs (def nm es) =
-      (isAllowedRuntimeData nm || trustedUniverse nm) && allTypeLevelArgs erasedIdxs es
+    isTypeLevelArg erasedIdxs (def _ es) =
+      allTypeLevelArgs erasedIdxs es
     isTypeLevelArg _ _ = False
 
     allTypeLevelArgs : List Nat -> List (Arg Term) -> Bool
@@ -4260,11 +4165,10 @@ module ReflectionAudit where
     auditTermVec wl erasedIdxs _ (var x es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
       in (incAt x ec , ok)
-    auditTermVec wl erasedIdxs _ (con c es) =
-      let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (ec , ok && isAllowedDataCon c)
+    auditTermVec wl erasedIdxs _ (con _ es) =
+      auditElimsVec wl erasedIdxs False es
     auditTermVec wl erasedIdxs allowDup (def f es) =
-      if nameMember f (copyEliminators learnerBendManifest)
+      if isPrimitiveCopyBoundary f
         then auditCopyPairSpine wl erasedIdxs es
         else if isRawDup f then ([] , False)
         else auditElimsVec wl erasedIdxs False es
@@ -4298,7 +4202,7 @@ module ReflectionAudit where
     auditCopyArgument : List Name -> List Nat -> Term -> (List Nat × Bool)
     auditCopyArgument wl erasedIdxs (def f es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (ec , ok && nameMember f wl && isRawDup f)
+      in (ec , ok && isRawDup f)
     auditCopyArgument _ _ _ = ([] , False)
 
     auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> (List Nat × Bool)
@@ -4330,8 +4234,8 @@ module ReflectionAudit where
     auditTermShape : List Name -> List Nat -> Term -> Bool
     auditTermShape wl erasedIdxs (var _ es) =
       auditElimsShape wl erasedIdxs es
-    auditTermShape wl erasedIdxs (con c es) =
-      isAllowedDataCon c && auditElimsShape wl erasedIdxs es
+    auditTermShape wl erasedIdxs (con _ es) =
+      auditElimsShape wl erasedIdxs es
     auditTermShape wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
         then auditCopyPairShape wl erasedIdxs es
@@ -4377,8 +4281,7 @@ module ReflectionAudit where
 
     auditCopyArgumentShape : List Name -> List Nat -> Term -> Bool
     auditCopyArgumentShape wl erasedIdxs (def adapter args) =
-      nameMember adapter wl && isRawDup adapter &&
-      auditElimsShape wl erasedIdxs args
+      isRawDup adapter && auditElimsShape wl erasedIdxs args
     auditCopyArgumentShape _ _ _ = False
 
     auditClausesShape : List Name -> List Nat -> List Clause -> Bool
@@ -4400,10 +4303,8 @@ module ReflectionAudit where
     auditTermShapeBadHeads : List Name -> List Nat -> Term -> List Name
     auditTermShapeBadHeads wl erasedIdxs (var _ es) =
       auditTermShapeBadElims wl erasedIdxs es
-    auditTermShapeBadHeads wl erasedIdxs (con c es) =
-      if isAllowedDataCon c
-        then auditTermShapeBadElims wl erasedIdxs es
-        else c ∷ auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (con _ es) =
+      auditTermShapeBadElims wl erasedIdxs es
     auditTermShapeBadHeads wl erasedIdxs (def f es) =
       if nameMember f (copyEliminators learnerBendManifest)
         then auditCopyShapeBadHeads wl erasedIdxs f es
@@ -4448,7 +4349,7 @@ module ReflectionAudit where
     auditCopyAdapterBadHeads : List Name -> List Nat -> Term -> List Name
     auditCopyAdapterBadHeads wl erasedIdxs (def adapter args) =
       let (_ , ok) = auditElimsVec wl erasedIdxs False args
-      in if ok && nameMember adapter wl && isRawDup adapter
+      in if ok && isRawDup adapter
            then []
            else adapter ∷ []
     auditCopyAdapterBadHeads _ _ _ = []
@@ -4684,8 +4585,8 @@ module ReflectionAudit where
 
     auditValType : Term -> Bool
     auditValType (var _ es) = auditValTypeArgs es
-    auditValType (def d es) = isAllowedRuntimeData d && auditValTypeArgs es
-    auditValType (con c es) = isAllowedDataCon c && auditValTypeArgs es
+    auditValType (def _ es) = auditValTypeArgs es
+    auditValType (con _ es) = auditValTypeArgs es
     auditValType (lit _)    = True
     auditValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
     ... | True  = auditValType c
@@ -4890,14 +4791,33 @@ module ReflectionAudit where
     suc (typeParameterCount cod)
   typeParameterCount _ = zero
 
+  validateDeclaredConstructor : Name -> Name -> TC ⊤
+  validateDeclaredConstructor owner ctor =
+    Refl.withReconstructed True (getDefinition owner)
+      >>=TC \ definition -> checkOwner definition
+    where
+      checkOwner : Definition -> TC ⊤
+      checkOwner (data-type _ constructors) =
+        if nameMember ctor constructors
+          then returnTC tt
+          else typeError
+            (strErr "Constructor is absent from its reflected datatype: " ∷
+             strErr (primShowQName ctor) ∷ [])
+      checkOwner (record-type constructor _) =
+        if primQNameEquality ctor constructor
+          then returnTC tt
+          else typeError
+            (strErr "Constructor is absent from its reflected record: " ∷
+             strErr (primShowQName ctor) ∷ [])
+      checkOwner _ =
+        typeError
+          (strErr "Constructor owner is not a datatype or record: " ∷
+           strErr (primShowQName owner) ∷ [])
+
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
-    if not (isAllowedDataCon ctor)
-      then typeError
-        (strErr "Reusable type has an unlisted constructor: " ∷
-         strErr (primShowQName ctor) ∷ [])
-    else Refl.withReconstructed True (getType ctor)
+    Refl.withReconstructed True (getType ctor)
       >>=TC \ ty ->
         if auditStrictlyPositive owner ty &&
            auditCopyableDataFields owner parameters [] [] ty
@@ -4951,8 +4871,8 @@ module ReflectionAudit where
   ... | True  = auditPolType c
   ... | False = auditValType d && auditPolType c
   auditPolType (var _ es) = auditValTypeArgs es
-  auditPolType (def d es) = isAllowedRuntimeData d && auditValTypeArgs es
-  auditPolType (con c es) = isAllowedDataCon c && auditValTypeArgs es
+  auditPolType (def _ es) = auditValTypeArgs es
+  auditPolType (con _ es) = auditValTypeArgs es
   auditPolType (lit _)    = True
   auditPolType _          = False
 
@@ -4997,45 +4917,37 @@ module ReflectionAudit where
                        (firstClauseShapeBadHeads wl cs)))
                else returnTC (occs , refs)
       caseDef (data-type _ cs) =
-        if not (isAllowedRuntimeData fn)
-          then typeError (strErr "Un-whitelisted datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-          else if isAgda2HsErasedConstraint fn
-            then returnTC ([] , cs)
-          else
-            Refl.withReconstructed True (getType fn)
-              >>=TC \ ty ->
-                if not (isSet0DataSig ty)
-                  then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-                  else returnTC ([] , cs)
+        if isAgda2HsErasedConstraint fn
+          then returnTC ([] , cs)
+        else Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if not (isSet0DataSig ty)
+              then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
+              else returnTC ([] , cs)
       caseDef (record-type c _) =
-        if not (isAllowedRuntimeData fn)
-          then typeError (strErr "Un-whitelisted record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-          else
-            Refl.withReconstructed True (getType fn)
-              >>=TC \ ty ->
-                if not (isSet0DataSig ty)
-                  then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-                  else returnTC ([] , c ∷ [])
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if not (isSet0DataSig ty)
+              then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
+              else returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
-        if not (isAllowedRuntimeData d && isAllowedDataCon fn)
-          then typeError (strErr "Un-whitelisted constructor: " ∷ strErr (primShowQName fn) ∷ [])
-          else
-            Refl.withReconstructed True (getType fn)
-              >>=TC \ ty ->
-                if not (auditStrictlyPositive d ty)
-                  then typeError (strErr "Non-positive or dead-wall constructor: " ∷ strErr (primShowQName fn) ∷ [])
-                  {-
-                    The constructor's result type necessarily names its
-                    owning datatype. That edge is already covered by the
-                    parent data-type audit, not a runtime recursion edge.
-                  -}
-                  else returnTC ([] , removeName d (refsPolType ty))
+        validateDeclaredConstructor d fn >>TC
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if not (auditStrictlyPositive d ty)
+              then typeError (strErr "Non-positive or dead-wall constructor: " ∷ strErr (primShowQName fn) ∷ [])
+              {-
+                The constructor's result type necessarily names its
+                owning datatype. That edge is already covered by the
+                parent data-type audit, not a runtime recursion edge.
+              -}
+              else returnTC ([] , removeName d (refsPolType ty))
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (trustedType fn || isContractionType fn) && isSet0Sort ty
+            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
       caseDef prim-fun =
@@ -5112,16 +5024,17 @@ module ReflectionAudit where
         returnTC (mkBendFunctionCertificate fn (mkAffCert occs) ∷ rest)
 
   rootCertificates : List Name -> TC (List BendFunctionCertificate)
-  rootCertificates = rootCertificatesWith (runtimeCopyAdapters learnerBendManifest)
+  rootCertificates =
+    rootCertificatesWith (copyAdapterNames (copyPolicy learnerBendManifest))
 
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
-      validateCopyableDataTypes (contractionWhitelist learnerBendManifest) >>TC
+      validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       checkSmnDdcList (metatheorySymbols learnerBendManifest) >>TC
-      collectAndCheck 4096 (runtimeCopyAdapters learnerBendManifest) [] (runtimeRoots learnerBendManifest) >>=TC \ closure ->
-        collectAndCheck 4096 (cotangentCopyAdapters learnerBendManifest) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
+      collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ closure ->
+        collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
         rootCertificates (runtimeRoots learnerBendManifest) >>=TC \ roots ->
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
