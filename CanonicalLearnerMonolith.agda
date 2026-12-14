@@ -4979,8 +4979,7 @@ module ReflectionAudit where
     trustedPrimitive fn ||
     trustedInstance fn ||
     trustedUniverse fn ||
-    isRawDup fn ||
-    (trustedType fn && not (isAllowedRuntimeData fn))
+    isRawDup fn
 
   mutual
     auditPattern : List Name -> Refl.Pattern -> Bool
@@ -5606,13 +5605,13 @@ module ReflectionAudit where
       caseDefinition axiom =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if trustedType fn && isSet0Sort ty
+            if isContractionType fn && isSet0Sort ty
               then returnTC tt
               else typeError (strErr "Reusable axiom is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition prim-fun =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if trustedType fn && isSet0Sort ty
+            if isContractionType fn && isSet0Sort ty
               then returnTC tt
               else typeError (strErr "Reusable primitive is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (function _) =
@@ -5718,23 +5717,19 @@ module ReflectionAudit where
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
-        else if trustedType fn
-          then Refl.withReconstructed True (getType fn)
-            >>=TC \ ty ->
-              if isSet0Sort ty
-                then returnTC ([] , [])
-                else typeError (strErr "Trusted atomic type is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
-        else typeError (strErr "Un-whitelisted axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
+        else Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if (trustedType fn || isContractionType fn) && isSet0Sort ty
+              then returnTC ([] , [])
+              else typeError (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
       caseDef prim-fun =
         if trustedPrimitive fn
           then returnTC ([] , [])
-        else if trustedType fn
-          then Refl.withReconstructed True (getType fn)
-            >>=TC \ ty ->
-              if isSet0Sort ty
-                then returnTC ([] , [])
-                else typeError (strErr "Trusted atomic type is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
-        else typeError (strErr "Un-whitelisted primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
+        else Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if (trustedType fn || isContractionType fn) && isSet0Sort ty
+              then returnTC ([] , [])
+              else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
   {-
     Each live symbol must be in the canonical whitelist before it is treated
