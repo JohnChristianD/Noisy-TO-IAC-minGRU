@@ -1702,9 +1702,11 @@ networkReplicateIntsFrom stream value with stream
 
 networkReplicateNatsFrom :
   ∀ {@0 n : Nat} → NatRangeStream n -> Nat -> List Nat
-networkReplicateNatsFrom NatRangeDone value = []
-networkReplicateNatsFrom (NatRangeYield index indices) value =
-  value ∷ networkReplicateNatsFrom (indices .force) value
+networkReplicateNatsFrom stream value with stream
+... | NatRangeDone = []
+... | NatRangeYield _ indices =
+  split2 dupNat value (λ valueForHead valueForTail →
+    valueForHead ∷ networkReplicateNatsFrom (indices .force) valueForTail)
 
 networkReplicateIntListsFrom :
   ∀ {@0 n : Nat} → NatRangeStream n -> List Int -> List (List Int)
