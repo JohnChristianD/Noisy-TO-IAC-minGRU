@@ -2844,13 +2844,13 @@ minGruSequenceQValues :
 minGruSequenceQValues params shape frames firstAction actionCount =
   withPair
     (minGruSequenceFrom params shape (minGruInitialStates shape) frames)
-    (λ where
-      _ (_ , output) →
+    (λ _ cachesAndOutput ->
+      withPair cachesAndOutput (λ _ output ->
         withPair (splitLastMinGruFrame frames)
-          (λ _ lastFrame →
-            withMinGruFrame lastFrame (λ _ noise →
+          (λ _ lastFrame ->
+            withMinGruFrame lastFrame (λ _ noise ->
               minGruDecodeActions params shape noise output
-                firstAction actionCount)))
+                firstAction actionCount))))
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
@@ -3039,10 +3039,11 @@ minGruBackwardLayers params shape noise layerCaches stateGradients
       (reverseMinGruList layerCaches)
       (reverseMinGruList stateGradients)
       outputGradient parameterGradient)
-    (λ where
-      reversedPreviousStateGradients (encoderGradient , finalParameterGradient) →
-        (reverseMinGruList reversedPreviousStateGradients ,
-          (encoderGradient , finalParameterGradient)))
+    (λ reversedPreviousStateGradients remainingGradients ->
+      withPair remainingGradients
+        (λ encoderGradient finalParameterGradient ->
+          (reverseMinGruList reversedPreviousStateGradients ,
+            (encoderGradient , finalParameterGradient))))
 
 minGruFrameBackwardAfterLayers :
   List ParamState -> NetworkShape -> List Int -> EncoderCache ->
