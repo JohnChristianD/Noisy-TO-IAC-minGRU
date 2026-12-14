@@ -3500,21 +3500,21 @@ uniformInitValue seed index fanIn =
   in fixedMul centered scale
 
 matrixMeanValuesFromIndices :
-  ∀ {@0 n : Nat} → Int -> Nat -> Nat -> NatRangeStream n -> List Int
-matrixMeanValuesFromIndices _ _ _ NatRangeDone = []
-matrixMeanValuesFromIndices seed index fanIn
-  (NatRangeYield _ remaining) =
-  split2 dupInt seed (λ seedForValue seedForTail →
-    split2 dupNat index (λ indexForValue indexForTail →
-      split2 dupNat fanIn (λ fanInForValue fanInForTail →
-        uniformInitValue seedForValue indexForValue fanInForValue ∷
-        matrixMeanValuesFromIndices seedForTail (suc indexForTail)
-          fanInForTail (remaining .force))))
+  ∀ {@0 n : Nat} →
+  Int × (Nat × Nat) -> NatRangeStream n -> List Int
+matrixMeanValuesFromIndices state stream with stream
+... | NatRangeDone = []
+... | NatRangeYield _ remaining =
+  withPair state (λ seed indexFanIn →
+    withPair indexFanIn (λ index fanIn →
+      uniformInitValue seed index fanIn ∷
+      matrixMeanValuesFromIndices (seed , (suc index , fanIn))
+        (remaining .force)))
 
 matrixMeanValuesFrom :
   Int -> Nat -> Nat -> Nat -> List Int
 matrixMeanValuesFrom seed index fanIn count =
-  matrixMeanValuesFromIndices seed index fanIn (natRange count)
+  matrixMeanValuesFromIndices (seed , (index , fanIn)) (natRange count)
 
 networkMeanValuesFrom :
   Int -> Nat -> List Nat -> List Nat -> List Int
