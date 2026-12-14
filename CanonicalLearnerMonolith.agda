@@ -1578,6 +1578,7 @@ listAtFixed = listAtFixedFrom
 {-# COMPILE AGDA2HS maxFixed #-}
 {-# COMPILE AGDA2HS appendList #-}
 {-# COMPILE AGDA2HS listSumFixed #-}
+{-# COMPILE AGDA2HS listAtFixedFrom #-}
 {-# COMPILE AGDA2HS listAtFixed #-}
 
 
