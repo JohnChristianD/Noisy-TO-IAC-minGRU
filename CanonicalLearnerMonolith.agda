@@ -3535,7 +3535,7 @@ networkMeanValuesFrom seed index (slots ∷ slotGroups) (fanIn ∷ fanIns) =
           (matrixMeanValuesFrom seedForMatrix indexForMatrix
             fanIn slotsForMatrix)
           (networkMeanValuesFrom seedForRest
-            (indexForRest + slotsForRest) slotGroups fanIns)))
+            (indexForRest + slotsForRest) slotGroups fanIns))))
 networkMeanValuesFrom _ _ _ _ = []
 
 networkMeanValues : Int -> NetworkShape -> List Int
