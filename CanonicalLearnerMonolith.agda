@@ -2305,12 +2305,14 @@ linearRow params noise offset inputWidth outputRow input =
   linearRowFrom params noise offset inputWidth outputRow zero input fixedZero
 
 linearVectorFrom :
-  List ParamState -> List Int -> Nat -> Nat -> List Nat ->
+  ∀ {@0 n : Nat} →
+  List ParamState -> List Int -> Nat -> Nat -> NatRangeStream n ->
   List Int -> List Int
-linearVectorFrom _ _ _ _ [] _ = []
-linearVectorFrom params noise offset inputWidth (row ∷ rows) input =
+linearVectorFrom _ _ _ _ NatRangeDone _ = []
+linearVectorFrom params noise offset inputWidth
+  (NatRangeYield row rows) input =
   linearRow params noise offset inputWidth row input ∷
-  linearVectorFrom params noise offset inputWidth rows input
+  linearVectorFrom params noise offset inputWidth (rows .force) input
 
 linearVector :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
