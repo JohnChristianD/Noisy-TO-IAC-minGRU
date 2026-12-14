@@ -3942,6 +3942,9 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Floating.log
       ∷ quote hsLog1pDouble
       ∷ quote sqrt
+      -- Foreign COMPILE AGDA2HS existing implementation uses Data.Bits.xor.
+      -- Audit the native runtime boundary, not its erased Agda specification loop.
+      ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
