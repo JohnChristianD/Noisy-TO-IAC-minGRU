@@ -1564,14 +1564,16 @@ listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
-listAtFixedFrom : Nat -> Int -> List Int -> Int
+-- Convert the Natural cursor once; Integer decrement is total and exact.
+listAtFixedFrom : Integer -> Int -> List Int -> Int
 listAtFixedFrom _ fallback [] = fallback
 listAtFixedFrom index fallback (value ∷ values) =
-  if natLeBool index zero then value
-  else listAtFixedFrom (pred index) fallback values
+  if index == 0 then value
+  else listAtFixedFrom (index - 1) fallback values
 
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed = listAtFixedFrom
+listAtFixed index fallback values =
+  listAtFixedFrom (toInteger index) fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
