@@ -1702,9 +1702,8 @@ networkReplicateIntsFrom stream value with stream
 
 networkReplicateNatsFrom :
   ∀ {@0 n : Nat} → NatRangeStream n -> Nat -> List Nat
-networkReplicateNatsFrom stream value with stream
-... | NatRangeDone = []
-... | NatRangeYield _ indices =
+networkReplicateNatsFrom NatRangeDone _ = []
+networkReplicateNatsFrom (NatRangeYield _ indices) value =
   value ∷ networkReplicateNatsFrom (indices .force) value
 
 networkReplicateIntListsFrom :
