@@ -1368,35 +1368,29 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
            (lo1 ,
              (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))))
 
-philoxRounds32From :
-  ∀ {@0 n : Nat} → NatRangeStream n ->
-  Word -> Word -> Nat ->
-  Word × (Word × (Word × Word)) ->
+-- Philox4x32-10 has a fixed ten-round schedule; compose rounds directly.
+philoxRounds10 :
+  Word -> Word -> Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
-philoxRounds32From NatRangeDone _ _ _ counter = counter
-philoxRounds32From (NatRangeYield {count = count} _ remaining) key0 key1 round counter =
-  split2 dupNat (word32Nat key0) (λ key0ForRound key0ForNext →
-    split2 dupNat (word32Nat key1) (λ key1ForRound key1ForNext →
-      split2 dupNat round (λ roundForStep roundForNext →
-        philoxRounds32From (remaining .force)
-          (word32 key0ForNext) (word32 key1ForNext) (suc roundForNext)
-          (philoxRound32 (word32 key0ForRound)
-            (word32 key1ForRound) roundForStep counter))))
-
-philoxRounds32 :
-  Nat -> Word -> Word -> Nat ->
-  Word × (Word × (Word × Word)) ->
-  Word × (Word × (Word × Word))
-philoxRounds32 rounds key0 key1 round counter =
-  philoxRounds32From (natRange rounds) key0 key1 round counter
+philoxRounds10 key0 key1 counter =
+  philoxRound32 key0 key1 9
+    (philoxRound32 key0 key1 8
+      (philoxRound32 key0 key1 7
+        (philoxRound32 key0 key1 6
+          (philoxRound32 key0 key1 5
+            (philoxRound32 key0 key1 4
+              (philoxRound32 key0 key1 3
+                (philoxRound32 key0 key1 2
+                  (philoxRound32 key0 key1 1
+                    (philoxRound32 key0 key1 0 counter)))))))))
 
 philox4x32Core :
   Word -> Word -> Word -> Word -> Word -> Word ->
   Word × (Word × (Word × Word))
 philox4x32Core key0 key1 c0 c1 c2 c3 =
-  philoxRounds32 10
+  philoxRounds10
     (word32 (word32Nat key0))
-    (word32 (word32Nat key1)) 0
+    (word32 (word32Nat key1))
     (word32 (word32Nat c0) ,
       (word32 (word32Nat c1) ,
         (word32 (word32Nat c2) , word32 (word32Nat c3))))
@@ -1407,7 +1401,7 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 {-# COMPILE AGDA2HS xorWord32 existing #-}
 {-# COMPILE AGDA2HS philoxMulHiLo32 existing #-}
 {-# COMPILE AGDA2HS philoxRound32 #-}
-{-# COMPILE AGDA2HS philoxRounds32 #-}
+{-# COMPILE AGDA2HS philoxRounds10 #-}
 {-# COMPILE AGDA2HS philox4x32Core #-}
 
 intToWord32 : Int -> Word
