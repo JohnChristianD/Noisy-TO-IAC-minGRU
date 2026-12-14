@@ -149,8 +149,7 @@ dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
 
 natRangeFrom : Nat -> Nat -> List Nat
 natRangeFrom start count =
-  if count == zero then []
-  else enumFromTo start (start + count - 1)
+  Haskell.Prelude.takeNat count (enumFromTo start (start + count))
 
 natRange : Nat -> List Nat
 natRange = natRangeFrom zero
