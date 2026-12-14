@@ -3913,6 +3913,16 @@ module ReflectionAudit where
   nameMember _ [] = False
   nameMember x (y ∷ ys) = primQNameEquality x y || nameMember x ys
 
+  classifyDataKind : Name -> DataKind
+  classifyDataKind nm with nameMember nm (reusableDataTypes learnerBendManifest)
+  ... | True  = reusableDataKind
+  ... | False = affineKind
+
+  isContractionType : Name -> Bool
+  isContractionType nm with classifyDataKind nm
+  ... | reusableDataKind = True
+  ... | affineKind = False
+
   removeName : Name -> List Name -> List Name
   removeName _ [] = []
   removeName x (y ∷ ys) =
@@ -3970,8 +3980,7 @@ module ReflectionAudit where
   mutual
     isCopyableDataType : Term -> Bool
     isCopyableDataType (def nm es) =
-      nameMember nm (reusableDataTypes learnerBendManifest) &&
-      isCopyableDataTypeArgs es
+      isContractionType nm && isCopyableDataTypeArgs es
     isCopyableDataType _ = False
 
     isCopyableDataTypeArgs : List (Arg Term) -> Bool
@@ -4086,16 +4095,6 @@ module ReflectionAudit where
 
   trustedPrimitive : Name -> Bool
   trustedPrimitive nm = nameMember nm (trustedPrimitives learnerBendManifest)
-
-  classifyDataKind : Name -> DataKind
-  classifyDataKind nm with nameMember nm (reusableDataTypes learnerBendManifest)
-  ... | True  = reusableDataKind
-  ... | False = affineKind
-
-  isContractionType : Name -> Bool
-  isContractionType nm with classifyDataKind nm
-  ... | reusableDataKind = True
-  ... | affineKind = False
 
   isUniverseTypeName : Name -> Bool
   isUniverseTypeName nm = primQNameEquality nm (quote Level)
@@ -4692,6 +4691,14 @@ module ReflectionAudit where
   @0 intIsReusableData :
     isCopyableDataType (def (quote Int) []) ≡ True
   intIsReusableData = refl
+
+  @0 intHasReusableDataKind :
+    classifyDataKind (quote Int) ≡ reusableDataKind
+  intHasReusableDataKind = refl
+
+  @0 reflectionTermsRemainAffineByDefault :
+    classifyDataKind (quote Term) ≡ affineKind
+  reflectionTermsRemainAffineByDefault = refl
 
   @0 wordIsReusableData :
     isCopyableDataType (def (quote Word) []) ≡ True
