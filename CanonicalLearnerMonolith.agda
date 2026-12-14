@@ -1459,20 +1459,15 @@ appendList : List a -> List a -> List a
 appendList [] ys = ys
 appendList (x ∷ xs) ys = x ∷ appendList xs ys
 
-listZerosFixed : Nat -> List Int
-listZerosFixed count = Haskell.Prelude.replicateNat count fixedZero
-
 listSumFixed : List Int -> Int
 listSumFixed [] = fixedZero
 listSumFixed (x ∷ xs) = fixedAdd x (listSumFixed xs)
 
-listAtFixedAfterDrop : Int -> List Int -> Int
-listAtFixedAfterDrop fallback [] = fallback
-listAtFixedAfterDrop _ (value ∷ _) = value
-
 listAtFixed : Nat -> Int -> List Int -> Int
-listAtFixed index fallback values =
-  listAtFixedAfterDrop fallback (Haskell.Prelude.dropNat index values)
+listAtFixed _ fallback [] = fallback
+listAtFixed index fallback (value ∷ values) =
+  if index == zero then value
+  else listAtFixed (index - 1) fallback values
 
 {-# COMPILE AGDA2HS absAff #-}
 {-# COMPILE AGDA2HS minFixed #-}
@@ -1581,20 +1576,39 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 
 networkRangeFrom : Nat -> Nat -> List Nat
 networkRangeFrom start count =
-  Haskell.Prelude.takeNat count
-    (Haskell.Prelude.enumFromTo start (start + count))
+  if count == zero then []
+  else Haskell.Prelude.enumFromTo start (start + (count - 1))
 
 networkRange : Nat -> List Nat
 networkRange count = networkRangeFrom zero count
 
+networkReplicateIntsFrom : List Nat -> Int -> List Int
+networkReplicateIntsFrom [] _ = []
+networkReplicateIntsFrom (_ ∷ indices) value =
+  value ∷ networkReplicateIntsFrom indices value
+
+networkReplicateNatsFrom : List Nat -> Nat -> List Nat
+networkReplicateNatsFrom [] _ = []
+networkReplicateNatsFrom (_ ∷ indices) value =
+  value ∷ networkReplicateNatsFrom indices value
+
+networkReplicateIntListsFrom : List Nat -> List Int -> List (List Int)
+networkReplicateIntListsFrom [] _ = []
+networkReplicateIntListsFrom (_ ∷ indices) values =
+  values ∷ networkReplicateIntListsFrom indices values
+
 networkReplicate : Nat -> Int -> List Int
-networkReplicate = Haskell.Prelude.replicateNat
+networkReplicate count = networkReplicateIntsFrom (networkRange count)
 
 networkReplicateNat : Nat -> Nat -> List Nat
-networkReplicateNat = Haskell.Prelude.replicateNat
+networkReplicateNat count = networkReplicateNatsFrom (networkRange count)
 
 networkReplicateIntList : Nat -> List Int -> List (List Int)
-networkReplicateIntList = Haskell.Prelude.replicateNat
+networkReplicateIntList count =
+  networkReplicateIntListsFrom (networkRange count)
+
+listZerosFixed : Nat -> List Int
+listZerosFixed count = networkReplicate count fixedZero
 
 networkSumNat : List Nat -> Nat
 networkSumNat [] = zero
