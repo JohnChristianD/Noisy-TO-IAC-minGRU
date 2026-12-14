@@ -2171,7 +2171,7 @@ optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
       (optimizerNoiseStreamFromIndices
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) (force (rest4 tt))
+        (suc blockTail) (force (rest4 tt)))
   )))))))
 
 optimizerNoiseStreamFrom :
