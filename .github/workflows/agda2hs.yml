@@ -37,8 +37,9 @@ jobs:
         id: nix-store-cache
         uses: nix-community/cache-nix-action/restore@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
-          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
+          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: |
+            nix-${{ runner.os }}-agda2hs-
             nix-${{ runner.os }}-no-hardlinks-v1-
 
       - name: Prepare compiler outputs
@@ -451,5 +452,5 @@ jobs:
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
-          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
+          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.lock') }}
           gc-max-store-size-linux: 12G
