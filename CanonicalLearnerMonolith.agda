@@ -211,9 +211,7 @@ natRange : (count : Nat) → NatRangeStream count
 natRange zero = NatRangeDone
 natRange (suc count) =
   NatRangeYield
-    (λ where
-      .Thunk.force → natRange count
-    )
+    (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
 
 
 -- Native Double is isolated behind the two transcendental fallbacks.
