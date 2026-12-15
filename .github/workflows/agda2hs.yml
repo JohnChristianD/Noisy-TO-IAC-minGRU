@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep the active verification; replace obsolete pending revisions with the newest.
+  # Cancel obsolete revisions so the newest head gets the CI slot.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
@@ -141,7 +141,7 @@ jobs:
 
             assertEqual "counted traversal tail remains deferred under StrictData"
               (case Learner.NatRangeYield
-                (\\_ -> error "NatRangeStream tail was forced") of
+                (\_ -> error "NatRangeStream tail was forced") of
                   Learner.NatRangeYield _ -> True
                   Learner.NatRangeDone -> False)
               True
