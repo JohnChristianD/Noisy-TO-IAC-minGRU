@@ -1987,48 +1987,31 @@ factorizedNoisePairBoth : (Int × Int) -> List Int
 factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
-mutual
-  factorizedNoiseFactorsFromRange :
-    Int → Int → Nat → Nat → Nat → Nat →
-    ∀ {@0 count : Nat} → NatRangeStream count → List Int
-  factorizedNoiseFactorsFromRange
-    key0 key1 episode stepIndex site index NatRangeDone = []
-  factorizedNoiseFactorsFromRange
-    key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-    factorizedNoiseFactorsStep key0 key1 episode stepIndex site index
-      (word32Odd index) (remaining .force)
-
-  factorizedNoiseFactorsStep :
-    Int → Int → Nat → Nat → Nat → Nat → Bool →
-    ∀ {@0 count : Nat} → NatRangeStream count → List Int
-  factorizedNoiseFactorsStep
-    key0 key1 episode stepIndex site index True remaining =
-    factorizedNoisePairValue True
+factorizedNoiseFactorsFromRange :
+  Int → Int → Nat → Nat → Nat → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → List Int
+factorizedNoiseFactorsFromRange
+  key0 key1 episode stepIndex site index NatRangeDone = []
+factorizedNoiseFactorsFromRange
+  key0 key1 episode stepIndex site index (NatRangeYield remaining)
+  with word32Odd index | remaining .force
+... | True | rest =
+  factorizedNoisePairValue True
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷
+  factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
+    (suc index) rest
+... | False | NatRangeDone =
+  factorizedNoisePairValue False
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷ []
+... | False | NatRangeYield rest =
+  appendList
+    (factorizedNoisePairBoth
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷
-    factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-      (suc index) remaining
-  factorizedNoiseFactorsStep
-    key0 key1 episode stepIndex site index False remaining =
-    factorizedNoiseFactorsAfterFirst
-      key0 key1 episode stepIndex site index remaining
-
-  factorizedNoiseFactorsAfterFirst :
-    Int → Int → Nat → Nat → Nat → Nat →
-    ∀ {@0 count : Nat} → NatRangeStream count → List Int
-  factorizedNoiseFactorsAfterFirst
-    key0 key1 episode stepIndex site index NatRangeDone =
-    factorizedNoisePairValue False
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷ []
-  factorizedNoiseFactorsAfterFirst
-    key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-    appendList
-      (factorizedNoisePairBoth
-        (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-          (word32Half index)))
-      (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-        (suc (suc index)) (remaining .force))
+        (word32Half index)))
+    (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
+      (suc (suc index)) (rest .force))
 
 factorizedNoiseFactorsFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
@@ -2036,8 +2019,6 @@ factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
   factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site index
     (natRange count)
 
-{-# COMPILE AGDA2HS factorizedNoiseFactorsStep #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsAfterFirst #-}
 
 factorizedNoiseFactors :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
@@ -3357,31 +3338,31 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-mutual
-  divMod20FromRange :
-    ∀ {@0 count : Nat} →
-    NatRangeStream count → Nat → Nat → Nat × Nat
-  divMod20FromRange NatRangeDone quotient remainder = quotient , remainder
-  divMod20FromRange (NatRangeYield remaining) quotient remainder =
-    split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
-      split2 dupNat remainder (λ remainderForTest remainderForNext →
-        divMod20FromStep (remainderForTest == 19) (remaining .force)
-          quotientForIncrement quotientForKeep remainderForNext))
+divMod20FromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → Nat → Nat → Nat × Nat
+divMod20FromRange NatRangeDone quotient remainder = quotient , remainder
+divMod20FromRange (NatRangeYield remaining) quotient remainder =
+  split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
+    split2 dupNat remainder (λ remainderForTest remainderForNext →
+      withPair
+        (divMod20Step (remainderForTest == 19)
+          quotientForIncrement quotientForKeep remainderForNext)
+        (λ nextQuotient nextRemainder →
+          divMod20FromRange (remaining .force)
+            nextQuotient nextRemainder)))
 
-  divMod20FromStep :
-    Bool → ∀ {@0 count : Nat} →
-    NatRangeStream count → Nat → Nat → Nat → Nat × Nat
-  divMod20FromStep True remaining quotientForIncrement _ _ =
-    divMod20FromRange remaining (suc quotientForIncrement) zero
-  divMod20FromStep False remaining _ quotientForKeep remainderForNext =
-    divMod20FromRange remaining quotientForKeep (suc remainderForNext)
+divMod20Step : Bool → Nat → Nat → Nat → Nat × Nat
+divMod20Step True quotientForIncrement _ _ =
+  suc quotientForIncrement , zero
+divMod20Step False _ quotientForKeep remainderForNext =
+  quotientForKeep , suc remainderForNext
 
 divMod20From : Nat → Nat → Nat → Nat × Nat
 divMod20From count quotient remainder =
   divMod20FromRange (natRange count) quotient remainder
 
 {-# COMPILE AGDA2HS divMod20FromRange #-}
-{-# COMPILE AGDA2HS divMod20FromStep #-}
 {-# COMPILE AGDA2HS divMod20From #-}
 
 divMod20 : Nat -> Nat × Nat
@@ -3489,48 +3470,34 @@ sparseMaskWrapResult True result = sparseMaskKeepResult result
 sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
-mutual
-  sparseMaskBuildRange :
-    Int → Nat → Nat →
-    ∀ {@0 slotCount : Nat} → NatRangeStream slotCount →
-    ∀ {@0 selectedCountIndex : Nat} → NatRangeStream selectedCountIndex →
-    Integer → Integer → SparseMaskResult
-  sparseMaskBuildRange seed layer index NatRangeDone NatRangeDone _ _ =
-    SparseMaskReady SparseMaskNil
-  sparseMaskBuildRange seed layer index NatRangeDone
-    (NatRangeYield _) _ _ =
-    SparseMaskUnavailable
-  sparseMaskBuildRange seed layer index
-    (NatRangeYield slotsTail) NatRangeDone slotsCount selectedCount =
-    sparseMaskDropResult
-      (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
-        NatRangeDone (slotsCount - 1) selectedCount)
-  sparseMaskBuildRange seed layer index
-    (NatRangeYield slotsTail)
-    (NatRangeYield selectedTail) slotsCount selectedCount =
-    let keep =
-          sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
-    in sparseMaskBuildStep keep seed layer index
-         slotsTail selectedTail slotsCount selectedCount
-
-  sparseMaskBuildStep :
-    Bool → Int → Nat → Nat →
-    ∀ {@0 slotTailCount selectedTailCount : Nat} →
-    Thunk (λ _ → NatRangeStream slotTailCount) ∞ →
-    Thunk (λ _ → NatRangeStream selectedTailCount) ∞ →
-    Integer → Integer → SparseMaskResult
-  sparseMaskBuildStep True seed layer index
-    slotsTail selectedTail slotsCount selectedCount =
-    sparseMaskWrapResult True
-      (sparseMaskBuildRange seed layer (suc index)
-        (slotsTail .force) (selectedTail .force)
-        (slotsCount - 1) (selectedCount - 1))
-  sparseMaskBuildStep False seed layer index
-    slotsTail selectedTail slotsCount selectedCount =
-    sparseMaskWrapResult False
-      (sparseMaskBuildRange seed layer (suc index)
-        (slotsTail .force) (NatRangeYield selectedTail)
-        (slotsCount - 1) selectedCount)
+sparseMaskBuildRange :
+  Int → Nat → Nat →
+  ∀ {@0 slotCount : Nat} → NatRangeStream slotCount →
+  ∀ {@0 selectedCountIndex : Nat} → NatRangeStream selectedCountIndex →
+  Integer → Integer → SparseMaskResult
+sparseMaskBuildRange seed layer index NatRangeDone NatRangeDone _ _ =
+  SparseMaskReady SparseMaskNil
+sparseMaskBuildRange seed layer index NatRangeDone
+  (NatRangeYield _) _ _ =
+  SparseMaskUnavailable
+sparseMaskBuildRange seed layer index
+  (NatRangeYield slotsTail) NatRangeDone slotsCount selectedCount =
+  sparseMaskDropResult
+    (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
+      NatRangeDone (slotsCount - 1) selectedCount)
+sparseMaskBuildRange seed layer index
+  (NatRangeYield slotsTail)
+  (NatRangeYield selectedTail) slotsCount selectedCount
+  with sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
+     | slotsTail .force
+... | True | slotsRest =
+  sparseMaskWrapResult True
+    (sparseMaskBuildRange seed layer (suc index) slotsRest
+      (selectedTail .force) (slotsCount - 1) (selectedCount - 1))
+... | False | slotsRest =
+  sparseMaskWrapResult False
+    (sparseMaskBuildRange seed layer (suc index) slotsRest
+      (NatRangeYield selectedTail) (slotsCount - 1) selectedCount)
 
 sparseMaskBuild :
   Int → Nat → Nat → Nat → Nat → SparseMaskResult
@@ -3540,7 +3507,6 @@ sparseMaskBuild seed layer index slots selectedCount =
     (toInteger slots) (toInteger selectedCount)
 
 {-# COMPILE AGDA2HS sparseMaskBuildRange #-}
-{-# COMPILE AGDA2HS sparseMaskBuildStep #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
