@@ -11,35 +11,44 @@ permissions:
   contents: read
 
 concurrency:
-  # Cancel obsolete revisions so the newest head gets the CI slot.
+  # Keep the active verification; replace obsolete pending revisions with the newest.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    env:
+      NIX_CONFIG: |
+        max-jobs = 1
+        cores = 1
     steps:
       - uses: actions/checkout@v4
 
       - uses: NixOS/nix-installer-action@62c1943b776c509394b550f3f983adc14e9212d6
         with:
           installer-version: '2.35.1'
+          extra-conf: |
+            auto-optimise-store = false
 
       - name: Restore Nix store
         id: nix-store-cache
         uses: nix-community/cache-nix-action/restore@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
-          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-
+          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-no-hardlinks-v1-
 
-      - name: Check the two live Agda modules, extract, and verify Haskell
+      - name: Prepare compiler outputs
+        run: mkdir -p build/agda2hs build/ghc
+
+      - name: Typecheck, extract, and verify generated Haskell
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
-          mkdir -p build/agda2hs build/ghc
-          nix develop -L .#agda-ci -c bash -euo pipefail <<'BASH'
+          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
           agda2hs -j1 --disable-backend TheoremsMonolith.agda
           agda2hs -j1 CanonicalLearnerMonolith.agda -o build/agda2hs
           runtime_source="$(mktemp)"
@@ -447,6 +456,7 @@ jobs:
           
           HS
           ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
+          rm -f "$runtime_source"
           ./build/runtime-checks
           BASH
 
@@ -454,5 +464,5 @@ jobs:
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
-          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.lock') }}
+          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
           gc-max-store-size-linux: 12G
