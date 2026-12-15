@@ -50,8 +50,8 @@ jobs:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
-          agda2hs --disable-backend TheoremsMonolith.agda
-          agda2hs --parallel=2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda2hs -j1 --disable-backend TheoremsMonolith.agda
+          agda2hs -j1 CanonicalLearnerMonolith.agda -o build/agda2hs
           runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
           cat > "$runtime_source" <<'HS'
           module Main where
