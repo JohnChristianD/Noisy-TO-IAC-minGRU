@@ -5238,8 +5238,8 @@ module ReflectionAudit where
     A completed helper may be shared; only references into the active path
     constitute a mutual-recursion back edge.
   -}
-  auditSingleFn : List Name -> List Name -> Name -> TC (List Occur × List Name)
-  auditSingleFn wl stackSeen fn =
+  auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
+  auditSingleFn wl fn =
     Refl.withReconstructed True (getDefinition fn)
       >>=TC \ d -> caseDef d
     where
@@ -5325,7 +5325,7 @@ module ReflectionAudit where
         then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
       else if nameMember fn seen then returnTC seen
       else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
-      else auditSingleFn wl (fn ∷ ancestors) fn >>=TC \ (_ , refs) ->
+      else auditSingleFn wl fn >>=TC \ (_ , refs) ->
         auditRefs fuel wl (fn ∷ seen) fn (fn ∷ ancestors) refs
 
     auditRefs : Nat -> List Name -> List Name -> Name -> List Name -> List Name -> TC (List Name)
@@ -5360,7 +5360,7 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
   collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
-    auditSingleFn wl (fn ∷ []) fn >>=TC \ (occs , refs) ->
+    auditSingleFn wl fn >>=TC \ (occs , refs) ->
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
        else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
