@@ -83,7 +83,6 @@ jobs:
           q32Scale = 4294967296
 
           -- Reuse the original natTokens fuel generator from the Agda2HS module.
-          oldFuel :: [a]
           oldFuel = Learner.natTokens 128
 
           oldSaturate :: Integer -> Int
