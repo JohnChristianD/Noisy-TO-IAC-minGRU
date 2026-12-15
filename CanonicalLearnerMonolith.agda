@@ -2158,25 +2158,15 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
-optimizerNoiseChunk :
+optimizerNoiseChunkAfterThree :
   ∀ {@0 count : Nat} →
   NatRangeStream count →
-  OptimizerNoiseChunk count
-optimizerNoiseChunk NatRangeDone = OptimizerNoiseDone
-optimizerNoiseChunk (NatRangeYield remaining) =
-  optimizerNoiseChunkAfterOne (remaining .force)
+  OptimizerNoiseChunk (suc (suc (suc count)))
+optimizerNoiseChunkAfterThree NatRangeDone = OptimizerNoiseThree
+optimizerNoiseChunkAfterThree (NatRangeYield remaining3) =
+  OptimizerNoiseFour (remaining3 .force)
 
-{-# COMPILE AGDA2HS optimizerNoiseChunk #-}
-
-optimizerNoiseChunkAfterOne :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count →
-  OptimizerNoiseChunk (suc count)
-optimizerNoiseChunkAfterOne NatRangeDone = OptimizerNoiseOne
-optimizerNoiseChunkAfterOne (NatRangeYield remaining1) =
-  optimizerNoiseChunkAfterTwo (remaining1 .force)
-
-{-# COMPILE AGDA2HS optimizerNoiseChunkAfterOne #-}
+{-# COMPILE AGDA2HS optimizerNoiseChunkAfterThree #-}
 
 optimizerNoiseChunkAfterTwo :
   ∀ {@0 count : Nat} →
@@ -2188,15 +2178,25 @@ optimizerNoiseChunkAfterTwo (NatRangeYield remaining2) =
 
 {-# COMPILE AGDA2HS optimizerNoiseChunkAfterTwo #-}
 
-optimizerNoiseChunkAfterThree :
+optimizerNoiseChunkAfterOne :
   ∀ {@0 count : Nat} →
   NatRangeStream count →
-  OptimizerNoiseChunk (suc (suc (suc count)))
-optimizerNoiseChunkAfterThree NatRangeDone = OptimizerNoiseThree
-optimizerNoiseChunkAfterThree (NatRangeYield remaining3) =
-  OptimizerNoiseFour (remaining3 .force)
+  OptimizerNoiseChunk (suc count)
+optimizerNoiseChunkAfterOne NatRangeDone = OptimizerNoiseOne
+optimizerNoiseChunkAfterOne (NatRangeYield remaining1) =
+  optimizerNoiseChunkAfterTwo (remaining1 .force)
 
-{-# COMPILE AGDA2HS optimizerNoiseChunkAfterThree #-}
+{-# COMPILE AGDA2HS optimizerNoiseChunkAfterOne #-}
+
+optimizerNoiseChunk :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count →
+  OptimizerNoiseChunk count
+optimizerNoiseChunk NatRangeDone = OptimizerNoiseDone
+optimizerNoiseChunk (NatRangeYield remaining) =
+  optimizerNoiseChunkAfterOne (remaining .force)
+
+{-# COMPILE AGDA2HS optimizerNoiseChunk #-}
 
 optimizerNoiseStreamFromRange :
   Int → Int → Nat → Nat → Nat → Bool → Nat →
