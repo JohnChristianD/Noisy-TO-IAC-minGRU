@@ -141,7 +141,7 @@ jobs:
 
             assertEqual "counted traversal tail remains deferred"
               (case Learner.NatRangeYield
-                (\_ -> error "NatRangeStream tail was forced") of
+                (error "NatRangeStream tail was forced") of
                   Learner.NatRangeYield _ -> True
                   Learner.NatRangeDone -> False)
               True
