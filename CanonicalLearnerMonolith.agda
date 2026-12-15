@@ -4970,6 +4970,9 @@ module ReflectionAudit where
     auditValType (var _ es) = auditValTypeArgs es
     auditValType (def _ es) = auditValTypeArgs es
     auditValType (con _ es) = auditValTypeArgs es
+    -- Thunk is indexed by a size-indexed type family; inspect its body rather
+    -- than rejecting the lambda as an opaque runtime value.
+    auditValType (lam _ (Refl.abs _ body)) = auditValType body
     auditValType (lit _)    = True
     auditValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
     ... | True  = auditValType c
