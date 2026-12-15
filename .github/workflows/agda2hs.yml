@@ -34,23 +34,14 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-
 
-      - name: Typecheck and extract learner
+      - name: Check the two live Agda modules, extract, and verify Haskell
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           mkdir -p build/agda2hs build/ghc
-          nix develop -L .#agda-ci -c agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
-
-      - name: Typecheck theorems
-        env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
-        run: nix develop -L .#agda-ci -c agda2hs -j2 --disable-backend TheoremsMonolith.agda
-
-      - name: Verify generated Haskell
-        env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
-        run: |
           nix develop -L .#agda-ci -c bash -euo pipefail <<'BASH'
+          agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
           trap 'rm -f "$runtime_source"' EXIT
           cat > "$runtime_source" <<'HS'
