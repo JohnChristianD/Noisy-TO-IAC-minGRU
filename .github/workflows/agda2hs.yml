@@ -44,25 +44,85 @@ jobs:
       - name: Prepare compiler outputs
         run: mkdir -p build/agda2hs build/ghc
 
-      - name: Check the two live Agda modules, extract, and verify Haskell
+      - name: Check TheoremsMonolith
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: nix develop -L .#agda-ci -c agda2hs --disable-backend TheoremsMonolith.agda
+
+      - name: Extract CanonicalLearnerMonolith
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: nix develop -L .#agda-ci -c agda2hs CanonicalLearnerMonolith.agda -o build/agda2hs
+
+      - name: Generate Haskell runtime checks
         run: |
-          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
-          agda2hs --disable-backend TheoremsMonolith.agda
-          agda2hs CanonicalLearnerMonolith.agda -o build/agda2hs
-          runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
-          cat > "$runtime_source" <<'HS'
+          cat > "$RUNNER_TEMP/agda2hs-runtime-checks" <<'HS'
           module Main where
           
           import qualified CanonicalLearnerMonolith as Learner
+          import Control.Exception (evaluate)
+          import Data.List (foldl')
+          import System.CPUTime (getCPUTime)
           
           assertEqual :: (Eq a, Show a) => String -> a -> a -> IO ()
           assertEqual label actual expected
             | actual == expected = pure ()
             | otherwise = error
                 (label ++ ": expected " ++ show expected ++ ", received " ++ show actual)
-          
+
+          -- Previous Agda2HS Q32.32 implementation: 128 fuel cells and
+          -- Integer Newton iteration, with the same quot/truncation order.
+          oldIntegerSqrt :: [Integer] -> Integer -> Integer -> Integer
+          oldIntegerSqrt [] _ estimate = estimate
+          oldIntegerSqrt (_:fuel) value estimate =
+            let next = quot (estimate + quot value estimate) 2
+            in if estimate <= next then estimate
+               else oldIntegerSqrt fuel value next
+
+          q32Scale :: Integer
+          q32Scale = 4294967296
+
+          -- Exact old natTokens 128 = enumFromTo 1 128 fuel.
+          oldFuel :: [Integer]
+          oldFuel = [1..128]
+
+          oldSaturate :: Integer -> Int
+          oldSaturate value
+            | value > toInteger (maxBound :: Int) = maxBound
+            | value < toInteger (minBound :: Int) = minBound
+            | otherwise = fromInteger value
+
+          oldFixedSqrt :: Int -> Int
+          oldFixedSqrt value
+            | value < 0 = 0
+            | otherwise =
+                let radicand = toInteger value * q32Scale
+                in if radicand == 0 then 0
+                   else oldSaturate (oldIntegerSqrt oldFuel radicand radicand)
+
+          oldFixedSqrtRatio :: Int -> Int -> Int
+          oldFixedSqrtRatio numerator denominator
+            | numerator <= 0 || denominator <= 0 = 0
+            | otherwise =
+                let radicand = quot
+                      (toInteger numerator * q32Scale * q32Scale)
+                      (toInteger denominator)
+                in if radicand == 0 then 0
+                   else oldSaturate (oldIntegerSqrt oldFuel radicand radicand)
+
+          benchmark :: String -> (a -> Int) -> [a] -> IO Double
+          benchmark label f inputs = do
+            start <- getCPUTime
+            checksum <- evaluate (foldl' (\acc x -> acc + f x) 0 inputs)
+            end <- getCPUTime
+            let seconds = fromIntegral (end - start) / 1.0e12 :: Double
+            putStrLn (label ++ ": " ++ show (length inputs) ++ " calls; "
+              ++ show (seconds * 1000) ++ " ms; checksum " ++ show checksum)
+            pure seconds
+
+          rawDifference :: Int -> Int -> Integer
+          rawDifference left right = abs (toInteger left - toInteger right)
+
           main :: IO ()
           main = do
             assertEqual "Q32.32 one" Learner.fixedOne 4294967296
@@ -440,12 +500,71 @@ jobs:
                 error ("SparseInit mask unavailable: " ++ show total ++ "/" ++ show retained)
 
             putStrLn "Philox, lazy-noise, and dimension-generic MinGRU checks passed."
+
+            let sqrtInputs =
+                  [ fromInteger (1 + (i * 6364136223846793005
+                      `mod` (64 * q32Scale)))
+                  | i <- [1..8192 :: Integer]
+                  ]
+                wideSqrtInputs =
+                  [ fromInteger (1 + (i * 6364136223846793005
+                      `mod` 9223372036854775807))
+                  | i <- [1..8192 :: Integer]
+                  ]
+                ratioInputs =
+                  [ ( fromInteger (q32Scale * (1 + i `mod` 64))
+                    , fromInteger (q32Scale * (1 + (i * 17) `mod` 64))
+                    )
+                  | i <- [1..8192 :: Integer]
+                  ]
+                sqrtError =
+                  maximum
+                    [ rawDifference (oldFixedSqrt x) (Learner.fixedSqrt x)
+                    | x <- sqrtInputs
+                    ]
+                wideSqrtError =
+                  maximum
+                    [ rawDifference (oldFixedSqrt x) (Learner.fixedSqrt x)
+                    | x <- wideSqrtInputs
+                    ]
+                ratioError =
+                  maximum
+                    [ rawDifference (oldFixedSqrtRatio n d)
+                        (Learner.fixedSqrtRatio n d)
+                    | (n, d) <- ratioInputs
+                    ]
+            putStrLn ("Q32.32 sqrt max raw-unit delta (0..64): " ++ show sqrtError)
+            putStrLn ("Q32.32 sqrt max raw-unit delta (wide Int): " ++ show wideSqrtError)
+            putStrLn ("Q32.32 sqrtRatio max raw-unit delta (1..64 ratio inputs): " ++ show ratioError)
+            _ <- evaluate (foldl' (\acc x -> acc + oldFixedSqrt x) 0 (take 128 sqrtInputs))
+            _ <- evaluate (foldl' (\acc x -> acc + Learner.fixedSqrt x) 0 (take 128 sqrtInputs))
+            oldSqrtTime <- benchmark "old Agda2HS integer sqrt (0..64)" oldFixedSqrt sqrtInputs
+            newSqrtTime <- benchmark "new GHC Double sqrt (0..64)" Learner.fixedSqrt sqrtInputs
+            oldWideSqrtTime <- benchmark "old Agda2HS integer sqrt (wide Int)" oldFixedSqrt wideSqrtInputs
+            newWideSqrtTime <- benchmark "new GHC Double sqrt (wide Int)" Learner.fixedSqrt wideSqrtInputs
+            oldRatioTime <- benchmark "old Agda2HS integer sqrtRatio"
+              (\(n, d) -> oldFixedSqrtRatio n d) ratioInputs
+            newRatioTime <- benchmark "new GHC Double sqrtRatio"
+              (\(n, d) -> Learner.fixedSqrtRatio n d) ratioInputs
+            putStrLn ("fixedSqrt throughput ratio (old/new, 0..64): "
+              ++ show (oldSqrtTime / max newSqrtTime 1.0e-9) ++ "x")
+            putStrLn ("fixedSqrt throughput ratio (old/new, wide Int): "
+              ++ show (oldWideSqrtTime / max newWideSqrtTime 1.0e-9) ++ "x")
+            putStrLn ("fixedSqrtRatio throughput ratio (old/new): "
+              ++ show (oldRatioTime / max newRatioTime 1.0e-9) ++ "x")
           
           HS
+
+      - name: Compile Haskell runtime checks
+        run: |
+          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
+          runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
           ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
           rm -f "$runtime_source"
-          ./build/runtime-checks
           BASH
+
+      - name: Run Haskell runtime checks
+        run: nix develop -L .#agda-ci -c ./build/runtime-checks
 
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
