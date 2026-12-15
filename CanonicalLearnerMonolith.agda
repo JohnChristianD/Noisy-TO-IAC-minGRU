@@ -1,4 +1,6 @@
 {-# OPTIONS
+--erased-quotients
+--erased-propext
 --rewriting
 --confluence-check
 --erased-funext
@@ -18,6 +20,9 @@ open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public
 open import Agda.Builtin.Erased.Funext public
+import Agda.Builtin.Erased.Quotient
+import CanonicalLearnerQuotients
+open import Agda.Builtin.Erased.Propext public using (propext)
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 {-
@@ -50,6 +55,9 @@ module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
+module PublicErasedQuotient = Agda.Builtin.Erased.Quotient
+module PublicCanonicalLearnerQuotients = CanonicalLearnerQuotients
+module PublicErasedPropext = Agda.Builtin.Erased.Propext
 module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
@@ -5371,6 +5379,29 @@ module ReflectionAudit where
     auditClosure fuel wl seen [] fn fn >>=TC \ seen′ ->
       collectAndCheck fuel wl seen′ queue
 
+  {-
+    Collect runtime roots and their affine certificates in one traversal.
+    The original root certificate pass reflected each root a second time.
+    auditRefs still checks the identical transitive closure and cycle edges.
+  -}
+  collectAndCheckRoots :
+    Nat -> List Name -> List Name -> List Name ->
+    TC (List Name × List BendFunctionCertificate)
+  collectAndCheckRoots zero _ _ (_ ∷ _) =
+    typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
+  collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
+  collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
+    auditSingleFn wl [] fn >>=TC \ (occs , refs) ->
+      (if nameMember fn seen then returnTC seen
+       else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
+       else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
+      >>=TC \ seen′ ->
+        collectAndCheckRoots fuel wl seen′ roots >>=TC \ (closure , certificates) ->
+          returnTC
+            ( closure
+            , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
+            )
+
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
   checkRewriteList (r ∷ rs) =
@@ -5386,26 +5417,14 @@ module ReflectionAudit where
       else Refl.withReconstructed True (getDefinition s) >>TC
            Refl.withReconstructed True (getType s) >>TC
            checkSmnDdcList ss
-  rootCertificatesWith : List Name -> List Name -> TC (List BendFunctionCertificate)
-  rootCertificatesWith _ [] = returnTC []
-  rootCertificatesWith wl (fn ∷ fns) =
-    auditSingleFn wl [] fn >>=TC \ (occs , _) ->
-      rootCertificatesWith wl fns >>=TC \ rest ->
-        returnTC (mkBendFunctionCertificate fn (mkAffCert occs) ∷ rest)
-
-  rootCertificates : List Name -> TC (List BendFunctionCertificate)
-  rootCertificates =
-    rootCertificatesWith (copyAdapterNames (copyPolicy learnerBendManifest))
-
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       checkSmnDdcList (metatheorySymbols learnerBendManifest) >>TC
-      collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ closure ->
+      collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
-        rootCertificates (runtimeRoots learnerBendManifest) >>=TC \ roots ->
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
