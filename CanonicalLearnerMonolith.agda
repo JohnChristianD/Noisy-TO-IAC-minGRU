@@ -2030,6 +2030,8 @@ factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
   factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site index
     (natRange count)
 
+{-# COMPILE AGDA2HS factorizedNoiseFactorsAfterFirst #-}
+
 factorizedNoiseFactors :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
 factorizedNoiseFactors key0 key1 episode stepIndex site index count =
