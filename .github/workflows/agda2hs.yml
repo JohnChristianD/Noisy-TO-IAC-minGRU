@@ -13,7 +13,7 @@ permissions:
 concurrency:
   # Keep the active verification; replace obsolete pending revisions with the newest.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -138,6 +138,13 @@ jobs:
               (Learner.sparsemaxProbsAff
                 [negate one, negate (2 * one), negate (3 * one)])
               [one, zero, zero]
+
+            assertEqual "counted traversal tail remains deferred under StrictData"
+              (case Learner.NatRangeYield
+                (\\_ -> error "NatRangeStream tail was forced") of
+                  Learner.NatRangeYield _ -> True
+                  Learner.NatRangeDone -> False)
+              True
 
             let optimizerNoiseBlockReference anti count = go 0 count
                   where
