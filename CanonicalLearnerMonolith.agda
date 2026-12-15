@@ -3481,7 +3481,7 @@ sparseMaskBuildRange :
 sparseMaskBuildRange seed layer index NatRangeDone NatRangeDone _ _ =
   SparseMaskReady SparseMaskNil
 sparseMaskBuildRange seed layer index NatRangeDone
-  (NatRangeYield _ _) _ _ =
+  (NatRangeYield _) _ _ =
   SparseMaskUnavailable
 sparseMaskBuildRange seed layer index
   (NatRangeYield slotsTail) NatRangeDone slotsCount selectedCount =
