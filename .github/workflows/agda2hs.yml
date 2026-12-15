@@ -72,7 +72,7 @@ jobs:
 
           -- Previous Agda2HS Q32.32 implementation: 128 fuel cells and
           -- Integer Newton iteration, with the same quot/truncation order.
-          oldIntegerSqrt :: [Integer] -> Integer -> Integer -> Integer
+          oldIntegerSqrt :: [a] -> Integer -> Integer -> Integer
           oldIntegerSqrt [] _ estimate = estimate
           oldIntegerSqrt (_:fuel) value estimate =
             let next = quot (estimate + quot value estimate) 2
@@ -82,9 +82,9 @@ jobs:
           q32Scale :: Integer
           q32Scale = 4294967296
 
-          -- Exact old natTokens 128 = enumFromTo 1 128 fuel.
-          oldFuel :: [Integer]
-          oldFuel = [1..128]
+          -- Reuse the original natTokens fuel generator from the Agda2HS module.
+          oldFuel :: [a]
+          oldFuel = Learner.natTokens 128
 
           oldSaturate :: Integer -> Int
           oldSaturate value
