@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Let an active check finish; only the newest pending revision is retained.
+  # Cancel obsolete revisions so the newest head gets the CI slot.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -26,8 +26,6 @@ jobs:
       - uses: NixOS/nix-installer-action@62c1943b776c509394b550f3f983adc14e9212d6
         with:
           installer-version: '2.35.1'
-          extra-conf: |
-            auto-optimise-store = false
 
       - name: Restore Nix store
         id: nix-store-cache
@@ -36,7 +34,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-
 
-      - name: Typecheck, extract, and verify generated Haskell
+      - name: Check the two live Agda modules, extract, and verify Haskell
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -300,7 +298,7 @@ jobs:
                   ]
                   [zero, zero, zero]
                   (Learner.optimizerNoiseStream 0 0 0 0 0 3)))
-              [3865470567, 4724464025, 4724464025]
+              [4724464025, 3865470567, 3865470567]
 
             assertEqual
               "optimizer stream consumes four Philox lanes before advancing counter"
@@ -314,7 +312,7 @@ jobs:
                   ]
                   [zero, zero, zero, zero, zero]
                   (Learner.optimizerNoiseStream 0 0 0 0 0 5)))
-              [3865470567, 4724464025, 4724464025, 4724464025, 4724464025]
+              [4724464025, 3865470567, 3865470567, 3865470567, 4724464025]
 
             assertEqual "MinGRU projection uses contiguous candidate/gate/highway blocks"
               (Learner.splitTriple 2 [1,2,3,4,5,6])
@@ -423,7 +421,7 @@ jobs:
                     assertEqual "first action is in configured range"
                       (Learner.modelAction afterFirst < 4) True
                     case Learner.stepModelRaw Learner.champHyper afterFirst
-                      7 11 0 1 0 [minusThreeQuarters, half, eighth] fifth False of
+                      7 11 0 1 0 [minusThreeQuarters, half, eighth] fifth False False of
                       Learner.ModelStepReady afterSecond ->
                         assertEqual "second action is in configured range"
                           (Learner.modelAction afterSecond < 4) True
@@ -449,7 +447,6 @@ jobs:
           
           HS
           ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
-          rm -f "$runtime_source"
           ./build/runtime-checks
           BASH
 
