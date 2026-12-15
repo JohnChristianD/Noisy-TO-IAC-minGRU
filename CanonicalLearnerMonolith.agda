@@ -2594,7 +2594,7 @@ poolFeaturesFromRange feature (NatRangeYield _ remaining) entities =
 poolFeaturesFrom :
   Nat → Nat → List PufferEntityCache → List Int × List Nat
 poolFeaturesFrom feature count entities =
-  poolFeaturesFromRange feature (natRange count)
+  poolFeaturesFromRange feature (natRange count) entities
 
 pufferMinimalEncoder :
   List ParamState -> List Int -> List Int -> Nat -> List Int
