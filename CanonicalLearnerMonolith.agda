@@ -1035,9 +1035,9 @@ record MLTTKleeneRun (program input : Nat) : Set where
   no-eta-equality
   constructor mkMLTTKleeneRun
   field
-    mlRunRange : Nat
+    mlRunFuel : Nat
     mlRunOutput : Nat
-    mlRunEvidence : KleeneTrace program input mlRunRange mlRunOutput
+    mlRunEvidence : KleeneTrace program input mlRunFuel mlRunOutput
 
 data MLTTOption (A : Set) : Set where
   mlNone : MLTTOption A
@@ -1123,7 +1123,7 @@ mlStepReady program input =
 mlStepKernelSearch : MLTTTerm -> MLTTTerm -> Nat -> Nat -> MLTTTerm
 mlStepKernelSearch program input n bound
   with mlFindKleeneRun (mlEncode (mlErase program)) n bound
-... | mlSome run = mlNumeral (MLTTKleeneRun.mlRunRange run)
+... | mlSome run = mlNumeral (MLTTKleeneRun.mlRunFuel run)
 ... | mlNone = mlStep program input
 
 mlStepKernel : MLTTTerm -> MLTTTerm -> Nat -> MLTTTerm
@@ -1140,7 +1140,7 @@ mlStepKernel program input bound
 mlReflectKernelSearch : MLTTTerm -> MLTTTerm -> Nat -> Nat -> MLTTTerm
 mlReflectKernelSearch program input n bound
   with mlFindKleeneRun (mlEncode (mlErase program)) n bound
-... | mlSome run = mlQEvalTerm (MLTTKleeneRun.mlRunRange run) (MLTTKleeneRun.mlRunOutput run)
+... | mlSome run = mlQEvalTerm (MLTTKleeneRun.mlRunFuel run) (MLTTKleeneRun.mlRunOutput run)
 ... | mlNone = mlReflect program input
 
 mlReflectKernel : MLTTTerm -> MLTTTerm -> Nat -> MLTTTerm
@@ -1961,6 +1961,11 @@ normalPolarAttempt :
   Nat → Int → Int → Nat → Nat → Nat → Nat → Nat → Int × Int
 normalPolarAttempt fuel key0 key1 episode stepIndex site baseBlock block =
   normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel
+
+{-# COMPILE AGDA2HS normalPolarTry #-}
+{-# COMPILE AGDA2HS normalPolarAttemptFromRange #-}
+{-# COMPILE AGDA2HS normalPolarAttemptFrom #-}
+{-# COMPILE AGDA2HS normalPolarAttempt #-}
 
 normalMarsagliaPolarPair :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int × Int
@@ -4221,7 +4226,7 @@ learnerBendManifest = record
       ∷ quote mlQuoteErasesPairAnnotations
       ∷ quote MLTTKleeneRun
       ∷ quote mkMLTTKleeneRun
-      ∷ quote MLTTKleeneRun.mlRunRange
+      ∷ quote MLTTKleeneRun.mlRunFuel
       ∷ quote MLTTKleeneRun.mlRunOutput
       ∷ quote MLTTKleeneRun.mlRunEvidence
       ∷ quote MLTTOption
