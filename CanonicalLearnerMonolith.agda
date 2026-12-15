@@ -4519,10 +4519,14 @@ module ReflectionAudit where
     auditPattern _ (Refl.proj _)   = False
     auditPattern _ (Refl.absurd _) = False
 
+    -- Erased arguments include inaccessible indices of indexed runtime
+    -- containers (for example NatRangeStream's finite length). They carry
+    -- no runtime occurrence, so only runtime argument patterns are audited.
     auditPatterns : List Name -> List (Arg Refl.Pattern) -> Bool
     auditPatterns _ [] = True
-    auditPatterns wl (arg _ p ∷ ps) =
-      auditPattern wl p && auditPatterns wl ps
+    auditPatterns wl (arg info p ∷ ps) with isRuntimeArg info
+    ... | False = auditPatterns wl ps
+    ... | True = auditPattern wl p && auditPatterns wl ps
 
     isTypeLevelArg : List Nat -> Term -> Bool
     isTypeLevelArg erasedIdxs (var k [])    = natMem k erasedIdxs
