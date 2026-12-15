@@ -3319,6 +3319,8 @@ divMod20Step True quotientForIncrement _ _ =
 divMod20Step False _ quotientForKeep remainderForNext =
   quotientForKeep , suc remainderForNext
 
+{-# COMPILE AGDA2HS divMod20Step #-}
+
 divMod20FromRange :
   ∀ {@0 count : Nat} →
   NatRangeStream count → Nat → Nat → Nat × Nat
