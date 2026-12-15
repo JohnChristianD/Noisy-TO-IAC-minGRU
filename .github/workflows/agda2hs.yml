@@ -20,39 +20,30 @@ jobs:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
     timeout-minutes: 45
-    env:
-      NIX_CONFIG: |
-        max-jobs = 1
-        cores = 1
     steps:
       - uses: actions/checkout@v4
 
       - uses: NixOS/nix-installer-action@62c1943b776c509394b550f3f983adc14e9212d6
         with:
           installer-version: '2.35.1'
-          extra-conf: |
-            auto-optimise-store = false
 
       - name: Restore Nix store
         id: nix-store-cache
         uses: nix-community/cache-nix-action/restore@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
           primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: |
-            nix-${{ runner.os }}-agda2hs-
-            nix-${{ runner.os }}-no-hardlinks-v1-
-
-      - name: Prepare compiler outputs
-        run: mkdir -p build/agda2hs build/ghc
+          restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-
 
       - name: Check the two live Agda modules, extract, and verify Haskell
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
-          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
+          mkdir -p build/agda2hs build/ghc
+          nix develop -L .#agda-ci -c bash -euo pipefail <<'BASH'
           agda2hs -j1 --disable-backend TheoremsMonolith.agda
           agda2hs -j1 CanonicalLearnerMonolith.agda -o build/agda2hs
-          runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
+          runtime_source="$(mktemp)"
+          trap 'rm -f "$runtime_source"' EXIT
           cat > "$runtime_source" <<'HS'
           module Main where
           
@@ -124,6 +115,21 @@ jobs:
               (Learner.antitheticUnitFixed
                 (Learner.antitheticUnitFixed (Learner.fixedRatio 1 3)))
               (Learner.fixedRatio 1 3)
+            assertEqual "centered Philox lower endpoint maps to upper"
+              (Learner.antitheticCenteredFixed (negate Learner.fixedOne))
+              (Learner.fixedSub Learner.fixedOne 2)
+            assertEqual "centered Philox upper endpoint maps to lower"
+              (Learner.antitheticCenteredFixed
+                (Learner.fixedSub Learner.fixedOne 2))
+              (negate Learner.fixedOne)
+            assertEqual "policy sampling always uses antithetic uniform"
+              (Learner.uniformForPolicy 0 0 0 0 0)
+              (Learner.antitheticUnitFixed
+                (Learner.philoxFirstUnit 0 0 0 0 99 0))
+            assertEqual "factorized noise row always uses opposite polarity"
+              (Learner.factorizedNoiseRow Learner.fixedOne
+                [Learner.fixedOne, negate Learner.fixedOne])
+              [negate Learner.fixedOne, Learner.fixedOne]
 
             assertEqual "sparsemax probabilities form a simplex vector"
               (Learner.sparsemaxProbsAff [one, one, zero])
@@ -147,30 +153,27 @@ jobs:
                   Learner.NatRangeDone -> False)
               True
 
-            let optimizerNoiseBlockReference anti count = go 0 count
+            let optimizerNoiseBlockReference count = go 0 count
                   where
                     go block remaining
                       | remaining <= 0 = []
                       | otherwise =
                           let lanes = min 4 remaining
                           in Learner.optimizerNoiseBlock
-                               0 0 0 0 0 anti (fromIntegral block)
+                               0 0 0 0 0 (fromIntegral block)
                                (fromIntegral lanes) ++
                              go (block + 1) (remaining - lanes)
-                optimizerNoisePrefixes anti =
+                optimizerNoisePrefixes =
                   map
                     (\count -> take count
                       (Learner.optimizerNoiseStream
-                        0 0 0 0 0 anti (fromIntegral count)))
+                        0 0 0 0 0 (fromIntegral count)))
                     [0..9]
-                optimizerNoiseReferences anti =
-                  map (optimizerNoiseBlockReference anti) [0..9]
-            assertEqual "optimizer stream preserves four-lane block boundaries"
-              (optimizerNoisePrefixes False)
-              (optimizerNoiseReferences False)
-            assertEqual "antithetic optimizer stream preserves four-lane block boundaries"
-              (optimizerNoisePrefixes True)
-              (optimizerNoiseReferences True)
+                optimizerNoiseReferences =
+                  map optimizerNoiseBlockReference [0..9]
+            assertEqual "optimizer stream preserves antithetic four-lane block boundaries"
+              optimizerNoisePrefixes
+              optimizerNoiseReferences
 
             let factorizedReference count =
                   map
@@ -294,7 +297,7 @@ jobs:
                   , Learner.MkParam one zero one
                   ]
                   [zero, zero, zero]
-                  (Learner.optimizerNoiseStream 0 0 0 0 0 False 3)))
+                  (Learner.optimizerNoiseStream 0 0 0 0 0 3)))
               [4724464025, 3865470567, 3865470567]
 
             assertEqual
@@ -308,7 +311,7 @@ jobs:
                   , Learner.MkParam one zero one
                   ]
                   [zero, zero, zero, zero, zero]
-                  (Learner.optimizerNoiseStream 0 0 0 0 0 False 5)))
+                  (Learner.optimizerNoiseStream 0 0 0 0 0 5)))
               [4724464025, 3865470567, 3865470567, 3865470567, 4724464025]
 
             assertEqual "MinGRU projection uses contiguous candidate/gate/highway blocks"
@@ -387,7 +390,7 @@ jobs:
             assertEqual "Puffer D=66 total weight count"
               (Learner.networkWeightCount pufferShape) 146
             assertEqual "Puffer D=66 noise vector follows matrix order"
-              (length (Learner.modelNoiseVector 0 0 0 0 0 pufferShape False)) 146
+              (length (Learner.modelNoiseVector 0 0 0 0 0 pufferShape)) 146
             assertEqual "Puffer entity encoder is shared across point entities"
               (pufferEncoding pufferObservation) [one, zero]
             assertEqual "Puffer entity max-pool is point-permutation invariant"
@@ -413,7 +416,7 @@ jobs:
             case Learner.initModel shape Learner.champHyper 123 of
               Learner.SparseInitReady model -> do
                 case Learner.stepModelRaw Learner.champHyper model
-                  7 11 0 0 0 [quarter, negativeHalf, threeQuarters] tenth False False of
+                  7 11 0 0 0 [quarter, negativeHalf, threeQuarters] tenth False of
                   Learner.ModelStepReady afterFirst -> do
                     assertEqual "first action is in configured range"
                       (Learner.modelAction afterFirst < 4) True
@@ -428,7 +431,7 @@ jobs:
                     error ("first frame size mismatch: " ++ show expected ++ "/" ++ show actual)
 
                 case Learner.stepModelRaw Learner.champHyper model
-                  7 11 0 0 0 [zero] tenth False False of
+                  7 11 0 0 0 [zero] tenth False of
                   Learner.ModelStepObservationSizeMismatch expected actual -> do
                     assertEqual "reported expected observation width" expected 3
                     assertEqual "reported actual observation width" actual 1
@@ -444,7 +447,6 @@ jobs:
           
           HS
           ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
-          rm -f "$runtime_source"
           ./build/runtime-checks
           BASH
 
