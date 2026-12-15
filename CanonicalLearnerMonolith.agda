@@ -2163,15 +2163,15 @@ optimizerNoiseStreamFromRange
   with forceNatRange remaining
 ... | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-... | NatRangeYield remaining1 with forceNatRange remaining1
-... | NatRangeYield remaining1 | NatRangeDone =
+... | NatRangeYield remaining1
+  with forceNatRange remaining1
+... | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-... | NatRangeYield remaining1 | NatRangeYield remaining2
+... | NatRangeYield remaining2
   with forceNatRange remaining2
-... | NatRangeYield remaining1 | NatRangeYield remaining2 | NatRangeDone =
+... | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-... | NatRangeYield remaining1 | NatRangeYield remaining2
-  | NatRangeYield remaining3 =
+... | NatRangeYield remaining3 =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2186,6 +2186,8 @@ optimizerNoiseStreamFromRange
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
         (suc blockTail) (forceNatRange remaining3))
   )))))))
+
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
 
 optimizerNoiseStreamFromIndices :
   Int → Int → Nat → Nat → Nat → Bool → Nat → Nat → List Int
