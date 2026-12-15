@@ -10,6 +10,7 @@
 --no-eta-equality
 --no-termination-check
 --type-in-type
+--verbose=1
 #-}
 
 module CanonicalLearnerMonolith where
