@@ -51,7 +51,7 @@ jobs:
         run: |
           nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
           agda2hs --disable-backend TheoremsMonolith.agda
-          agda2hs CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda2hs --parallel=2 CanonicalLearnerMonolith.agda -o build/agda2hs
           runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
           cat > "$runtime_source" <<'HS'
           module Main where
