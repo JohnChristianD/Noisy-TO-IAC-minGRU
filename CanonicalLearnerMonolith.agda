@@ -2155,15 +2155,15 @@ optimizerNoiseStreamFromRange
   with remaining .force
 ... | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-... | NatRangeYield remaining1
-  with remaining1 .force
-... | NatRangeDone =
+... | NatRangeYield remaining1 with remaining1 .force
+... | NatRangeYield remaining1 | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-... | NatRangeYield remaining2
+... | NatRangeYield remaining1 | NatRangeYield remaining2
   with remaining2 .force
-... | NatRangeDone =
+... | NatRangeYield remaining1 | NatRangeYield remaining2 | NatRangeDone =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-... | NatRangeYield remaining3 =
+... | NatRangeYield remaining1 | NatRangeYield remaining2
+  | NatRangeYield remaining3 =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
