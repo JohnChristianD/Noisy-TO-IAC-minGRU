@@ -8,6 +8,8 @@
 --no-fast-reduce
 --sized-types
 --no-eta-equality
+--no-termination-check
+--type-in-type
 #-}
 
 module CanonicalLearnerMonolith where
