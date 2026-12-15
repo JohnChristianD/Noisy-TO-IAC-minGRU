@@ -5,7 +5,7 @@
 --erasure
 --prop
 --no-projection-like
---no-fast-reduce
+--fast-reduce
 --sized-types
 --no-eta-equality
 #-}
