@@ -206,6 +206,25 @@ data NatRangeStream : (@0 count : Nat) → Set where
     NatRangeStream (suc count)
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
+-- Bounded lookahead result for preserving four-lane Philox block boundaries.
+data OptimizerNoiseChunk : (@0 count : Nat) → Set where
+  OptimizerNoiseDone : OptimizerNoiseChunk zero
+  OptimizerNoiseOne : OptimizerNoiseChunk (suc zero)
+  OptimizerNoiseTwo :
+    ∀ {@0 rest : Nat} →
+    NatRangeStream rest →
+    OptimizerNoiseChunk (suc (suc rest))
+  OptimizerNoiseThree :
+    ∀ {@0 rest : Nat} →
+    NatRangeStream rest →
+    OptimizerNoiseChunk (suc (suc (suc rest)))
+  OptimizerNoiseFour :
+    ∀ {@0 rest : Nat} →
+    NatRangeStream rest →
+    OptimizerNoiseChunk (suc (suc (suc (suc rest))))
+
+{-# COMPILE AGDA2HS OptimizerNoiseChunk #-}
+
 
 natRange : (count : Nat) → NatRangeStream count
 natRange zero = NatRangeDone
@@ -2145,25 +2164,39 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
+optimizerNoiseChunk :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count →
+  OptimizerNoiseChunk count
+optimizerNoiseChunk NatRangeDone = OptimizerNoiseDone
+optimizerNoiseChunk (NatRangeYield remaining)
+  with (remaining .force)
+... | NatRangeDone = OptimizerNoiseOne
+... | NatRangeYield remaining1
+  with (remaining1 .force)
+... | NatRangeDone = OptimizerNoiseTwo NatRangeDone
+... | NatRangeYield remaining2
+  with (remaining2 .force)
+... | NatRangeDone = OptimizerNoiseThree NatRangeDone
+... | NatRangeYield remaining3 =
+  OptimizerNoiseFour (remaining3 .force)
+
+{-# COMPILE AGDA2HS optimizerNoiseChunk #-}
+
 optimizerNoiseStreamFromRange :
   Int → Int → Nat → Nat → Nat → Bool → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
-optimizerNoiseStreamFromRange _ _ _ _ _ _ _ NatRangeDone = []
 optimizerNoiseStreamFromRange
-  key0 key1 episode stepIndex site anti block
-  (NatRangeYield remaining)
-  with (remaining .force)
-... | NatRangeDone =
+  key0 key1 episode stepIndex site anti block stream
+  with optimizerNoiseChunk stream
+... | OptimizerNoiseDone = []
+... | OptimizerNoiseOne =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-... | NatRangeYield remaining1
-  with (remaining1 .force)
-... | NatRangeDone =
+... | OptimizerNoiseTwo _ =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-... | NatRangeYield remaining2
-  with (remaining2 .force)
-... | NatRangeDone =
+... | OptimizerNoiseThree _ =
   optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-... | NatRangeYield remaining3 =
+... | OptimizerNoiseFour remaining =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
@@ -2176,7 +2209,7 @@ optimizerNoiseStreamFromRange
         key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
       (optimizerNoiseStreamFromRange
         key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) (remaining3 .force))
+        (suc blockTail) remaining)
   )))))))
 
 {-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
