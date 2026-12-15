@@ -1546,6 +1546,7 @@ philoxFirstCentered key0 key1 episode stepIndex site block =
 
 {-# COMPILE AGDA2HS philoxWord32UnitFixed #-}
 {-# COMPILE AGDA2HS philoxWord32CenteredFixed #-}
+{-# COMPILE AGDA2HS antitheticCenteredFixed #-}
 {-# COMPILE AGDA2HS philoxFirstWord #-}
 {-# COMPILE AGDA2HS philoxSecondWord #-}
 {-# COMPILE AGDA2HS philoxFirstUnit #-}
