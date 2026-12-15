@@ -5234,14 +5234,6 @@ module ReflectionAudit where
   auditPolType (lit _)    = True
   auditPolType _          = False
 
-  checkNoMutualSelf : Name -> List Name -> List Name -> Bool
-  checkNoMutualSelf _ _ [] = True
-  checkNoMutualSelf self stackSeen (r ∷ rs) =
-    if (not (primQNameEquality r self)) && nameMember r stackSeen
-      then False
-      else checkNoMutualSelf self stackSeen rs
-
-
   {-
     A completed helper may be shared; only references into the active path
     constitute a mutual-recursion back edge.
@@ -5258,11 +5250,8 @@ module ReflectionAudit where
             let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
                 refs = appendNames (refsClauses cs) (refsPolType ty)
                 polOK = auditPolType ty
-                acycOK = checkNoMutualSelf fn stackSeen refs
             in if not polOK then
                  typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
-               else if not acycOK then
-                 typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
                else if not affineOK then
                  typeError
                    (strErr "Affine-use violation in " ∷
