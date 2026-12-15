@@ -139,7 +139,7 @@ jobs:
                 [negate one, negate (2 * one), negate (3 * one)])
               [one, zero, zero]
 
-            assertEqual "counted traversal tail remains deferred under StrictData"
+            assertEqual "counted traversal tail remains deferred"
               (case Learner.NatRangeYield
                 (\_ -> error "NatRangeStream tail was forced") of
                   Learner.NatRangeYield _ -> True
