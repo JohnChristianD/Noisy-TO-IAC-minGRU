@@ -248,7 +248,7 @@ fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
 fixedMinInteger : Integer
-fixedMinInteger = -9223372036854775808
+fixedMinInteger = Haskell.Prelude.toInteger (Haskell.Prelude.minBound {a = Int})
 
 fixedZero : Int
 fixedZero = 0
