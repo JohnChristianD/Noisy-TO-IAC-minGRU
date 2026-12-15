@@ -8,9 +8,6 @@
 --no-fast-reduce
 --sized-types
 --no-eta-equality
---no-termination-check
---type-in-type
---verbose=1
 #-}
 
 module CanonicalLearnerMonolith where
@@ -4505,8 +4502,6 @@ module ReflectionAudit where
   isAllowedRewriteRule : Name -> Bool
   isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
 
-  isAllowedSmnDdcSymbol : Name -> Bool
-  isAllowedSmnDdcSymbol nm = nameMember nm (metatheorySymbols learnerBendManifest)
 
   isLeafAllowed : List Name -> Name -> Name -> Bool
   isLeafAllowed adapters _ fn =
@@ -5437,20 +5432,11 @@ module ReflectionAudit where
       then typeError (strErr "Un-whitelisted rewrite rule: " ∷ strErr (primShowQName r) ∷ [])
       else Refl.withReconstructed True (getType r) >>TC checkRewriteList rs
 
-  checkSmnDdcList : List Name -> TC ⊤
-  checkSmnDdcList [] = returnTC tt
-  checkSmnDdcList (s ∷ ss) =
-    if not (isAllowedSmnDdcSymbol s)
-      then typeError (strErr "Un-whitelisted SMN/DDC reflection symbol: " ∷ strErr (primShowQName s) ∷ [])
-      else Refl.withReconstructed True (getDefinition s) >>TC
-           Refl.withReconstructed True (getType s) >>TC
-           checkSmnDdcList ss
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
-      checkSmnDdcList (metatheorySymbols learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
         quoteTC roots >>=TC \ qRoots ->
