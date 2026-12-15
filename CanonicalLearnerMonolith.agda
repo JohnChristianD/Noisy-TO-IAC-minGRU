@@ -2196,7 +2196,6 @@ optimizerNoiseStreamFromIndices
   optimizerNoiseStreamFromRange key0 key1 episode stepIndex site anti block
     (natRange count)
 
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
 {-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
 optimizerNoiseStreamFrom :
@@ -2357,10 +2356,6 @@ linearVector :
 linearVector params noise offset inputWidth outputWidth input =
   linearVectorFrom params noise offset inputWidth zero outputWidth input
 
-{-# COMPILE AGDA2HS linearRowFrom #-}
-{-# COMPILE AGDA2HS linearRow #-}
-{-# COMPILE AGDA2HS linearVectorFromRange #-}
-{-# COMPILE AGDA2HS linearVectorFrom #-}
 {-# COMPILE AGDA2HS linearVector #-}
 
 reluAff : Int -> Int
