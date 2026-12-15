@@ -2049,7 +2049,7 @@ factorizedNoiseRow outputFactor (inputFactor ∷ inputs) =
   factorizedNoiseRow outputFactor inputs
 
 factorizedNoiseRows : List Int -> List Int -> List Int
-factorizedNoiseRows _ [] _ = []
+factorizedNoiseRows [] _ = []
 factorizedNoiseRows (outputFactor ∷ outputs) inputs =
   appendList (factorizedNoiseRow outputFactor inputs)
     (factorizedNoiseRows outputs inputs)
