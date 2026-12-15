@@ -124,6 +124,62 @@ jobs:
                 (Learner.antitheticUnitFixed (Learner.fixedRatio 1 3)))
               (Learner.fixedRatio 1 3)
 
+            assertEqual "sparsemax probabilities form a simplex vector"
+              (Learner.sparsemaxProbsAff [one, one, zero])
+              [Learner.fixedRatio 1 2, Learner.fixedRatio 1 2, zero]
+            assertEqual "sparsemax is invariant under a common score shift"
+              (Learner.sparsemaxProbsAff
+                [one, one, zero])
+              (Learner.sparsemaxProbsAff
+                [Learner.fixedAdd one (Learner.fixedRatio 7 2),
+                 Learner.fixedAdd one (Learner.fixedRatio 7 2),
+                 Learner.fixedRatio 7 2])
+            assertEqual "sparsemax handles an all-negative score vector"
+              (Learner.sparsemaxProbsAff
+                [negate one, negate (2 * one), negate (3 * one)])
+              [one, zero, zero]
+
+            let optimizerNoiseBlockReference anti count = go 0 count
+                  where
+                    go block remaining
+                      | remaining <= 0 = []
+                      | otherwise =
+                          let lanes = min 4 remaining
+                          in Learner.optimizerNoiseBlock
+                               0 0 0 0 0 anti (fromIntegral block)
+                               (fromIntegral lanes) ++
+                             go (block + 1) (remaining - lanes)
+                optimizerNoisePrefixes anti =
+                  map
+                    (\count -> take count
+                      (Learner.optimizerNoiseStream
+                        0 0 0 0 0 anti (fromIntegral count)))
+                    [0..9]
+                optimizerNoiseReferences anti =
+                  map (optimizerNoiseBlockReference anti) [0..9]
+            assertEqual "optimizer stream preserves four-lane block boundaries"
+              (optimizerNoisePrefixes False)
+              (optimizerNoiseReferences False)
+            assertEqual "antithetic optimizer stream preserves four-lane block boundaries"
+              (optimizerNoisePrefixes True)
+              (optimizerNoiseReferences True)
+
+            let factorizedReference count =
+                  map
+                    (\sampleIndex ->
+                      Learner.signedSqrtNormal
+                        (Learner.normalMarsagliaPolar
+                          0 0 0 0 0 (fromIntegral sampleIndex)))
+                    [0..count - 1]
+                factorizedPrefixes =
+                  map
+                    (\count ->
+                      Learner.factorizedNoiseFactors
+                        0 0 0 0 0 0 (fromIntegral count))
+                    [0..9]
+            assertEqual "factorized Gaussian stream preserves odd/even pair boundaries"
+              factorizedPrefixes (map factorizedReference [0..9])
+
             let negativePrimal = negate Learner.fixedOne
                 pufferCandidateValue = Learner.pufferCandidateAff
                 pufferCandidateSlope = Learner.pufferCandidateSlope
