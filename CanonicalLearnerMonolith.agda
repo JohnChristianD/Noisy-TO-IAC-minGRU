@@ -4877,34 +4877,42 @@ module ReflectionAudit where
     in (res , ok1 && okR)
 
   mutual
-    refsTerm : Term -> List Name
-    refsTerm (var _ es) = refsElims es
-    refsTerm (con c es) = c ∷ refsElims es
-    refsTerm (def f es) = f ∷ refsElims es
-    refsTerm (lam _ (Refl.abs _ body)) = refsTerm body
-    refsTerm (pat-lam cs es) = appendNames (refsElims es) (refsClauses cs)
-    refsTerm (meta _ es) = refsElims es
-    refsTerm _ = []
+    refsTermAcc : Term -> List Name -> List Name
+    refsTermAcc (var _ es) rest = refsElimsAcc es rest
+    refsTermAcc (con c es) rest = c ∷ refsElimsAcc es rest
+    refsTermAcc (def f es) rest = f ∷ refsElimsAcc es rest
+    refsTermAcc (lam _ (Refl.abs _ body)) rest = refsTermAcc body rest
+    refsTermAcc (pat-lam cs es) rest =
+      refsElimsAcc es (refsClausesAcc cs rest)
+    refsTermAcc (meta _ es) rest = refsElimsAcc es rest
+    refsTermAcc _ rest = rest
 
-    refsElims : List (Arg Term) -> List Name
-    refsElims [] = []
-    refsElims (arg info term ∷ es) =
-      if isRuntimeArg info then appendNames (refsTerm term) (refsElims es) else refsElims es
+    refsElimsAcc : List (Arg Term) -> List Name -> List Name
+    refsElimsAcc [] rest = rest
+    refsElimsAcc (arg info term ∷ es) rest =
+      if isRuntimeArg info
+        then refsTermAcc term (refsElimsAcc es rest)
+        else refsElimsAcc es rest
 
-    refsPat : Refl.Pattern -> List Name
-    refsPat (Refl.con c ps) = c ∷ refsPats ps
-    refsPat (Refl.dot t)    = refsTerm t
-    refsPat (Refl.proj f)   = f ∷ []
-    refsPat _               = []
+    refsPatAcc : Refl.Pattern -> List Name -> List Name
+    refsPatAcc (Refl.con c ps) rest = c ∷ refsPatsAcc ps rest
+    refsPatAcc (Refl.dot t) rest = refsTermAcc t rest
+    refsPatAcc (Refl.proj f) rest = f ∷ rest
+    refsPatAcc _ rest = rest
 
-    refsPats : List (Arg Refl.Pattern) -> List Name
-    refsPats [] = []
-    refsPats (arg _ p ∷ ps) = appendNames (refsPat p) (refsPats ps)
+    refsPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
+    refsPatsAcc [] rest = rest
+    refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
 
-    refsClauses : List Clause -> List Name
-    refsClauses [] = []
-    refsClauses (absurd-clause _ ps ∷ cs) = appendNames (refsPats ps) (refsClauses cs)
-    refsClauses (clause _ ps body ∷ cs) = appendNames (refsPats ps) (appendNames (refsTerm body) (refsClauses cs))
+    refsClausesAcc : List Clause -> List Name -> List Name
+    refsClausesAcc [] rest = rest
+    refsClausesAcc (absurd-clause _ ps ∷ cs) rest =
+      refsPatsAcc ps (refsClausesAcc cs rest)
+    refsClausesAcc (clause _ ps body ∷ cs) rest =
+      refsPatsAcc ps (refsTermAcc body (refsClausesAcc cs rest))
+
+  refsClauses : List Clause -> List Name
+  refsClauses clauses = refsClausesAcc clauses []
 
   @0 intCopyAdapterAccepted :
     auditCopyArgument (quote dupInt ∷ []) [] (def (quote dupInt) []) ≡ ([] , True)
@@ -5048,28 +5056,35 @@ module ReflectionAudit where
             (shiftIdxs typeParams) (shiftIdxs levelParams) cod
     auditCopyableDataFields _ _ _ _ _ = True
 
-    refsValType : Term -> List Name
-    refsValType (var _ es) = refsTypeArgs es
-    refsValType (def d es) = d ∷ refsTypeArgs es
-    refsValType (con c es) = c ∷ refsTypeArgs es
-    refsValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
-    ... | True  = refsValType c
-    ... | False = appendNames (refsValType d) (refsValType c)
-    refsValType _ = []
+    refsValTypeAcc : Term -> List Name -> List Name
+    refsValTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
+    refsValTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
+    refsValTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
+    refsValTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
+      with isErasedDomain (arg info d)
+    ... | True  = refsValTypeAcc c rest
+    ... | False = refsValTypeAcc d (refsValTypeAcc c rest)
+    refsValTypeAcc _ rest = rest
 
-    refsTypeArgs : List (Arg Term) -> List Name
-    refsTypeArgs [] = []
-    refsTypeArgs (arg info t ∷ es) =
-      if isRuntimeArg info then appendNames (refsValType t) (refsTypeArgs es) else refsTypeArgs es
+    refsTypeArgsAcc : List (Arg Term) -> List Name -> List Name
+    refsTypeArgsAcc [] rest = rest
+    refsTypeArgsAcc (arg info t ∷ es) rest =
+      if isRuntimeArg info
+        then refsValTypeAcc t (refsTypeArgsAcc es rest)
+        else refsTypeArgsAcc es rest
+
+    refsPolTypeAcc : Refl.Type -> List Name -> List Name
+    refsPolTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
+      with isErasedDomain (arg info d)
+    ... | True  = refsPolTypeAcc c rest
+    ... | False = refsValTypeAcc d (refsPolTypeAcc c rest)
+    refsPolTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
+    refsPolTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
+    refsPolTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
+    refsPolTypeAcc _ rest = rest
 
     refsPolType : Refl.Type -> List Name
-    refsPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
-    ... | True  = refsPolType c
-    ... | False = appendNames (refsValType d) (refsPolType c)
-    refsPolType (var _ es) = refsTypeArgs es
-    refsPolType (def d es) = d ∷ refsTypeArgs es
-    refsPolType (con c es) = c ∷ refsTypeArgs es
-    refsPolType _          = []
+    refsPolType ty = refsPolTypeAcc ty []
 
   @0 networkShapeIsReusableData :
     isCopyableDataType (def (quote NetworkShape) []) ≡ True
