@@ -44,15 +44,19 @@ jobs:
       - name: Prepare compiler outputs
         run: mkdir -p build/agda2hs build/ghc
 
-      - name: Check the two live Agda modules, extract, and verify Haskell
+      - name: Check TheoremsMonolith
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: nix develop -L .#agda-ci -c agda2hs --disable-backend TheoremsMonolith.agda
+
+      - name: Extract CanonicalLearnerMonolith
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: nix develop -L .#agda-ci -c agda2hs CanonicalLearnerMonolith.agda -o build/agda2hs
+
+      - name: Generate Haskell runtime checks
         run: |
-          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
-          agda2hs --disable-backend TheoremsMonolith.agda
-          agda2hs CanonicalLearnerMonolith.agda -o build/agda2hs
-          runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
-          cat > "$runtime_source" <<'HS'
+          cat > "$RUNNER_TEMP/agda2hs-runtime-checks" <<'HS'
           module Main where
           
           import qualified CanonicalLearnerMonolith as Learner
@@ -442,10 +446,17 @@ jobs:
             putStrLn "Philox, lazy-noise, and dimension-generic MinGRU checks passed."
           
           HS
+
+      - name: Compile Haskell runtime checks
+        run: |
+          nix develop -L .#agda-ci -c bash -e -u -o pipefail <<'BASH'
+          runtime_source="$RUNNER_TEMP/agda2hs-runtime-checks"
           ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
           rm -f "$runtime_source"
-          ./build/runtime-checks
           BASH
+
+      - name: Run Haskell runtime checks
+        run: nix develop -L .#agda-ci -c ./build/runtime-checks
 
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
