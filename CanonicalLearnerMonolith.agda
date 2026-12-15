@@ -2187,8 +2187,6 @@ optimizerNoiseStreamFromRange
         (suc blockTail) (forceNatRange remaining3))
   )))))))
 
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
-
 optimizerNoiseStreamFromIndices :
   Int → Int → Nat → Nat → Nat → Bool → Nat → Nat → List Int
 optimizerNoiseStreamFromIndices
