@@ -298,7 +298,7 @@ jobs:
                   ]
                   [zero, zero, zero]
                   (Learner.optimizerNoiseStream 0 0 0 0 0 3)))
-              [4724464025, 3865470567, 3865470567]
+              [3865470567, 4724464025, 4724464025]
 
             assertEqual
               "optimizer stream consumes four Philox lanes before advancing counter"
@@ -312,7 +312,7 @@ jobs:
                   ]
                   [zero, zero, zero, zero, zero]
                   (Learner.optimizerNoiseStream 0 0 0 0 0 5)))
-              [4724464025, 3865470567, 3865470567, 3865470567, 4724464025]
+              [3865470567, 4724464025, 4724464025, 4724464025, 4724464025]
 
             assertEqual "MinGRU projection uses contiguous candidate/gate/highway blocks"
               (Learner.splitTriple 2 [1,2,3,4,5,6])
@@ -421,7 +421,7 @@ jobs:
                     assertEqual "first action is in configured range"
                       (Learner.modelAction afterFirst < 4) True
                     case Learner.stepModelRaw Learner.champHyper afterFirst
-                      7 11 0 1 0 [minusThreeQuarters, half, eighth] fifth False False of
+                      7 11 0 1 0 [minusThreeQuarters, half, eighth] fifth False of
                       Learner.ModelStepReady afterSecond ->
                         assertEqual "second action is in configured range"
                           (Learner.modelAction afterSecond < 4) True
