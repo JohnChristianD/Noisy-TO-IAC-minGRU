@@ -207,6 +207,14 @@ data NatRangeStream : (@0 count : Nat) → Set where
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
 
+forceNatRange :
+  ∀ {@0 count : Nat} →
+  Thunk (λ _ → ⊤ → NatRangeStream count) ∞ →
+  NatRangeStream count
+forceNatRange remaining = (remaining .force) tt
+
+{-# COMPILE AGDA2HS forceNatRange #-}
+
 natRange : (count : Nat) → NatRangeStream count
 natRange zero = NatRangeDone
 natRange (suc count) =
@@ -1323,7 +1331,7 @@ xorWord32Steps32From :
   Nat × (Nat × (Nat × Nat))
 xorWord32Steps32From NatRangeDone state = state
 xorWord32Steps32From (NatRangeYield remaining) state =
-  xorWord32Steps32From ((remaining .force) tt) (xorWord32Step32 state zero)
+  xorWord32Steps32From (forceNatRange remaining) (xorWord32Step32 state zero)
 
 xorWord32Steps32 :
   Nat -> Nat × (Nat × (Nat × Nat)) ->
@@ -1677,7 +1685,7 @@ networkReplicateIntFrom NatRangeDone _ = []
 networkReplicateIntFrom (NatRangeYield remaining) value =
   split2 dupInt value (λ valueForHead valueForTail →
     valueForHead ∷
-    networkReplicateIntFrom ((remaining .force) tt) valueForTail)
+    networkReplicateIntFrom (forceNatRange remaining) valueForTail)
 
 networkReplicate : Nat → Int → List Int
 networkReplicate count value =
@@ -1689,7 +1697,7 @@ networkReplicateNatFrom NatRangeDone _ = []
 networkReplicateNatFrom (NatRangeYield remaining) value =
   split2 dupNat value (λ valueForHead valueForTail →
     valueForHead ∷
-    networkReplicateNatFrom ((remaining .force) tt) valueForTail)
+    networkReplicateNatFrom (forceNatRange remaining) valueForTail)
 
 networkReplicateNat : Nat → Nat → List Nat
 networkReplicateNat count value =
@@ -1700,7 +1708,7 @@ networkReplicateIntListFrom :
   NatRangeStream count → List Int → List (List Int)
 networkReplicateIntListFrom NatRangeDone _ = []
 networkReplicateIntListFrom (NatRangeYield remaining) values =
-  values ∷ networkReplicateIntListFrom ((remaining .force) tt) values
+  values ∷ networkReplicateIntListFrom (forceNatRange remaining) values
 
 networkReplicateIntList : Nat → List Int → List (List Int)
 networkReplicateIntList count values =
@@ -1940,7 +1948,7 @@ normalPolarAttemptFromRange
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
      else normalPolarAttemptFromRange key0 key1 episode stepIndex site
-            baseBlock (suc block) ((remaining .force) tt)
+            baseBlock (suc block) (forceNatRange remaining)
 
 normalPolarAttemptFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → Nat → Int × Int
@@ -1994,7 +2002,7 @@ factorizedNoiseFactorsFromRange
   key0 key1 episode stepIndex site index NatRangeDone = []
 factorizedNoiseFactorsFromRange
   key0 key1 episode stepIndex site index (NatRangeYield remaining)
-  with word32Odd index | (remaining .force) tt
+  with word32Odd index | forceNatRange remaining
 ... | True | rest =
   factorizedNoisePairValue True
     (normalMarsagliaPolarPair key0 key1 episode stepIndex site
@@ -2011,7 +2019,7 @@ factorizedNoiseFactorsFromRange
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
         (word32Half index)))
     (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-      (suc (suc index)) ((rest .force) tt))
+      (suc (suc index)) (forceNatRange rest))
 
 factorizedNoiseFactorsFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
@@ -2061,7 +2069,7 @@ modelNoiseLayersFromRange
       (site + 2 + layer) (networkHiddenDim shape)
       (3 * networkHiddenDim shape) anti)
     (modelNoiseLayersFromRange key0 key1 episode stepIndex
-      site shape anti (suc layer) ((remaining .force) tt))
+      site shape anti (suc layer) (forceNatRange remaining))
 
 modelNoiseLayers :
   Int → Int → Nat → Nat → Nat → NetworkShape → Bool →
@@ -2115,7 +2123,7 @@ optimizerNoiseFromWordsRange anti (NatRangeYield remaining) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsRange antiTail ((remaining .force) tt) words)
+    in noise ∷ optimizerNoiseFromWordsRange antiTail (forceNatRange remaining) words)
 
 optimizerNoiseFromWordsFrom :
   Bool → Nat → List Word → List Int
@@ -2145,39 +2153,69 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
-optimizerNoiseStreamFromRange :
-  Int → Int → Nat → Nat → Nat → Bool → Nat →
-  ∀ {@0 count : Nat} → NatRangeStream count → List Int
-optimizerNoiseStreamFromRange _ _ _ _ _ _ _ NatRangeDone = []
-optimizerNoiseStreamFromRange
-  key0 key1 episode stepIndex site anti block
-  (NatRangeYield remaining)
-  with (remaining .force) tt
-... | NatRangeDone =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-... | NatRangeYield remaining1 with (remaining1 .force) tt
-... | NatRangeYield remaining1 | NatRangeDone =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-... | NatRangeYield remaining1 | NatRangeYield remaining2
-  with (remaining2 .force) tt
-... | NatRangeYield remaining1 | NatRangeYield remaining2 | NatRangeDone =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-... | NatRangeYield remaining1 | NatRangeYield remaining2
-  | NatRangeYield remaining3 =
-  split2 dupInt key0 (λ key0Head key0Tail →
-  split2 dupInt key1 (λ key1Head key1Tail →
-  split2 dupNat episode (λ episodeHead episodeTail →
-  split2 dupNat stepIndex (λ stepHead stepTail →
-  split2 dupNat site (λ siteHead siteTail →
-  split2 dupBool anti (λ antiHead antiTail →
-  split2 dupNat block (λ blockHead blockTail →
-    appendList
-      (optimizerNoiseBlock
-        key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
-      (optimizerNoiseStreamFromRange
-        key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) ((remaining3 .force) tt))
-  )))))))
+mutual
+  optimizerNoiseStreamFromRange :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamFromRange _ _ _ _ _ _ _ NatRangeDone = []
+  optimizerNoiseStreamFromRange
+    key0 key1 episode stepIndex site anti block
+    (NatRangeYield remaining) =
+    optimizerNoiseStreamAfterOne key0 key1 episode stepIndex site anti block
+      (forceNatRange remaining)
+
+  optimizerNoiseStreamAfterOne :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamAfterOne
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
+  optimizerNoiseStreamAfterOne
+    key0 key1 episode stepIndex site anti block
+    (NatRangeYield remaining) =
+    optimizerNoiseStreamAfterTwo key0 key1 episode stepIndex site anti block
+      (forceNatRange remaining)
+
+  optimizerNoiseStreamAfterTwo :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamAfterTwo
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
+  optimizerNoiseStreamAfterTwo
+    key0 key1 episode stepIndex site anti block
+    (NatRangeYield remaining) =
+    optimizerNoiseStreamAfterThree key0 key1 episode stepIndex site anti block
+      (forceNatRange remaining)
+
+  optimizerNoiseStreamAfterThree :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamAfterThree
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
+  optimizerNoiseStreamAfterThree
+    key0 key1 episode stepIndex site anti block
+    (NatRangeYield remaining) =
+    split2 dupInt key0 (λ key0Head key0Tail →
+    split2 dupInt key1 (λ key1Head key1Tail →
+    split2 dupNat episode (λ episodeHead episodeTail →
+    split2 dupNat stepIndex (λ stepHead stepTail →
+    split2 dupNat site (λ siteHead siteTail →
+    split2 dupBool anti (λ antiHead antiTail →
+    split2 dupNat block (λ blockHead blockTail →
+      appendList
+        (optimizerNoiseBlock
+          key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
+        (optimizerNoiseStreamFromRange
+          key0Tail key1Tail episodeTail stepTail siteTail antiTail
+          (suc blockTail) (forceNatRange remaining))
+    )))))))
+
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamAfterOne #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamAfterTwo #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamAfterThree #-}
 
 optimizerNoiseStreamFromIndices :
   Int → Int → Nat → Nat → Nat → Bool → Nat → Nat → List Int
@@ -2328,7 +2366,7 @@ linearVectorFromRange params noise offset inputWidth outputRow
   (NatRangeYield remaining) input =
   linearRow params noise offset inputWidth outputRow input ∷
   linearVectorFromRange params noise offset inputWidth (suc outputRow)
-    ((remaining .force) tt) input
+    (forceNatRange remaining) input
 
 linearVectorFrom :
   List ParamState → List Int → Nat → Nat → Nat → Nat →
@@ -2394,7 +2432,7 @@ addAtFixedFromRange _ _ [] = []
 addAtFixedFromRange NatRangeDone amount (value ∷ values) =
   fixedAdd value amount ∷ values
 addAtFixedFromRange (NatRangeYield remaining) amount (value ∷ values) =
-  value ∷ addAtFixedFromRange ((remaining .force) tt) amount values
+  value ∷ addAtFixedFromRange (forceNatRange remaining) amount values
 
 addAtFixedFrom : Nat → Int → List Int → List Int
 addAtFixedFrom index amount values =
@@ -2466,7 +2504,7 @@ splitAtNatAffineRange :
 splitAtNatAffineRange NatRangeDone values = [] , values
 splitAtNatAffineRange (NatRangeYield remaining) [] = [] , []
 splitAtNatAffineRange (NatRangeYield remaining) (value ∷ values) =
-  withPair (splitAtNatAffineRange ((remaining .force) tt) values)
+  withPair (splitAtNatAffineRange (forceNatRange remaining) values)
     (λ front back → (value ∷ front , back))
 
 splitAtNatAffineFrom : Nat → List Int → List Int × List Int
@@ -2550,7 +2588,7 @@ poolFeaturesFromRange feature NatRangeDone entities = [] , []
 poolFeaturesFromRange feature (NatRangeYield remaining) entities =
   withPair (poolFeature feature entities) (λ value winner →
     withPair
-      (poolFeaturesFromRange (suc feature) ((remaining .force) tt) entities)
+      (poolFeaturesFromRange (suc feature) (forceNatRange remaining) entities)
       (λ values winners →
         (value ∷ values , winner ∷ winners)))
 
@@ -2649,7 +2687,7 @@ basisCotangentFromRange :
 basisCotangentFromRange _ NatRangeDone _ = []
 basisCotangentFromRange index (NatRangeYield remaining) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFromRange (suc index) ((remaining .force) tt) selected
+  basisCotangentFromRange (suc index) (forceNatRange remaining) selected
 
 basisCotangentFromIndices : Nat → Nat → Nat → List Int
 basisCotangentFromIndices index width selected =
@@ -2854,7 +2892,7 @@ minGruDecodeActionsRange params shape noise output action
   linearRow params noise (networkDecoderOffset shape)
     (networkHiddenDim shape) action output ∷
   minGruDecodeActionsRange params shape noise output
-    (suc action) ((remaining .force) tt)
+    (suc action) (forceNatRange remaining)
 
 minGruDecodeActions :
   List ParamState → NetworkShape → List Int → List Int →
@@ -3332,7 +3370,7 @@ divMod20FromRange (NatRangeYield remaining) quotient remainder =
         (divMod20Step (remainderForTest == 19)
           quotientForIncrement quotientForKeep remainderForNext)
         (λ nextQuotient nextRemainder →
-          divMod20FromRange ((remaining .force) tt)
+          divMod20FromRange (forceNatRange remaining)
             nextQuotient nextRemainder)))
 
 divMod20From : Nat → Nat → Nat → Nat × Nat
@@ -3460,17 +3498,17 @@ sparseMaskBuildRange seed layer index NatRangeDone
 sparseMaskBuildRange seed layer index
   (NatRangeYield slotsTail) NatRangeDone slotsCount selectedCount =
   sparseMaskDropResult
-    (sparseMaskBuildRange seed layer (suc index) ((slotsTail .force) tt)
+    (sparseMaskBuildRange seed layer (suc index) (forceNatRange slotsTail)
       NatRangeDone (slotsCount - 1) selectedCount)
 sparseMaskBuildRange seed layer index
   (NatRangeYield slotsTail)
   (NatRangeYield selectedTail) slotsCount selectedCount
   with sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
-     | (slotsTail .force) tt
+     | forceNatRange slotsTail
 ... | True | slotsRest =
   sparseMaskWrapResult True
     (sparseMaskBuildRange seed layer (suc index) slotsRest
-      ((selectedTail .force) tt) (slotsCount - 1) (selectedCount - 1))
+      (forceNatRange selectedTail) (slotsCount - 1) (selectedCount - 1))
 ... | False | slotsRest =
   sparseMaskWrapResult False
     (sparseMaskBuildRange seed layer (suc index) slotsRest
@@ -3620,7 +3658,7 @@ matrixMeanValuesFromRange (NatRangeYield remaining)
     split2 dupNat index (λ indexForValue indexForNext →
       split2 dupNat fanIn (λ fanInForValue fanInForNext →
         uniformInitValue seedForValue indexForValue fanInForValue ∷
-        matrixMeanValuesFromRange ((remaining .force) tt)
+        matrixMeanValuesFromRange (forceNatRange remaining)
           (MkAffPair seedForNext
             (MkAffPair (suc indexForNext) fanInForNext)))))
 
