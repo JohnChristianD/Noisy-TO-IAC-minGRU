@@ -1505,6 +1505,9 @@ philoxWord32CenteredFixed value =
   Haskell.Prelude.fromInteger
     (2 * toInteger (word32Nat value) - fixedScale)
 
+antitheticCenteredFixed : Int -> Int
+antitheticCenteredFixed value = fixedSub (fixedSub fixedZero value) 2
+
 philoxFirstWord : Word × (Word × (Word × Word)) -> Word
 philoxFirstWord (first , _) = first
 
@@ -2039,74 +2042,73 @@ factorizedNoiseFactors :
 factorizedNoiseFactors key0 key1 episode stepIndex site index count =
   factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count
 
-factorizedNoiseRow : Bool -> Int -> List Int -> List Int
-factorizedNoiseRow _ _ [] = []
-factorizedNoiseRow anti outputFactor (inputFactor ∷ inputs) =
-  let raw = fixedMul inputFactor outputFactor
-      value = if anti then fixedSub fixedZero raw else raw
-  in value ∷ factorizedNoiseRow anti outputFactor inputs
+factorizedNoiseRow : Int -> List Int -> List Int
+factorizedNoiseRow _ [] = []
+factorizedNoiseRow outputFactor (inputFactor ∷ inputs) =
+  fixedSub fixedZero (fixedMul inputFactor outputFactor) ∷
+  factorizedNoiseRow outputFactor inputs
 
-factorizedNoiseRows : Bool -> List Int -> List Int -> List Int
+factorizedNoiseRows : List Int -> List Int -> List Int
 factorizedNoiseRows _ [] _ = []
-factorizedNoiseRows anti (outputFactor ∷ outputs) inputs =
-  appendList (factorizedNoiseRow anti outputFactor inputs)
-    (factorizedNoiseRows anti outputs inputs)
+factorizedNoiseRows (outputFactor ∷ outputs) inputs =
+  appendList (factorizedNoiseRow outputFactor inputs)
+    (factorizedNoiseRows outputs inputs)
 
 factorizedMatrixNoise :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Bool -> List Int
-factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim anti =
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim =
   let inputFactors =
         factorizedNoiseFactors key0 key1 episode stepIndex site zero inputDim
       outputFactors =
         factorizedNoiseFactors key0 key1 episode stepIndex site
           inputDim outputDim
-  in factorizedNoiseRows anti outputFactors inputFactors
+  in factorizedNoiseRows outputFactors inputFactors
 
 modelNoiseLayersFromRange :
-  Int → Int → Nat → Nat → Nat → NetworkShape → Bool →
+  Int → Int → Nat → Nat → Nat → NetworkShape →
   Nat → ∀ {@0 count : Nat} → NatRangeStream count → List Int
 modelNoiseLayersFromRange
-  key0 key1 episode stepIndex site shape anti layer NatRangeDone = []
+  key0 key1 episode stepIndex site shape layer NatRangeDone = []
 modelNoiseLayersFromRange
-  key0 key1 episode stepIndex site shape anti layer
+  key0 key1 episode stepIndex site shape layer
   (NatRangeYield remaining) =
   appendList
     (factorizedMatrixNoise key0 key1 episode stepIndex
       (site + 2 + layer) (networkHiddenDim shape)
-      (3 * networkHiddenDim shape) anti)
+      (3 * networkHiddenDim shape))
     (modelNoiseLayersFromRange key0 key1 episode stepIndex
-      site shape anti (suc layer) (remaining .force))
+      site shape (suc layer) (remaining .force))
 
 modelNoiseLayers :
-  Int → Int → Nat → Nat → Nat → NetworkShape → Bool →
+  Int → Int → Nat → Nat → Nat → NetworkShape →
   Nat → Nat → List Int
-modelNoiseLayers key0 key1 episode stepIndex site shape anti layer count =
-  modelNoiseLayersFromRange key0 key1 episode stepIndex site shape anti
+modelNoiseLayers key0 key1 episode stepIndex site shape layer count =
+  modelNoiseLayersFromRange key0 key1 episode stepIndex site shape
     layer (natRange count)
 
 modelNoiseVector :
-  Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
-modelNoiseVector key0 key1 episode stepIndex site shape anti =
+  Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> List Int
+modelNoiseVector key0 key1 episode stepIndex site shape =
   if networkPufferMinimalShape shape
   then
     appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex site 6 16 anti)
+      (factorizedMatrixNoise key0 key1 episode stepIndex site 6 16)
       (appendList
         (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-          16 (networkHiddenDim shape) anti)
+          16 (networkHiddenDim shape))
         (appendList
           (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-            (networkHiddenDim shape) (networkActionCount shape) anti)
+            (networkHiddenDim shape) (networkActionCount shape))
           (modelNoiseLayers key0 key1 episode stepIndex
-            (site + 1) shape anti zero (networkRecurrentLayers shape))))
+            (site + 1) shape zero (networkRecurrentLayers shape))))
   else
     appendList
       (factorizedMatrixNoise key0 key1 episode stepIndex site
-        (networkObservationDim shape) (networkHiddenDim shape) anti)
+        (networkObservationDim shape) (networkHiddenDim shape))
       (appendList
         (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-          (networkHiddenDim shape) (networkActionCount shape) anti)
-        (modelNoiseLayers key0 key1 episode stepIndex site shape anti
+          (networkHiddenDim shape) (networkActionCount shape))
+        (modelNoiseLayers key0 key1 episode stepIndex site shape
           zero (networkRecurrentLayers shape)))
 
 {-# COMPILE AGDA2HS factorizedNoisePairValue #-}
@@ -2121,23 +2123,19 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 optimizerNoiseFromWordsRange :
-  Bool → ∀ {@0 count : Nat} → NatRangeStream count →
+  ∀ {@0 count : Nat} → NatRangeStream count →
   List Word → List Int
-optimizerNoiseFromWordsRange _ _ [] = []
-optimizerNoiseFromWordsRange _ NatRangeDone _ = []
-optimizerNoiseFromWordsRange anti (NatRangeYield remaining) (word ∷ words) =
-  split2 dupBool anti (λ antiHead antiTail →
-    let uniform = philoxWord32CenteredFixed word
-        noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsRange antiTail (remaining .force) words)
+optimizerNoiseFromWordsRange _ [] = []
+optimizerNoiseFromWordsRange NatRangeDone _ = []
+optimizerNoiseFromWordsRange (NatRangeYield remaining) (word ∷ words) =
+  antitheticCenteredFixed (philoxWord32CenteredFixed word) ∷
+  optimizerNoiseFromWordsRange (remaining .force) words
 
-optimizerNoiseFromWordsFrom :
-  Bool → Nat → List Word → List Int
-optimizerNoiseFromWordsFrom anti count words =
-  optimizerNoiseFromWordsRange anti (natRange count) words
+optimizerNoiseFromWordsFrom : Nat → List Word → List Int
+optimizerNoiseFromWordsFrom count words =
+  optimizerNoiseFromWordsRange (natRange count) words
 
-optimizerNoiseFromWords :
-  Bool → Nat → List Word → List Int
+optimizerNoiseFromWords : Nat → List Word → List Int
 optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
 
 {-# COMPILE AGDA2HS optimizerNoiseFromWordsRange #-}
@@ -2145,13 +2143,13 @@ optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
 {-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
 optimizerNoiseBlock :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
-optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+optimizerNoiseBlock key0 key1 episode stepIndex site block count =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
         (word32 site) (word32 block)
-  in optimizerNoiseFromWords anti count
+  in optimizerNoiseFromWords count
        (philoxFirstWord words ∷
         philoxSecondWord words ∷
         philoxThirdWord words ∷
@@ -2200,55 +2198,54 @@ optimizerNoiseChunk (NatRangeYield remaining) =
 {-# COMPILE AGDA2HS optimizerNoiseChunk #-}
 
 optimizerNoiseStreamFromRange :
-  Int → Int → Nat → Nat → Nat → Bool → Nat →
+  Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
 optimizerNoiseStreamFromRange
-  key0 key1 episode stepIndex site anti block stream
+  key0 key1 episode stepIndex site block stream
   with optimizerNoiseChunk stream
 ... | OptimizerNoiseDone = []
 ... | OptimizerNoiseOne =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
+  optimizerNoiseBlock key0 key1 episode stepIndex site block 1
 ... | OptimizerNoiseTwo =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
+  optimizerNoiseBlock key0 key1 episode stepIndex site block 2
 ... | OptimizerNoiseThree =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
+  optimizerNoiseBlock key0 key1 episode stepIndex site block 3
 ... | OptimizerNoiseFour remaining =
   split2 dupInt key0 (λ key0Head key0Tail →
   split2 dupInt key1 (λ key1Head key1Tail →
   split2 dupNat episode (λ episodeHead episodeTail →
   split2 dupNat stepIndex (λ stepHead stepTail →
   split2 dupNat site (λ siteHead siteTail →
-  split2 dupBool anti (λ antiHead antiTail →
   split2 dupNat block (λ blockHead blockTail →
     appendList
       (optimizerNoiseBlock
-        key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
+        key0Head key1Head episodeHead stepHead siteHead blockHead 4)
       (optimizerNoiseStreamFromRange
-        key0Tail key1Tail episodeTail stepTail siteTail antiTail
+        key0Tail key1Tail episodeTail stepTail siteTail
         (suc blockTail) remaining)
-  )))))))
+  ))))))
 
 {-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
 
 optimizerNoiseStreamFromIndices :
-  Int → Int → Nat → Nat → Nat → Bool → Nat → Nat → List Int
+  Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
 optimizerNoiseStreamFromIndices
-  key0 key1 episode stepIndex site anti block count =
-  optimizerNoiseStreamFromRange key0 key1 episode stepIndex site anti block
+  key0 key1 episode stepIndex site block count =
+  optimizerNoiseStreamFromRange key0 key1 episode stepIndex site block
     (natRange count)
 
 {-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
 optimizerNoiseStreamFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti block count =
-  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site anti block count
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+optimizerNoiseStreamFrom key0 key1 episode stepIndex site block count =
+  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site block count
 {-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
 
 optimizerNoiseStream :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List Int
-optimizerNoiseStream key0 key1 episode stepIndex site anti count =
-  optimizerNoiseStreamFrom key0 key1 episode stepIndex site anti zero count
+  Int -> Int -> Nat -> Nat -> Nat -> Nat -> List Int
+optimizerNoiseStream key0 key1 episode stepIndex site count =
+  optimizerNoiseStreamFrom key0 key1 episode stepIndex site zero count
 {-# COMPILE AGDA2HS optimizerNoiseStream #-}
 
 {-
@@ -2284,10 +2281,10 @@ antitheticUnitFixed : Int -> Int
 antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
 
 uniformForPolicy :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Int
-uniformForPolicy key0 key1 episode stepIndex site anti =
-  let raw = philoxFirstUnit key0 key1 episode stepIndex (site + 99) 0
-  in if anti then antitheticUnitFixed raw else raw
+  Int -> Int -> Nat -> Nat -> Nat -> Int
+uniformForPolicy key0 key1 episode stepIndex site =
+  antitheticUnitFixed
+    (philoxFirstUnit key0 key1 episode stepIndex (site + 99) 0)
 
 {-# COMPILE AGDA2HS normalMarsagliaPolarPair #-}
 {-# COMPILE AGDA2HS normalMarsagliaPolar #-}
@@ -3815,12 +3812,12 @@ clearDutchTraces (p ∷ ps) =
 {-# COMPILE AGDA2HS clearDutchTraces #-}
 
 updateTrueOnlineTransition :
-  Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Bool ->
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   Int -> Int -> Int -> Int -> Int -> Int ->
   List Int -> List ParamState -> List ParamState
 updateTrueOnlineTransition
   (MkHyper gamma lambda tau alpha learningRate beta2 l2Decay _ kellyFraction)
-  key0 key1 episode stepIndex site anti
+  key0 key1 episode stepIndex site
   reward currentQ previousActionGap qOld nextQ nextActionGap currentGradient params =
   let previousMunch = fixedMul alpha previousActionGap
       nextMunch = fixedMul alpha nextActionGap
@@ -3837,7 +3834,7 @@ updateTrueOnlineTransition
       lossGradient = trueOnlineLossGradient
         (fixedAdd delta qDifference) qDifference traceNext currentGradient
       optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
-        (site + 17) anti (listLengthNat params)
+        (site + 17) (listLengthNat params)
   in stoSignUpdateStream beta2
        (fixedL2RetentionNumerator learningRate l2Decay)
        (fixedL2StepNumerator learningRate)
@@ -3846,25 +3843,25 @@ updateTrueOnlineTransition
 {-# COMPILE AGDA2HS updateTrueOnlineTransition #-}
 
 stepModelTerminal :
-  Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int -> Bool ->
+  Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
   ModelStepResult
 stepModelTerminal h
   (MkModel shape params history previousActionGap qOld True previousAction)
-  key0 key1 episode stepIndex noiseSite reward anti =
+  key0 key1 episode stepIndex noiseSite reward =
   let currentQ =
         minGruSequenceQValue params shape history previousAction
       currentGradient =
         minGruSequenceCotangents params shape history previousAction
       paramsUpdated =
         updateTrueOnlineTransition h key0 key1 episode stepIndex
-          noiseSite anti reward currentQ previousActionGap qOld
+          noiseSite reward currentQ previousActionGap qOld
           fixedZero fixedZero currentGradient params
   in ModelStepReady
        (MkModel shape (clearDutchTraces paramsUpdated) []
          fixedZero fixedZero False 0)
 stepModelTerminal _
   (MkModel shape params _ _ _ False _)
-  _ _ _ _ _ _ _ =
+  _ _ _ _ _ _ =
   ModelStepReady
     (MkModel shape (clearDutchTraces params) []
       fixedZero fixedZero False 0)
@@ -3873,13 +3870,13 @@ stepModelTerminal _
 
 stepModelNonterminalAfterSample :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int -> Bool ->
+  List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
   Int -> Int -> Bool -> Nat ->
   List MinGruFrame -> List Int -> List Int -> Nat -> Int ->
   ModelStepResult
 stepModelNonterminalAfterSample h key0 key1 episode stepIndex noiseSite
-  observation reward anti shape params history previousActionGap qOld
+  observation reward shape params history previousActionGap qOld
   hasPending previousAction historyNow scores probabilities action score =
   let actionValueMean = sparseExpectedActionValue scores probabilities
       actionGap = fixedSub score actionValueMean
@@ -3894,7 +3891,7 @@ stepModelNonterminalAfterSample h key0 key1 episode stepIndex noiseSite
       paramsNext =
         if hasPending
           then updateTrueOnlineTransition h key0 key1 episode stepIndex
-                 noiseSite anti reward previousCurrentQ
+                 noiseSite reward previousCurrentQ
                  previousActionGap qOld score actionGap
                  previousGradient params
           else params
@@ -3907,14 +3904,14 @@ stepModelNonterminalAfterSample h key0 key1 episode stepIndex noiseSite
 
 stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int -> Bool ->
+  List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
   Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-  observation reward anti shape params history previousActionGap qOld
+  observation reward shape params history previousActionGap qOld
   hasPending previousAction tau =
   let noiseVector =
-        modelNoiseVector key0 key1 episode zero noiseSite shape anti
+        modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
       scores =
@@ -3923,11 +3920,11 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       scaledScores = scaleSparseScores tau scores
       probabilities = sparsemaxProbsAff scaledScores
       uniform =
-        uniformForPolicy key0 key1 episode stepIndex noiseSite anti
+        uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = sampleSparsemaxAff uniform scores probabilities
   in withSparseAction sampled (λ action score _ ->
        stepModelNonterminalAfterSample h key0 key1 episode stepIndex
-         noiseSite observation reward anti shape params history
+         noiseSite observation reward shape params history
          previousActionGap qOld hasPending previousAction historyNow
          scores probabilities action score)
 
@@ -3935,28 +3932,28 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
 
 stepModelNonterminalAfterModel :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int -> Bool ->
+  List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> ModelStepResult
+  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
-  observation reward anti shape params history previousActionGap qOld
+  observation reward shape params history previousActionGap qOld
   hasPending previousAction =
   withHyper h (λ _ _ tau _ _ _ _ _ _ ->
     stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward anti shape params history previousActionGap qOld
+      observation reward shape params history previousActionGap qOld
       hasPending previousAction tau)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
 stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int -> Bool -> ModelStepResult
+  List Int -> Int -> ModelStepResult
 stepModelNonterminal h
   (MkModel shape params history previousActionGap qOld hasPending previousAction)
-  key0 key1 episode stepIndex noiseSite observation reward anti =
+  key0 key1 episode stepIndex noiseSite observation reward =
   if listLengthNat observation == networkObservationDim shape then
     stepModelNonterminalAfterModel h key0 key1 episode stepIndex
-      noiseSite observation reward anti shape params history
+      noiseSite observation reward shape params history
       previousActionGap qOld hasPending previousAction
   else
     ModelStepObservationSizeMismatch
@@ -3968,14 +3965,14 @@ stepModelRaw :
   Hyper -> Model ->
   Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
-  Bool -> Bool -> ModelStepResult
+  Bool -> ModelStepResult
 stepModelRaw h model key0 key1 episode stepIndex noiseSite
-  observation reward True anti =
-  stepModelTerminal h model key0 key1 episode stepIndex noiseSite reward anti
+  observation reward True =
+  stepModelTerminal h model key0 key1 episode stepIndex noiseSite reward
 stepModelRaw h model key0 key1 episode stepIndex noiseSite
-  observation reward False anti =
+  observation reward False =
   stepModelNonterminal h model key0 key1 episode stepIndex noiseSite
-    observation reward anti
+    observation reward
 
 {-# COMPILE AGDA2HS stepModelRaw #-}
 
@@ -3985,21 +3982,16 @@ stepModelConnected :
   Hyper ->
   Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
-  Bool -> Bool -> Model -> ModelStepResult
+  Bool -> Model -> ModelStepResult
 stepModelConnected _ h key0 key1 episode stepIndex noiseSite
-  observation reward terminal anti model =
+  observation reward terminal model =
   stepModelRaw h model key0 key1 episode stepIndex noiseSite
-    observation reward terminal anti
+    observation reward terminal
 
-stepModelConnectedCRN :
-  (@0 semantics : CanonicalLearnerSemantics) ->
-  Hyper ->
-  Int -> Int -> Nat -> Nat -> Nat ->
-  List Int -> Int ->
-  Bool -> Bool -> Model -> ModelStepResult
 stepModelConnectedCRN = stepModelConnected
 
 {-# COMPILE AGDA2HS stepModelConnected #-}
+
 {-# COMPILE AGDA2HS stepModelConnectedCRN #-}
 
 
