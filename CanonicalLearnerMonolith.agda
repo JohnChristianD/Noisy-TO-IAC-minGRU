@@ -5,7 +5,7 @@
 --erasure
 --prop
 --no-projection-like
---fast-reduce
+--no-fast-reduce
 --sized-types
 --no-eta-equality
 #-}
@@ -5383,7 +5383,7 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
   collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
-    auditSingleFn wl [] fn >>=TC \ (occs , refs) ->
+    auditSingleFn wl (fn ∷ []) fn >>=TC \ (occs , refs) ->
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
        else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
