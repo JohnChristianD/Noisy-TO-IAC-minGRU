@@ -1,6 +1,4 @@
 {-# OPTIONS
---erased-quotients
---erased-propext
 --rewriting
 --confluence-check
 --erased-funext
@@ -20,9 +18,6 @@ open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public
 open import Agda.Builtin.Erased.Funext public
-import Agda.Builtin.Erased.Quotient
-import CanonicalLearnerQuotients
-open import Agda.Builtin.Erased.Propext public using (propext)
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 {-
@@ -55,9 +50,6 @@ module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
-module PublicErasedQuotient = Agda.Builtin.Erased.Quotient
-module PublicCanonicalLearnerQuotients = CanonicalLearnerQuotients
-module PublicErasedPropext = Agda.Builtin.Erased.Propext
 module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
