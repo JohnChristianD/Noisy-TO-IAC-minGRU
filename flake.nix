@@ -38,7 +38,7 @@
           name = "ghc";
           runtimeInputs = [ ghc ];
           text = ''
-            exec ${ghc}/bin/ghc -O2 -fasm -XStrictData ${cpuFlags} "$@"
+            exec ${ghc}/bin/ghc -O2 -fasm ${cpuFlags} "$@"
           '';
         };
 
