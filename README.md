@@ -14,7 +14,7 @@ The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts
 - `Haskell.Prelude.Bool`: flags and masks.
 - `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log`, `log1p` and `sqrt`; it is not learner state.
 
-For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.integerToInt`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root delegates to Haskell's native `Double` `sqrt` and converts back to Q32.32 `Int` by truncation; negative inputs map to zero. This is an approximate floating square root, not exact integer square root.
+For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root delegates to Haskell's native `Double` `sqrt` and converts back to Q32.32 `Int` by truncation; negative inputs map to zero. This is an approximate floating square root, not exact integer square root.
 
 Native `Double` conversion is confined to the transcendental and root adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `log1p` handles Kelly log-growth and avoids cancellation for small returns; `sqrt` handles fixed-point roots. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range clamp to the endpoint or underflow to zero.
 
@@ -99,7 +99,7 @@ The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) den
     rho = 1 - lr * l2Decay
     theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
 
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `integerToInt` wraparound. The scalar identity is:
+The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
 
     θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
 

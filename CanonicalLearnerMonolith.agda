@@ -241,7 +241,7 @@ hsLog1pDouble x = hsLogDouble (1.0 + x)
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
   intermediates. Integer results narrow through Agda2HS' native
-  integerToInt conversion, which wraps to the signed 64-bit Int representation.
+  fromInteger conversion, which wraps to the signed 64-bit Int representation.
   Multiplication and division truncate toward zero. fixedDiv and fixedRatio
   require nonzero denominators. fixedSqrt maps negative inputs to zero.
 -}
@@ -255,7 +255,7 @@ fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
 fixedMinInteger : Integer
-fixedMinInteger = Haskell.Prelude.Integer.negsuc 9223372036854775807
+fixedMinInteger = -9223372036854775808
 
 fixedZero : Int
 fixedZero = 0
@@ -265,7 +265,7 @@ fixedOne = 4294967296
 
 fixedDiv : Int -> Int -> Int
 fixedDiv numerator denominator =
-  Haskell.Prelude.integerToInt
+  Haskell.Prelude.fromInteger
     (quot (toInteger numerator * fixedScale)
           (toInteger denominator))
 
@@ -274,7 +274,7 @@ fixedRatio = fixedDiv
 
 fixedMul : Int -> Int -> Int
 fixedMul left right =
-  Haskell.Prelude.integerToInt
+  Haskell.Prelude.fromInteger
     (quot (toInteger left * toInteger right) fixedScale)
 
 fixedAdd : Int -> Int -> Int
@@ -296,10 +296,10 @@ fixedFromDouble : Double -> Int
 fixedFromDouble value =
   if value < 2147483648.0 then
     if value > -2147483648.0 then
-      Haskell.Prelude.integerToInt
+      Haskell.Prelude.fromInteger
         (Haskell.Prelude.truncate (value * 4294967296.0))
-    else Haskell.Prelude.integerToInt fixedMinInteger
-  else Haskell.Prelude.integerToInt fixedMaxInteger
+    else Haskell.Prelude.fromInteger fixedMinInteger
+  else Haskell.Prelude.fromInteger fixedMaxInteger
 
 -- Delegate roots to Haskell's native Double sqrt implementation.
 -- Learner values remain Q32.32 Int; conversion back truncates to that scale.
@@ -352,7 +352,7 @@ fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
         else 0
       numerator =
         retentionNumerator * toInteger weight - signedStep
-  in Haskell.Prelude.integerToInt (quot numerator fixedScaleSquared)
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
 
 {-
   Convenience specification of the per-coordinate update; the runtime
@@ -1035,9 +1035,9 @@ record MLTTKleeneRun (program input : Nat) : Set where
   no-eta-equality
   constructor mkMLTTKleeneRun
   field
-    mlRunFuel : Nat
+    mlRunRange : Nat
     mlRunOutput : Nat
-    mlRunEvidence : KleeneTrace program input mlRunFuel mlRunOutput
+    mlRunEvidence : KleeneTrace program input mlRunRange mlRunOutput
 
 data MLTTOption (A : Set) : Set where
   mlNone : MLTTOption A
@@ -1123,7 +1123,7 @@ mlStepReady program input =
 mlStepKernelSearch : MLTTTerm -> MLTTTerm -> Nat -> Nat -> MLTTTerm
 mlStepKernelSearch program input n bound
   with mlFindKleeneRun (mlEncode (mlErase program)) n bound
-... | mlSome run = mlNumeral (MLTTKleeneRun.mlRunFuel run)
+... | mlSome run = mlNumeral (MLTTKleeneRun.mlRunRange run)
 ... | mlNone = mlStep program input
 
 mlStepKernel : MLTTTerm -> MLTTTerm -> Nat -> MLTTTerm
@@ -1140,7 +1140,7 @@ mlStepKernel program input bound
 mlReflectKernelSearch : MLTTTerm -> MLTTTerm -> Nat -> Nat -> MLTTTerm
 mlReflectKernelSearch program input n bound
   with mlFindKleeneRun (mlEncode (mlErase program)) n bound
-... | mlSome run = mlQEvalTerm (MLTTKleeneRun.mlRunFuel run) (MLTTKleeneRun.mlRunOutput run)
+... | mlSome run = mlQEvalTerm (MLTTKleeneRun.mlRunRange run) (MLTTKleeneRun.mlRunOutput run)
 ... | mlNone = mlReflect program input
 
 mlReflectKernel : MLTTTerm -> MLTTTerm -> Nat -> MLTTTerm
@@ -1298,7 +1298,7 @@ word32 value =
 word32Nat : Word -> Nat
 word32Nat value =
   unsafeIntToNat
-    (Haskell.Prelude.integerToInt (Haskell.Prelude.wordToInteger value))
+    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
 {-# COMPILE AGDA2HS word32Nat existing #-}
 
@@ -1411,7 +1411,7 @@ intToWord32 value = word32 (unsafeIntToNat value)
 
 philoxWord32ToInt : Word -> Int
 philoxWord32ToInt value =
-  Haskell.Prelude.integerToInt (toInteger (word32Nat value))
+  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
 
 philoxWordsToInt :
   Word × (Word × (Word × Word)) ->
@@ -1487,17 +1487,17 @@ champHyper = MkHyper fixedOne (fixedRatio 19 20) fixedOne fixedOne
 -}
 natToFixed : Nat -> Int
 natToFixed value =
-  Haskell.Prelude.integerToInt
+  Haskell.Prelude.fromInteger
     (toInteger value * fixedScale)
 {-# COMPILE AGDA2HS natToFixed #-}
 
 philoxWord32UnitFixed : Word -> Int
 philoxWord32UnitFixed value =
-  Haskell.Prelude.integerToInt (toInteger (word32Nat value))
+  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
 
 philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
-  Haskell.Prelude.integerToInt
+  Haskell.Prelude.fromInteger
     (2 * toInteger (word32Nat value) - fixedScale)
 
 philoxFirstWord : Word × (Word × (Word × Word)) -> Word
@@ -1680,34 +1680,40 @@ fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
 {-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
 {-# COMPILE AGDA2HS fixedL2Weights #-}
 
-networkReplicateIntFrom : List ⊤ -> Int -> List Int
-networkReplicateIntFrom [] _ = []
-networkReplicateIntFrom (_ ∷ fuel) value =
+networkReplicateIntFrom :
+  ∀ {@0 count : Nat} → NatRangeStream count → Int → List Int
+networkReplicateIntFrom NatRangeDone _ = []
+networkReplicateIntFrom (NatRangeYield _ remaining) value =
   split2 dupInt value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicateIntFrom fuel valueForTail)
+    valueForHead ∷
+    networkReplicateIntFrom (remaining .force) valueForTail)
 
-networkReplicate : Nat -> Int -> List Int
+networkReplicate : Nat → Int → List Int
 networkReplicate count value =
-  networkReplicateIntFrom (replicateNat count tt) value
+  networkReplicateIntFrom (natRange count) value
 
-networkReplicateNatFrom : List ⊤ -> Nat -> List Nat
-networkReplicateNatFrom [] _ = []
-networkReplicateNatFrom (_ ∷ fuel) value =
+networkReplicateNatFrom :
+  ∀ {@0 count : Nat} → NatRangeStream count → Nat → List Nat
+networkReplicateNatFrom NatRangeDone _ = []
+networkReplicateNatFrom (NatRangeYield _ remaining) value =
   split2 dupNat value (λ valueForHead valueForTail →
-    valueForHead ∷ networkReplicateNatFrom fuel valueForTail)
+    valueForHead ∷
+    networkReplicateNatFrom (remaining .force) valueForTail)
 
-networkReplicateNat : Nat -> Nat -> List Nat
+networkReplicateNat : Nat → Nat → List Nat
 networkReplicateNat count value =
-  networkReplicateNatFrom (replicateNat count tt) value
+  networkReplicateNatFrom (natRange count) value
 
-networkReplicateIntListFrom : List ⊤ -> List Int -> List (List Int)
-networkReplicateIntListFrom [] _ = []
-networkReplicateIntListFrom (_ ∷ fuel) values =
-  values ∷ networkReplicateIntListFrom fuel values
+networkReplicateIntListFrom :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → List Int → List (List Int)
+networkReplicateIntListFrom NatRangeDone _ = []
+networkReplicateIntListFrom (NatRangeYield _ remaining) values =
+  values ∷ networkReplicateIntListFrom (remaining .force) values
 
-networkReplicateIntList : Nat -> List Int -> List (List Int)
+networkReplicateIntList : Nat → List Int → List (List Int)
 networkReplicateIntList count values =
-  networkReplicateIntListFrom (replicateNat count tt) values
+  networkReplicateIntListFrom (natRange count) values
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
@@ -1919,12 +1925,15 @@ normalPolarTry u v =
            factor = fixedSqrtRatio radialScale radius
        in (True , (fixedMul u factor , fixedMul v factor))
 
-normalPolarAttemptFromFuel :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List ⊤ -> Int × Int
-normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block [] =
+normalPolarAttemptFromRange :
+  Int → Int → Nat → Nat → Nat → Nat → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → Int × Int
+normalPolarAttemptFromRange
+  key0 key1 episode stepIndex site baseBlock block NatRangeDone =
   fixedZero , fixedZero
-normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block
-  (_ ∷ fuel) =
+normalPolarAttemptFromRange
+  key0 key1 episode stepIndex site baseBlock block
+  (NatRangeYield _ remaining) =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
         (word32 episode) (word32 stepIndex)
@@ -1939,24 +1948,19 @@ normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block
           (philoxWord32CenteredFixed (philoxFourthWord words))
   in if fst firstTry then snd firstTry
      else if fst secondTry then snd secondTry
-     else normalPolarAttemptFromFuel key0 key1 episode stepIndex site
-            baseBlock (suc block) fuel
+     else normalPolarAttemptFromRange key0 key1 episode stepIndex site
+            baseBlock (suc block) (remaining .force)
 
 normalPolarAttemptFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
-normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel =
-  normalPolarAttemptFromFuel key0 key1 episode stepIndex site baseBlock block
-    (replicateNat fuel tt)
+  Int → Int → Nat → Nat → Nat → Nat → Nat → Nat → Int × Int
+normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block count =
+  normalPolarAttemptFromRange key0 key1 episode stepIndex site baseBlock block
+    (natRange count)
 
 normalPolarAttempt :
-  Nat -> Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> Int × Int
+  Nat → Int → Int → Nat → Nat → Nat → Nat → Nat → Int × Int
 normalPolarAttempt fuel key0 key1 episode stepIndex site baseBlock block =
   normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block fuel
-
-{-# COMPILE AGDA2HS normalPolarTry #-}
-{-# COMPILE AGDA2HS normalPolarAttemptFromFuel #-}
-{-# COMPILE AGDA2HS normalPolarAttemptFrom #-}
-{-# COMPILE AGDA2HS normalPolarAttempt #-}
 
 normalMarsagliaPolarPair :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int × Int
@@ -1987,38 +1991,49 @@ factorizedNoisePairBoth : (Int × Int) -> List Int
 factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
-factorizedNoiseFactorsFromFuel :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> List ⊤ -> List Int
-factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index [] = []
-factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
-  (_ ∷ []) =
-  factorizedNoisePairValue (word32Odd index)
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷ []
-factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
-  (_ ∷ second ∷ remaining) =
-  if word32Odd index then
-    factorizedNoisePairValue True
+mutual
+  factorizedNoiseFactorsFromRange :
+    Int → Int → Nat → Nat → Nat → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  factorizedNoiseFactorsFromRange
+    key0 key1 episode stepIndex site index NatRangeDone = []
+  factorizedNoiseFactorsFromRange
+    key0 key1 episode stepIndex site index (NatRangeYield _ remaining) =
+    if word32Odd index then
+      factorizedNoisePairValue True
+        (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+          (word32Half index)) ∷
+      factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
+        (suc index) (remaining .force)
+    else
+      factorizedNoiseFactorsAfterFirst key0 key1 episode stepIndex site index
+        (remaining .force)
+  
+  factorizedNoiseFactorsAfterFirst :
+    Int → Int → Nat → Nat → Nat → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  factorizedNoiseFactorsAfterFirst
+    key0 key1 episode stepIndex site index NatRangeDone =
+    factorizedNoisePairValue False
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷
-    factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site
-      (suc index) (second ∷ remaining)
-  else
+        (word32Half index)) ∷ []
+  factorizedNoiseFactorsAfterFirst
+    key0 key1 episode stepIndex site index (NatRangeYield _ remaining) =
     appendList
       (factorizedNoisePairBoth
         (normalMarsagliaPolarPair key0 key1 episode stepIndex site
           (word32Half index)))
-      (factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site
-        (suc (suc index)) remaining)
+      (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
+        (suc (suc index)) (remaining .force))
 
 factorizedNoiseFactorsFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+  Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
 factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
-  factorizedNoiseFactorsFromFuel key0 key1 episode stepIndex site index
-    (replicateNat count tt)
+  factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site index
+    (natRange count)
 
 factorizedNoiseFactors :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
+  Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
 factorizedNoiseFactors key0 key1 episode stepIndex site index count =
   factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count
 
@@ -2045,26 +2060,27 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim anti =
           inputDim outputDim
   in factorizedNoiseRows anti outputFactors inputFactors
 
-modelNoiseLayersFromFuel :
-  Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
-  Nat -> List ⊤ -> List Int
-modelNoiseLayersFromFuel
-  key0 key1 episode stepIndex site shape anti layer [] = []
-modelNoiseLayersFromFuel
-  key0 key1 episode stepIndex site shape anti layer (_ ∷ fuel) =
+modelNoiseLayersFromRange :
+  Int → Int → Nat → Nat → Nat → NetworkShape → Bool →
+  Nat → ∀ {@0 count : Nat} → NatRangeStream count → List Int
+modelNoiseLayersFromRange
+  key0 key1 episode stepIndex site shape anti layer NatRangeDone = []
+modelNoiseLayersFromRange
+  key0 key1 episode stepIndex site shape anti layer
+  (NatRangeYield _ remaining) =
   appendList
     (factorizedMatrixNoise key0 key1 episode stepIndex
       (site + 2 + layer) (networkHiddenDim shape)
       (3 * networkHiddenDim shape) anti)
-    (modelNoiseLayersFromFuel key0 key1 episode stepIndex
-      site shape anti (suc layer) fuel)
+    (modelNoiseLayersFromRange key0 key1 episode stepIndex
+      site shape anti (suc layer) (remaining .force))
 
 modelNoiseLayers :
-  Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool ->
-  Nat -> Nat -> List Int
+  Int → Int → Nat → Nat → Nat → NetworkShape → Bool →
+  Nat → Nat → List Int
 modelNoiseLayers key0 key1 episode stepIndex site shape anti layer count =
-  modelNoiseLayersFromFuel key0 key1 episode stepIndex site shape anti
-    layer (replicateNat count tt)
+  modelNoiseLayersFromRange key0 key1 episode stepIndex site shape anti
+    layer (natRange count)
 
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> Bool -> List Int
@@ -2093,35 +2109,36 @@ modelNoiseVector key0 key1 episode stepIndex site shape anti =
 
 {-# COMPILE AGDA2HS factorizedNoisePairValue #-}
 {-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsFromFuel #-}
+{-# COMPILE AGDA2HS factorizedNoiseFactorsFromRange #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactors #-}
 {-# COMPILE AGDA2HS factorizedNoiseRow #-}
 {-# COMPILE AGDA2HS factorizedNoiseRows #-}
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
-{-# COMPILE AGDA2HS modelNoiseLayersFromFuel #-}
+{-# COMPILE AGDA2HS modelNoiseLayersFromRange #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
 
-optimizerNoiseFromWordsFuel :
-  Bool -> List ⊤ -> List Word -> List Int
-optimizerNoiseFromWordsFuel _ _ [] = []
-optimizerNoiseFromWordsFuel _ [] _ = []
-optimizerNoiseFromWordsFuel anti (_ ∷ fuel) (word ∷ words) =
+optimizerNoiseFromWordsRange :
+  Bool → ∀ {@0 count : Nat} → NatRangeStream count →
+  List Word → List Int
+optimizerNoiseFromWordsRange _ _ [] = []
+optimizerNoiseFromWordsRange _ NatRangeDone _ = []
+optimizerNoiseFromWordsRange anti (NatRangeYield _ remaining) (word ∷ words) =
   split2 dupBool anti (λ antiHead antiTail →
     let uniform = philoxWord32CenteredFixed word
         noise = if antiHead then fixedSub fixedZero uniform else uniform
-    in noise ∷ optimizerNoiseFromWordsFuel antiTail fuel words)
+    in noise ∷ optimizerNoiseFromWordsRange antiTail (remaining .force) words)
 
 optimizerNoiseFromWordsFrom :
-  Bool -> Nat -> List Word -> List Int
+  Bool → Nat → List Word → List Int
 optimizerNoiseFromWordsFrom anti count words =
-  optimizerNoiseFromWordsFuel anti (replicateNat count tt) words
+  optimizerNoiseFromWordsRange anti (natRange count) words
 
 optimizerNoiseFromWords :
-  Bool -> Nat -> List Word -> List Int
+  Bool → Nat → List Word → List Int
 optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
 
-{-# COMPILE AGDA2HS optimizerNoiseFromWordsFuel #-}
+{-# COMPILE AGDA2HS optimizerNoiseFromWordsRange #-}
 {-# COMPILE AGDA2HS optimizerNoiseFromWordsFrom #-}
 {-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
 
@@ -2140,43 +2157,73 @@ optimizerNoiseBlock key0 key1 episode stepIndex site anti block count =
 
 {-# COMPILE AGDA2HS optimizerNoiseBlock #-}
 
-optimizerNoiseStreamFromFuel :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> List ⊤ -> List Int
-optimizerNoiseStreamFromFuel _ _ _ _ _ _ _ [] = []
-optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
-  (_ ∷ []) =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
-optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ []) =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
-optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ _ ∷ []) =
-  optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
-optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
-  (_ ∷ _ ∷ _ ∷ _ ∷ fuel) =
-  split2 dupInt key0 (λ key0Head key0Tail →
-  split2 dupInt key1 (λ key1Head key1Tail →
-  split2 dupNat episode (λ episodeHead episodeTail →
-  split2 dupNat stepIndex (λ stepHead stepTail →
-  split2 dupNat site (λ siteHead siteTail →
-  split2 dupBool anti (λ antiHead antiTail →
-  split2 dupNat block (λ blockHead blockTail →
-    appendList
-      (optimizerNoiseBlock
-        key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
-      (optimizerNoiseStreamFromFuel
-        key0Tail key1Tail episodeTail stepTail siteTail antiTail
-        (suc blockTail) fuel)
-  )))))))
+mutual
+  optimizerNoiseStreamFromRange :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamFromRange _ _ _ _ _ _ _ NatRangeDone = []
+  optimizerNoiseStreamFromRange
+    key0 key1 episode stepIndex site anti block
+    (NatRangeYield _ remaining) =
+    optimizerNoiseStreamFromRangeAfterOne key0 key1 episode stepIndex site
+      anti block (remaining .force)
+  
+  optimizerNoiseStreamFromRangeAfterOne :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamFromRangeAfterOne
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 1
+  optimizerNoiseStreamFromRangeAfterOne
+    key0 key1 episode stepIndex site anti block (NatRangeYield _ remaining) =
+    optimizerNoiseStreamFromRangeAfterTwo key0 key1 episode stepIndex site
+      anti block (remaining .force)
+  
+  optimizerNoiseStreamFromRangeAfterTwo :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamFromRangeAfterTwo
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 2
+  optimizerNoiseStreamFromRangeAfterTwo
+    key0 key1 episode stepIndex site anti block (NatRangeYield _ remaining) =
+    optimizerNoiseStreamFromRangeAfterThree key0 key1 episode stepIndex site
+      anti block (remaining .force)
+  
+  optimizerNoiseStreamFromRangeAfterThree :
+    Int → Int → Nat → Nat → Nat → Bool → Nat →
+    ∀ {@0 count : Nat} → NatRangeStream count → List Int
+  optimizerNoiseStreamFromRangeAfterThree
+    key0 key1 episode stepIndex site anti block NatRangeDone =
+    optimizerNoiseBlock key0 key1 episode stepIndex site anti block 3
+  optimizerNoiseStreamFromRangeAfterThree
+    key0 key1 episode stepIndex site anti block (NatRangeYield _ remaining) =
+    split2 dupInt key0 (λ key0Head key0Tail →
+    split2 dupInt key1 (λ key1Head key1Tail →
+    split2 dupNat episode (λ episodeHead episodeTail →
+    split2 dupNat stepIndex (λ stepHead stepTail →
+    split2 dupNat site (λ siteHead siteTail →
+    split2 dupBool anti (λ antiHead antiTail →
+    split2 dupNat block (λ blockHead blockTail →
+      appendList
+        (optimizerNoiseBlock
+          key0Head key1Head episodeHead stepHead siteHead antiHead blockHead 4)
+        (optimizerNoiseStreamFromRange
+          key0Tail key1Tail episodeTail stepTail siteTail antiTail
+          (suc blockTail) (remaining .force))
+    )))))))
 
 optimizerNoiseStreamFromIndices :
-  Int -> Int -> Nat -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+  Int → Int → Nat → Nat → Nat → Bool → Nat → Nat → List Int
 optimizerNoiseStreamFromIndices
   key0 key1 episode stepIndex site anti block count =
-  optimizerNoiseStreamFromFuel key0 key1 episode stepIndex site anti block
-    (replicateNat count tt)
+  optimizerNoiseStreamFromRange key0 key1 episode stepIndex site anti block
+    (natRange count)
 
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromFuel #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRangeAfterOne #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRangeAfterTwo #-}
+{-# COMPILE AGDA2HS optimizerNoiseStreamFromRangeAfterThree #-}
 {-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
 
 optimizerNoiseStreamFrom :
@@ -2309,21 +2356,28 @@ linearRow :
 linearRow params noise offset inputWidth outputRow input =
   linearRowFrom params noise offset inputWidth outputRow zero input fixedZero
 
-linearVectorFromFuel :
-  List ParamState -> List Int -> Nat -> Nat -> Nat -> List ⊤ ->
-  List Int -> List Int
-linearVectorFromFuel params noise offset inputWidth outputRow [] input = []
-linearVectorFromFuel params noise offset inputWidth outputRow (_ ∷ fuel) input =
+linearVectorFromRange :
+  List ParamState → List Int → Nat → Nat → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → List Int → List Int
+linearVectorFromRange params noise offset inputWidth outputRow
+  NatRangeDone input = []
+linearVectorFromRange params noise offset inputWidth outputRow
+  (NatRangeYield _ remaining) input =
   linearRow params noise offset inputWidth outputRow input ∷
-  linearVectorFromFuel params noise offset inputWidth (suc outputRow) fuel input
+  linearVectorFromRange params noise offset inputWidth (suc outputRow)
+    (remaining .force) input
 
 linearVectorFrom :
-  List ParamState -> List Int -> Nat -> Nat -> Nat -> Nat ->
-  List Int -> List Int
+  List ParamState → List Int → Nat → Nat → Nat → Nat →
+  List Int → List Int
 linearVectorFrom params noise offset inputWidth outputRow count input =
-  linearVectorFromFuel params noise offset inputWidth outputRow
-    (replicateNat count tt) input
+  linearVectorFromRange params noise offset inputWidth outputRow
+    (natRange count) input
 
+{-# COMPILE AGDA2HS linearRowFrom #-}
+{-# COMPILE AGDA2HS linearRow #-}
+{-# COMPILE AGDA2HS linearVectorFromRange #-}
+{-# COMPILE AGDA2HS linearVectorFrom #-}
 linearVector :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
   List Int -> List Int
@@ -2332,7 +2386,7 @@ linearVector params noise offset inputWidth outputWidth input =
 
 {-# COMPILE AGDA2HS linearRowFrom #-}
 {-# COMPILE AGDA2HS linearRow #-}
-{-# COMPILE AGDA2HS linearVectorFromFuel #-}
+{-# COMPILE AGDA2HS linearVectorFromRange #-}
 {-# COMPILE AGDA2HS linearVectorFrom #-}
 {-# COMPILE AGDA2HS linearVector #-}
 
@@ -2370,18 +2424,20 @@ addIntVectors _ [] = []
 addIntVectors (left ∷ lefts) (right ∷ rights) =
   fixedAdd left right ∷ addIntVectors lefts rights
 
-addAtFixedFromFuel : List ⊤ -> Int -> List Int -> List Int
-addAtFixedFromFuel _ _ [] = []
-addAtFixedFromFuel [] amount (value ∷ values) =
+addAtFixedFromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → Int → List Int → List Int
+addAtFixedFromRange _ _ [] = []
+addAtFixedFromRange NatRangeDone amount (value ∷ values) =
   fixedAdd value amount ∷ values
-addAtFixedFromFuel (_ ∷ fuel) amount (value ∷ values) =
-  value ∷ addAtFixedFromFuel fuel amount values
+addAtFixedFromRange (NatRangeYield _ remaining) amount (value ∷ values) =
+  value ∷ addAtFixedFromRange (remaining .force) amount values
 
-addAtFixedFrom : Nat -> Int -> List Int -> List Int
+addAtFixedFrom : Nat → Int → List Int → List Int
 addAtFixedFrom index amount values =
-  addAtFixedFromFuel (replicateNat index tt) amount values
+  addAtFixedFromRange (natRange index) amount values
 
-addAtFixed : Nat -> Int -> List Int -> List Int
+addAtFixed : Nat → Int → List Int → List Int
 addAtFixed = addAtFixedFrom
 
 linearBackwardInputs :
@@ -2433,7 +2489,7 @@ linearBackward params noise offset inputWidth firstRow input
   linearBackwardRows params noise offset inputWidth firstRow input
     outputGradients inputGradient parameterGradient
 
-{-# COMPILE AGDA2HS addAtFixedFromFuel #-}
+{-# COMPILE AGDA2HS addAtFixedFromRange #-}
 {-# COMPILE AGDA2HS addAtFixedFrom #-}
 {-# COMPILE AGDA2HS addIntVectors #-}
 {-# COMPILE AGDA2HS addAtFixed #-}
@@ -2441,21 +2497,23 @@ linearBackward params noise offset inputWidth firstRow input
 {-# COMPILE AGDA2HS linearBackwardRows #-}
 {-# COMPILE AGDA2HS linearBackward #-}
 
-splitAtNatAffineFuel : List ⊤ -> List Int -> List Int × List Int
-splitAtNatAffineFuel [] values = [] , values
-splitAtNatAffineFuel (_ ∷ fuel) [] = [] , []
-splitAtNatAffineFuel (_ ∷ fuel) (value ∷ values) =
-  withPair (splitAtNatAffineFuel fuel values)
+splitAtNatAffineRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → List Int → List Int × List Int
+splitAtNatAffineRange NatRangeDone values = [] , values
+splitAtNatAffineRange (NatRangeYield _ remaining) [] = [] , []
+splitAtNatAffineRange (NatRangeYield _ remaining) (value ∷ values) =
+  withPair (splitAtNatAffineRange (remaining .force) values)
     (λ front back → (value ∷ front , back))
 
-splitAtNatAffineFrom : Nat -> List Int -> List Int × List Int
+splitAtNatAffineFrom : Nat → List Int → List Int × List Int
 splitAtNatAffineFrom width values =
-  splitAtNatAffineFuel (replicateNat width tt) values
+  splitAtNatAffineRange (natRange width) values
 
-splitAtNatAffine : Nat -> List Int -> List Int × List Int
+splitAtNatAffine : Nat → List Int → List Int × List Int
 splitAtNatAffine = splitAtNatAffineFrom
 
-{-# COMPILE AGDA2HS splitAtNatAffineFuel #-}
+{-# COMPILE AGDA2HS splitAtNatAffineRange #-}
 {-# COMPILE AGDA2HS splitAtNatAffineFrom #-}
 {-# COMPILE AGDA2HS splitAtNatAffine #-}
 
@@ -2522,20 +2580,21 @@ poolFeature feature
   poolFeatureFrom feature entities (suc zero)
     (listAtFixed feature fixedZero firstOutput) zero
 
-poolFeaturesFromFuel :
-  Nat -> List ⊤ -> List PufferEntityCache -> List Int × List Nat
-poolFeaturesFromFuel feature [] entities = [] , []
-poolFeaturesFromFuel feature (_ ∷ fuel) entities =
-  withPair (poolFeature feature entities) (λ value winner ->
+poolFeaturesFromRange :
+  Nat → ∀ {@0 count : Nat} →
+  NatRangeStream count → List PufferEntityCache → List Int × List Nat
+poolFeaturesFromRange feature NatRangeDone entities = [] , []
+poolFeaturesFromRange feature (NatRangeYield _ remaining) entities =
+  withPair (poolFeature feature entities) (λ value winner →
     withPair
-      (poolFeaturesFromFuel (suc feature) fuel entities)
-      (λ values winners ->
+      (poolFeaturesFromRange (suc feature) (remaining .force) entities)
+      (λ values winners →
         (value ∷ values , winner ∷ winners)))
 
 poolFeaturesFrom :
-  Nat -> Nat -> List PufferEntityCache -> List Int × List Nat
+  Nat → Nat → List PufferEntityCache → List Int × List Nat
 poolFeaturesFrom feature count entities =
-  poolFeaturesFromFuel feature (replicateNat count tt) entities
+  poolFeaturesFromRange feature (natRange count)
 
 pufferMinimalEncoder :
   List ParamState -> List Int -> List Int -> Nat -> List Int
@@ -2621,20 +2680,22 @@ encoderBackward params _ noise
   pufferEntitiesBackward params noise zero winners outputGradient entities
     parameterGradient
 
-basisCotangentFromFuel : Nat -> List ⊤ -> Nat -> List Int
-basisCotangentFromFuel _ [] _ = []
-basisCotangentFromFuel index (_ ∷ fuel) selected =
+basisCotangentFromRange :
+  Nat → ∀ {@0 count : Nat} →
+  NatRangeStream count → Nat → List Int
+basisCotangentFromRange _ NatRangeDone _ = []
+basisCotangentFromRange index (NatRangeYield _ remaining) selected =
   (if index == selected then fixedOne else fixedZero) ∷
-  basisCotangentFromFuel (suc index) fuel selected
+  basisCotangentFromRange (suc index) (remaining .force) selected
 
-basisCotangentFromIndices : Nat -> Nat -> Nat -> List Int
+basisCotangentFromIndices : Nat → Nat → Nat → List Int
 basisCotangentFromIndices index width selected =
-  basisCotangentFromFuel index (replicateNat width tt) selected
+  basisCotangentFromRange index (natRange width) selected
 
-basisCotangentFrom : Nat -> Nat -> Nat -> List Int
+basisCotangentFrom : Nat → Nat → Nat → List Int
 basisCotangentFrom = basisCotangentFromIndices
 
-{-# COMPILE AGDA2HS basisCotangentFromFuel #-}
+{-# COMPILE AGDA2HS basisCotangentFromRange #-}
 {-# COMPILE AGDA2HS basisCotangentFromIndices #-}
 {-# COMPILE AGDA2HS basisCotangentFrom #-}
 
@@ -2659,7 +2720,7 @@ pufferEncoderCotangents params noise observation hiddenWidth feature =
 {-# COMPILE AGDA2HS pufferPoolSelect #-}
 {-# COMPILE AGDA2HS poolFeatureFrom #-}
 {-# COMPILE AGDA2HS poolFeature #-}
-{-# COMPILE AGDA2HS poolFeaturesFromFuel #-}
+{-# COMPILE AGDA2HS poolFeaturesFromRange #-}
 {-# COMPILE AGDA2HS poolFeaturesFrom #-}
 {-# COMPILE AGDA2HS pufferMinimalEncoder #-}
 {-# COMPILE AGDA2HS pufferEncoderForward #-}
@@ -2821,22 +2882,23 @@ reverseMinGruListFrom (value ∷ values) reversed =
 reverseMinGruList : ∀ {a : Set} -> List a -> List a
 reverseMinGruList values = reverseMinGruListFrom values []
 
-minGruDecodeActionsFuel :
-  List ParamState -> NetworkShape -> List Int -> List Int ->
-  Nat -> List ⊤ -> List Int
-minGruDecodeActionsFuel params shape noise output action [] = []
-minGruDecodeActionsFuel params shape noise output action (_ ∷ fuel) =
+minGruDecodeActionsRange :
+  List ParamState → NetworkShape → List Int → List Int → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → List Int
+minGruDecodeActionsRange params shape noise output action NatRangeDone = []
+minGruDecodeActionsRange params shape noise output action
+  (NatRangeYield _ remaining) =
   linearRow params noise (networkDecoderOffset shape)
     (networkHiddenDim shape) action output ∷
-  minGruDecodeActionsFuel params shape noise output
-    (suc action) fuel
+  minGruDecodeActionsRange params shape noise output
+    (suc action) (remaining .force)
 
 minGruDecodeActions :
-  List ParamState -> NetworkShape -> List Int -> List Int ->
-  Nat -> Nat -> List Int
+  List ParamState → NetworkShape → List Int → List Int →
+  Nat → Nat → List Int
 minGruDecodeActions params shape noise output action count =
-  minGruDecodeActionsFuel params shape noise output action
-    (replicateNat count tt)
+  minGruDecodeActionsRange params shape noise output action
+    (natRange count)
 
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame ->
@@ -3134,7 +3196,7 @@ minGruSequenceCotangents params shape frames action =
 {-# COMPILE AGDA2HS splitLastMinGruFrame #-}
 {-# COMPILE AGDA2HS reverseMinGruListFrom #-}
 {-# COMPILE AGDA2HS reverseMinGruList #-}
-{-# COMPILE AGDA2HS minGruDecodeActionsFuel #-}
+{-# COMPILE AGDA2HS minGruDecodeActionsRange #-}
 {-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
@@ -3288,20 +3350,24 @@ initialParamStates _ _ = []
 {-# COMPILE AGDA2HS initialParamStates #-}
 
 -- A structural pass computes exact quotient and remainder by twenty.
-divMod20FromFuel : List ⊤ -> Nat -> Nat -> Nat × Nat
-divMod20FromFuel [] quotient remainder = quotient , remainder
-divMod20FromFuel (_ ∷ fuel) quotient remainder =
+divMod20FromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → Nat → Nat → Nat × Nat
+divMod20FromRange NatRangeDone quotient remainder = quotient , remainder
+divMod20FromRange (NatRangeYield _ remaining) quotient remainder =
   split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
     split2 dupNat remainder (λ remainderForTest remainderForNext →
       if remainderForTest == 19
-        then divMod20FromFuel fuel (suc quotientForIncrement) zero
-        else divMod20FromFuel fuel quotientForKeep (suc remainderForNext)))
+        then divMod20FromRange (remaining .force)
+               (suc quotientForIncrement) zero
+        else divMod20FromRange (remaining .force)
+               quotientForKeep (suc remainderForNext)))
 
-divMod20From : Nat -> Nat -> Nat -> Nat × Nat
+divMod20From : Nat → Nat → Nat → Nat × Nat
 divMod20From count quotient remainder =
-  divMod20FromFuel (replicateNat count tt) quotient remainder
+  divMod20FromRange (natRange count) quotient remainder
 
-{-# COMPILE AGDA2HS divMod20FromFuel #-}
+{-# COMPILE AGDA2HS divMod20FromRange #-}
 {-# COMPILE AGDA2HS divMod20From #-}
 
 divMod20 : Nat -> Nat × Nat
@@ -3380,7 +3446,7 @@ sparseMaskKeepResult SparseMaskUnavailable = SparseMaskUnavailable
 
 integerToFixed : Integer -> Int
 integerToFixed value =
-  Haskell.Prelude.integerToInt (value * fixedScale)
+  Haskell.Prelude.fromInteger (value * fixedScale)
 
 {-# COMPILE AGDA2HS integerToFixed #-}
 
@@ -3409,37 +3475,45 @@ sparseMaskWrapResult True result = sparseMaskKeepResult result
 sparseMaskWrapResult False result = sparseMaskDropResult result
 {-# COMPILE AGDA2HS sparseMaskWrapResult #-}
 
-sparseMaskBuildFuel :
-  Int -> Nat -> Nat -> List ⊤ -> List ⊤ -> Integer -> Integer ->
-  SparseMaskResult
-sparseMaskBuildFuel seed layer index [] [] _ _ =
+sparseMaskBuildRange :
+  Int → Nat → Nat →
+  ∀ {@0 slotCount : Nat} → NatRangeStream slotCount →
+  ∀ {@0 selectedCountIndex : Nat} → NatRangeStream selectedCountIndex →
+  Integer → Integer → SparseMaskResult
+sparseMaskBuildRange seed layer index NatRangeDone NatRangeDone _ _ =
   SparseMaskReady SparseMaskNil
-sparseMaskBuildFuel seed layer index [] (_ ∷ _) _ _ =
+sparseMaskBuildRange seed layer index NatRangeDone
+  (NatRangeYield _ _) _ _ =
   SparseMaskUnavailable
-sparseMaskBuildFuel seed layer index (_ ∷ slotsFuel) [] slotsCount selectedCount =
+sparseMaskBuildRange seed layer index
+  (NatRangeYield _ slotsTail) NatRangeDone slotsCount selectedCount =
   sparseMaskDropResult
-    (sparseMaskBuildFuel seed layer (suc index) slotsFuel []
-      (slotsCount - 1) selectedCount)
-sparseMaskBuildFuel seed layer index (_ ∷ slotsFuel)
-  (selectedHead ∷ selectedFuel) slotsCount selectedCount =
+    (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
+      NatRangeDone (slotsCount - 1) selectedCount)
+sparseMaskBuildRange seed layer index
+  (NatRangeYield _ slotsTail)
+  (NatRangeYield selectedHead selectedTail) slotsCount selectedCount =
   let keep =
         sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
       nextSelectedCount =
         if keep then selectedCount - 1 else selectedCount
-      nextSelectedFuel =
-        if keep then selectedFuel else selectedHead ∷ selectedFuel
-  in sparseMaskWrapResult keep
-       (sparseMaskBuildFuel seed layer (suc index) slotsFuel
-         nextSelectedFuel (slotsCount - 1) nextSelectedCount)
+  in if keep
+     then sparseMaskWrapResult True
+       (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
+         (selectedTail .force) (slotsCount - 1) nextSelectedCount)
+     else sparseMaskWrapResult False
+       (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
+         (NatRangeYield selectedHead selectedTail)
+         (slotsCount - 1) nextSelectedCount)
 
 sparseMaskBuild :
-  Int -> Nat -> Nat -> Nat -> Nat -> SparseMaskResult
+  Int → Nat → Nat → Nat → Nat → SparseMaskResult
 sparseMaskBuild seed layer index slots selectedCount =
-  sparseMaskBuildFuel seed layer index
-    (replicateNat slots tt) (replicateNat selectedCount tt)
+  sparseMaskBuildRange seed layer index
+    (natRange slots) (natRange selectedCount)
     (toInteger slots) (toInteger selectedCount)
 
-{-# COMPILE AGDA2HS sparseMaskBuildFuel #-}
+{-# COMPILE AGDA2HS sparseMaskBuildRange #-}
 {-# COMPILE AGDA2HS sparseMaskBuild #-}
 
 networkMaskBudgetsFrom : List Nat -> List (Nat × Nat)
@@ -3566,31 +3640,32 @@ uniformInitValue seed index fanIn =
             fixedSqrt (fixedDiv (fixedRatio 3 1) (natToFixed safeFanIn))
       in fixedMul centered scale))
 
-matrixMeanValuesFromFuel :
-  List ⊤ -> AffPair Int (AffPair Nat Nat) -> List Int
-matrixMeanValuesFromFuel [] _ = []
-matrixMeanValuesFromFuel (_ ∷ fuel)
+matrixMeanValuesFromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count → AffPair Int (AffPair Nat Nat) → List Int
+matrixMeanValuesFromRange NatRangeDone _ = []
+matrixMeanValuesFromRange (NatRangeYield _ remaining)
   (MkAffPair seed (MkAffPair index fanIn)) =
   split2 dupInt seed (λ seedForValue seedForNext →
     split2 dupNat index (λ indexForValue indexForNext →
       split2 dupNat fanIn (λ fanInForValue fanInForNext →
         uniformInitValue seedForValue indexForValue fanInForValue ∷
-        matrixMeanValuesFromFuel fuel
+        matrixMeanValuesFromRange (remaining .force)
           (MkAffPair seedForNext
             (MkAffPair (suc indexForNext) fanInForNext)))))
 
 matrixMeanValuesFromIndices :
-  Nat -> AffPair Int (AffPair Nat Nat) -> List Int
+  Nat → AffPair Int (AffPair Nat Nat) → List Int
 matrixMeanValuesFromIndices count state =
-  matrixMeanValuesFromFuel (replicateNat count tt) state
+  matrixMeanValuesFromRange (natRange count) state
 
 matrixMeanValuesFrom :
-  Int -> Nat -> Nat -> Nat -> List Int
+  Int → Nat → Nat → Nat → List Int
 matrixMeanValuesFrom seed index fanIn count =
   matrixMeanValuesFromIndices count
     (MkAffPair seed (MkAffPair index fanIn))
 
-{-# COMPILE AGDA2HS matrixMeanValuesFromFuel #-}
+{-# COMPILE AGDA2HS matrixMeanValuesFromRange #-}
 {-# COMPILE AGDA2HS matrixMeanValuesFromIndices #-}
 
 networkMeanValuesFrom :
@@ -3997,7 +4072,6 @@ learnerBendManifest = record
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.iFloatingDouble
-      ∷ quote Haskell.Prelude.integerToInt
       ∷ quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
       ∷ []
@@ -4018,6 +4092,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Integral.toInteger
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
+      ∷ quote Haskell.Prelude.Num.fromInteger
       ∷ quote exp
        ∷ quote Haskell.Prelude.Floating.exp
       ∷ quote log
@@ -4027,8 +4102,6 @@ learnerBendManifest = record
       -- Foreign COMPILE AGDA2HS existing implementation uses Data.Bits.xor.
       -- Audit the native runtime boundary, not its erased Agda specification loop.
       ∷ quote xorWord32
-      -- Hackage Data.List.genericReplicate backs the native replicateNat adapter.
-      ∷ quote Haskell.Prelude.replicateNat
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
@@ -4148,7 +4221,7 @@ learnerBendManifest = record
       ∷ quote mlQuoteErasesPairAnnotations
       ∷ quote MLTTKleeneRun
       ∷ quote mkMLTTKleeneRun
-      ∷ quote MLTTKleeneRun.mlRunFuel
+      ∷ quote MLTTKleeneRun.mlRunRange
       ∷ quote MLTTKleeneRun.mlRunOutput
       ∷ quote MLTTKleeneRun.mlRunEvidence
       ∷ quote MLTTOption
