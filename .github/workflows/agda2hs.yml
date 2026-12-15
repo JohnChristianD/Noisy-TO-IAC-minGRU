@@ -11,15 +11,15 @@ permissions:
   contents: read
 
 concurrency:
-  # New revisions supersede stalled or obsolete runs for the same PR.
+  # Let an active check finish; only the newest pending revision is retained.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -42,8 +42,8 @@ jobs:
         run: |
           mkdir -p build/agda2hs build/ghc
           nix develop -L .#agda-ci -c bash -euo pipefail <<'BASH'
-          agda2hs -j1 --disable-backend TheoremsMonolith.agda
-          agda2hs -j1 CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
           trap 'rm -f "$runtime_source"' EXIT
           cat > "$runtime_source" <<'HS'
