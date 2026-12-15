@@ -1,40 +1,48 @@
 # Dimension-configurable PufferLib MinGRU True-Online q-Munchausen SARSA
 
-Agda2HS implementation of a dimension-configurable, discrete-action learner. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. The runtime uses a bias-free D→H encoder, L stacked PufferLib 5.0 MinGRU/highway layers, and a bias-free H→A scalar-Q head. Sparsemax, factorized parameter noise, true-online SARSA(\(\lambda\)), q=2 Munchausen correction, Kelly log-growth, and StoSignSGD remain learner-specific choices.
+Agda2HS implementation of a dimension-configurable, discrete-action learner. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The final bias-free `H→A` scalar-Q head is learner-specific; optimizer, exploration, targets, and regularization also remain learner-specific.
 
 This is a specific on-policy SARSA adaptation of q-Munchausen and NoisyNet components; it is not an exact reproduction of the original q-Munchausen-DQN or NoisyNet-DQN training pipeline.
 
 ## Numeric representation
 
-The learner runtime defaults to signed `Int` with one Q32.32 representation for every fractional quantity. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters are stored as Q32.32 `Int`. Philox keys/seeds also use `Int`, but remain raw key words rather than fixed-point values.
+The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q32.32 carrier: Q32.32 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
 
-- `Haskell.Prelude.Int`: Q32.32 learner values and signed Philox key words.
-- `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, worklist indices and shared cotangent handles.
-- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, square roots and fused L₂ numerators.
+- `Haskell.Prelude.Int`: native signed machine `Int`; Q32.32 learner values and raw signed Philox key words.
+- `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
+- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division and fused L₂ numerators.
 - `Haskell.Prelude.Bool`: flags and masks.
-- `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log` and `log1p`; it is not learner state.
+- `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log`, `log1p` and `sqrt`; it is not learner state.
 
-For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero. Addition, subtraction and conversion back to `Int` saturate at the signed 64-bit limits. Fixed division requires a nonzero denominator. Fixed square root is integer square root; its total helper maps negative input to zero, while runtime callers supply nonnegative arguments.
+For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root delegates to Haskell's native `Double` `sqrt` and converts back to Q32.32 `Int` by truncation; negative inputs map to zero. This is an approximate floating square root, not exact integer square root.
 
-Native `Double` conversion is confined to the transcendental adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `log1p` handles Kelly log-growth and avoids cancellation for small returns. Conversion back to Q32.32 truncates toward zero and saturates. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range saturate or underflow to zero.
+Native `Double` conversion is confined to the transcendental and root adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `log1p` handles Kelly log-growth and avoids cancellation for small returns; `sqrt` handles fixed-point roots. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range clamp to the endpoint or underflow to zero.
 
 The `Hyper` record centralizes discount, trace decay, policy temperature, Munchausen coefficient, learning rate, optimizer envelope decay, decoupled L₂ coefficient, noise scale and Kelly fraction. All nine fields use Q32.32 `Int`.
 
-Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes all four output lanes in order before advancing the block counter. The next block remains deferred until demanded by another parameter update. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
+Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes up to four output lanes per block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so each later block remains deferred until a consumer demands that tail. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
-The reflected contraction whitelist is exactly `Bool`, `Nat`, `Int` and `Integer`. `Double` is a primitive conversion type, not part of learner state or the contraction policy. One generic `split2` receives an explicit duplicator for one of the four approved types. The reflected audit rejects raw duplicators outside the first runtime argument of `split2`.
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; the optimizer noise list is the ordinary lazy `List Int` container. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+
+The certificate invokes this audit on the learner's declared runtime and reverse-mode roots. Unlisted types default to affine. Reusability of named record types is an explicit manifest claim, not inferred automatically from every future field; changing a registered record's fields requires reviewing its Data eligibility.
 
 
 ## PufferLib MinGRU/highway architecture
 
-The recurrent implementation follows PufferLib 5.0's `src/puffercpu.c` MinGRU and standard PufferNet path:
+For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and its included CUDA encoder:
 
-1. A bias-free linear encoder maps each D-value observation to H features.
-2. Each of L recurrent layers owns an independent H-value state and one bias-free H→3H projection.
-3. The projection is split into candidate, update-gate, and highway-gate vectors. The layer output feeds the next layer.
-4. A bias-free H→A linear head produces one scalar Q value per discrete action.
+1. Materialize 16 entities. Each entity is the two shared self-features followed by its own four point-features, giving 16 vectors of width 6.
+2. Apply one shared, bias-free 6→16 linear map to every entity.
+3. Apply elementwise ReLU.
+4. Apply one shared, bias-free 16→H linear map to every entity.
+5. Apply feature-wise max pooling over the 16 entities. The max operation retains the first entity on ties, as in Puffer's strict-greater argmax update.
+6. Feed the pooled H-vector into L stacked PufferLib MinGRU/highway layers.
 
-For layer input x and previous carry h, the projection yields (u,v,q), each in R^H:
+The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the direct encoder reverse pass. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
+
+This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses an `A×H` scalar-Q decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. This learner's SARSA action-value vector is a different objective and layout.
+
+For layer input x and previous carry h, Puffer's MinGRU projection yields candidate, update gate, and highway gate vectors (u,v,q), each in R^H:
 
     candidate = where(u < 0, sigmoid(u), u + 0.5)
     z = sigmoid(v)
@@ -42,7 +50,7 @@ For layer input x and previous carry h, the projection yields (u,v,q), each in R
     s = sigmoid(q)
     y = s * h' + (1 - s) * x
 
-The layer stores h' as its next carry and emits y. These are the PufferLib cell equations, applied elementwise across H. The encoder and decoder are also bias-free, matching PufferLib's `Linear` implementation. The learner keeps its own SARSA/Q-learning target, sparsemax action selection, return objective, optimizer, and regularization; this is not a port of PufferLib's PPO training algorithm or its Gaussian action head.
+The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner deliberately keeps its own H→A scalar-Q head rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
 
 `NetworkShape` makes D, H, L, and A explicit. `stepModelRaw` accepts `List Int` Q32.32 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
 
@@ -91,7 +99,7 @@ The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) den
     rho = 1 - lr * l2Decay
     theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
 
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and saturates the final result to `Int`. The scalar identity is:
+The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
 
     θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
 
@@ -114,13 +122,24 @@ References:
 - J. L. Kelly Jr., “A New Interpretation of Information Rate,” *Bell System Technical Journal* 35(4), 917–926 (1956), DOI: https://doi.org/10.1002/j.1538-7305.1956.tb03809.x.
 - H. Markowitz, “Portfolio Selection,” *The Journal of Finance* 7(1), 77–91 (1952), DOI: https://doi.org/10.1111/j.1540-6261.1952.tb01525.x.
 
-## Non-sigma iterative CHAD
+## MinGRU reverse scan
 
-The runtime cotangent path is non-\(\Sigma\): a cotangent expression tree is converted into a tape tree, then traversed by an explicit iterative worklist carrying Nat handles into a scalar arena. Addition shares its incoming handle through the audited split2 dupNat boundary; multiplication creates two distinct cotangent scalars. The current representation is not yet a canonical flattened/normal-form tape: tape construction is recursive, and the scalar arena and worklist are list-backed with linear lookup/append costs.
+The forward pass caches each frame's layer input, previous recurrent carry, and three affine projections (candidate, update gate, highway gate). The backward pass walks frames in reverse order and walks stacked layers from top to bottom, carrying the recurrent cotangent to the preceding frame. Each unit applies PufferLib's direct reverse-scan equations:
 
-This is an implementation prototype, not a completed CHAD correctness result. The missing theorem is a correspondence between worklist accumulation and the derivative semantics of the evaluated cotangent expression, including a proof that the generated fuel is sufficient for every pending node. Do not treat the current implementation as a canonical normalizing or cache-optimal CHAD engine.
+- (d_h = d_{h,\mathrm{future}} + d_y s)
+- (d_u = d_h z\,\phi'(u))
+- (d_v = d_h(\tilde h-h_{\mathrm{prev}})z(1-z))
+- (d_q = d_y(h_{\mathrm{next}}-x)s(1-s))
+- (d_{h,\mathrm{prev}} = d_h(1-z))
+- (d_x = d_y(1-s))
 
-Sigma remains in the separate object-language/reflection metatheory where existential and dependent-pair syntax is modeled; it is not part of the runtime cotangent representation.
+Here (z=\sigma(v)), (s=\sigma(q)), and (\tilde h) is PufferCandidate. Its derivative uses the sigmoid branch for (u<0), and the unit-slope linear branch for (u\geq0). ReLU uses zero derivative at zero. Effective noisy weights (w=\mu+\sigma\epsilon) accumulate (dw) into the mean parameter and (\epsilon dw) into the noise-scale parameter.
+
+For D=66, the encoder caches each entity's input, first-layer ReLU output, second-layer output, and feature-wise max-pool winner. Backpropagation routes each pooled feature's gradient only through its winning entity, then reverses the 16→H and 6→16 matrices. Strict-greater selection keeps the first entity on ties, matching PufferLib.
+
+This is the same explicit reverse-time recurrence and encoder gradient routing as PufferLib's MinGRU cell, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
+
+
 
 ## Church thesis and quote operators: scope
 
@@ -136,10 +155,12 @@ The source contains no Markov-principle postulate or substitute. Its bounded int
 \]
 This is not derivable in Heyting arithmetic in general. Bounded fuel search is constructive, but is not a general replacement for MP. MP is nevertheless compatible with recursive Church's Thesis in Heyting arithmetic under number-realizability; this is a consistency result for that arithmetic theory, not a derivation of MP and not a model of this repository's MLTT quote-operator extension. There is no single canonical constructive substitute; retain no MP axiom unless a specific theorem requires this exact decidable-predicate schema and an appropriate model.
 
-No universe-resizing axiom or resizing rewrite is present. The reflected universe list admits only lzero, lsuc, and level join for type-level inspection; it does not assert a resizing equivalence. Distinguish (i) a mathematical resizing principle stating that a proposition is equivalent to a small proposition from (ii) strong Voevodsky-style resizing rules that change the universe assignment of types. TypeTopology's Size development uses the former as a mathematical principle and separates it from the latter syntax-level rules; published UniMath analysis distinguishes strong RR1/RR2 from weak resizing and notes the separate univalence-consistency problem. Agda's universe checks remain enabled. The four-type affine Data contraction policy is a syntactic runtime-use restriction, not a universe axiom. It therefore neither proves nor refutes consistency of any resizing scheme. There is no resizing extension whose consistency could be proved here. Any future resizing principle requires an exact formulation and a separate relative-consistency model. Negative polarity alone does not make postulates mutually consistent: for example, \(\neg P\) and \(\neg\neg P\) are incompatible.
+No universe-resizing axiom or resizing rewrite is present. The reflected universe list admits only lzero, lsuc, and level join for type-level inspection; it does not assert a resizing equivalence. Distinguish (i) a mathematical resizing principle stating that a proposition is equivalent to a small proposition from (ii) strong Voevodsky-style resizing rules that change the universe assignment of types. TypeTopology's Size development uses the former as a mathematical principle and separates it from the latter syntax-level rules; published UniMath analysis distinguishes strong RR1/RR2 from weak resizing and notes the separate univalence-consistency problem. Agda's universe checks remain enabled. The primitive-only affine contraction policy is a syntactic runtime-use restriction, not a universe axiom. It therefore neither proves nor refutes consistency of any resizing scheme. There is no resizing extension whose consistency could be proved here. Any future resizing principle requires an exact formulation and a separate relative-consistency model. Negative polarity alone does not make postulates mutually consistent: for example, \(\neg P\) and \(\neg\neg P\) are incompatible.
 
 ## Build and verification
 
-CI typechecks the physics theorem module and canonical learner theorem layer with Agda2HS, extracts the canonical learner, then links and runs `test/PhiloxVectors.hs` against that generated module. The executable checks all five Random123 Philox4x32-10 known-answer vectors; it contains no second Philox implementation and adds no runtime package dependency. Affine contraction and rewrite checks live in the canonical learner's Agda reflection audit and are checked by Agda itself rather than duplicated as shell text-match policies. TheoremsMonolith is limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
+CI typechecks both live Agda modules with Agda2HS, extracts the canonical learner, and compiles/runs a temporary Haskell smoke-test module generated directly by `.github/workflows/agda2hs.yml`. The executable checks all five Random123 Philox4x32-10 known-answer vectors alongside fixed-point arithmetic, the optimizer, and recurrent-gradient regressions; it contains no second Philox implementation and adds no runtime package dependency. No generated `.hs` source is checked into the repository. Affine contraction and rewrite checks live in the canonical learner's Agda reflection audit and are checked by Agda itself rather than duplicated as shell text-match policies. TheoremsMonolith is limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
 
 The pinned compiler wrapper uses -O2 -fasm -XStrictData and conditionally -mavx2 on x86-64. FMA remains disabled. -O2 enables eligible small strict-field unboxing; no blanket claim is made that all fields become unboxed. -mavx2 is an ISA feature selection, not a cross-CPU floating-point determinism guarantee. The native GHC backend remains the default; LLVM is not enabled without benchmarks.
+
+The affine guarantee comes from the Agda reflection audit of the live runtime closure and its use counts; eta-equality settings do not enforce runtime affinity in GHC. Each Agda record keeps its explicit local eta policy, so the module-wide `--no-eta-equality` default is unnecessary. Under `-XStrictData`, finite learner state, vectors, gradients and caches remain strict to weak-head normal form. The optimizer noise stream uses the ordinary lazy Haskell list spine: each four-lane block is exposed in order, and the next block's calculation remains suspended until a consumer demands the list tail. Finite iteration fuel uses structural `Nat` recursion rather than allocating token lists.
