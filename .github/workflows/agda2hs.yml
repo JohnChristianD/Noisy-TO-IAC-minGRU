@@ -36,7 +36,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Probe first half of ReflectionAudit
+      - name: Probe Set0 and constructor validation boundary
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -50,16 +50,16 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\n  mutual\n    isUniverseLevelForSet0 : List Nat -> Term -> Bool"
+          needle = "\n  auditPolType : Refl.Type -> Bool"
           if source.count(needle) != 1:
-              raise SystemExit("Expected unique positivity-audit boundary; refusing probe")
+              raise SystemExit("Expected unique audit-polymorphism boundary; refusing probe")
           marker = (
-              "\n  probeBeforeSet0Validation : Nat\n"
-              "  probeBeforeSet0Validation = PROBE_BEFORE_SET0_VALIDATION\n"
+              "\n  probeBeforeAuditPolType : Nat\n"
+              "  probeBeforeAuditPolType = PROBE_BEFORE_AUDIT_POL_TYPE\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
-          probe_log="$RUNNER_TEMP/before-positivity.log"
+          probe_log="$RUNNER_TEMP/before-audit-pol-type.log"
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             set +e
@@ -67,11 +67,11 @@ jobs:
             status=$?
             set -e
             cat "$2"
-            if grep -Fq "PROBE_BEFORE_POSITIVITY" "$2"; then
-              echo "PROBE_RESULT=checked_first_half_reflection_audit"
+            if grep -Fq "PROBE_BEFORE_AUDIT_POL_TYPE" "$2"; then
+              echo "PROBE_RESULT=checked_Set0_and_constructor_validation"
               exit 10
             fi
-            echo "PROBE_RESULT=did_not_reach_positivity_boundary status=$status"
+            echo "PROBE_RESULT=did_not_reach_audit_polymorphism_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
       - name: Save Nix store (final step)
