@@ -66,8 +66,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             set +e
-            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \\
-              agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
+            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
             status=$?
             set -e
             cat "$2"
