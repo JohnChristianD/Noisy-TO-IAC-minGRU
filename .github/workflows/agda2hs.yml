@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p build/agda2hs build/ghc
           nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
-          agda2hs -j2 -v tc.decl:10 CanonicalLearnerMonolith.agda -o build/agda2hs
+          timeout --verbose -s INT -k 15s 900s agda2hs -j2 -v tc.decl:10 CanonicalLearnerMonolith.agda -o build/agda2hs
           agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
           trap 'rm -f "$runtime_source"' EXIT
