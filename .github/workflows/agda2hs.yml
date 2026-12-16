@@ -50,12 +50,12 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\\nmodule ReflectionAudit where"
+          needle = "\nmodule ReflectionAudit where"
           if source.count(needle) != 1:
               raise SystemExit("Expected exactly one ReflectionAudit boundary; refusing probe")
           marker = (
-              "\\nprobeBeforeReflectionAudit : Nat\\n"
-              "probeBeforeReflectionAudit = PROBE_BEFORE_REFLECTION_AUDIT\\n"
+              "\nprobeBeforeReflectionAudit : Nat\n"
+              "probeBeforeReflectionAudit = PROBE_BEFORE_REFLECTION_AUDIT\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
