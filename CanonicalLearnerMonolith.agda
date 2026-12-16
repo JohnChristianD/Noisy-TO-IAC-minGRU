@@ -5404,6 +5404,15 @@ module ReflectionAudit where
     The original root certificate pass reflected each root a second time.
     auditRefs still checks the identical transitive closure and cycle edges.
   -}
+  traceBendPhase : ReflString -> TC ⊤
+  traceBendPhase phase =
+    Refl.debugPrint "deriveBend.phase" 1 (strErr phase ∷ [])
+
+  traceBendRoot : ReflString -> Name -> TC ⊤
+  traceBendRoot phase fn =
+    Refl.debugPrint "deriveBend.root" 1
+      (strErr phase ∷ strErr (primShowQName fn) ∷ [])
+
   collectAndCheckRoots :
     Nat -> List Name -> List Name -> List Name ->
     TC (List Name × List BendFunctionCertificate)
@@ -5425,15 +5434,6 @@ module ReflectionAudit where
             ( closure
             , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
             )
-
-  traceBendPhase : ReflString -> TC ⊤
-  traceBendPhase phase =
-    Refl.debugPrint "deriveBend.phase" 1 (strErr phase ∷ [])
-
-  traceBendRoot : ReflString -> Name -> TC ⊤
-  traceBendRoot phase fn =
-    Refl.debugPrint "deriveBend.root" 1
-      (strErr phase ∷ strErr (primShowQName fn) ∷ [])
 
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
