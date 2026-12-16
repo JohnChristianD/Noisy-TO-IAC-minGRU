@@ -45,7 +45,7 @@ jobs:
           nix develop .#agda-ci -c bash -euo pipefail <<'BASH'
           echo "NIX_SHELL_ENTERED $(date -u +%FT%TZ)"
           set +e
-          timeout --verbose -s INT -k 15s 2400s agda2hs -v deriveBend:1 +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          timeout --verbose -s INT -k 15s 900s agda2hs -v deriveBend:1 +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
           agda_status=$?
           echo "AGDA2HS_EXIT status=$agda_status at $(date -u +%FT%TZ)"
           set -e
