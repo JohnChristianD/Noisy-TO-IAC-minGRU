@@ -67,9 +67,10 @@ jobs:
             status=$?
             set -e
             cat "$2"
-            if grep -Fq "PROBE_BEFORE_DERIVE_BEND" "$2"; then
+            if grep -Fq "error: [NotInScope]" "$2" &&
+               grep -Fq "PROBE_BEFORE_DERIVE_BEND" "$2"; then
               echo "PROBE_RESULT=checked_checkRewriteList"
-              exit 10
+              exit 0
             fi
             echo "PROBE_RESULT=did_not_reach_deriveBend_macro_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
