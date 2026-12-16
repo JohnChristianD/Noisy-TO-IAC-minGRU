@@ -50,14 +50,14 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          start = source.index("  macro\\n    deriveBend : Term -> TC ⊤\\n")
-          end = source.index("\\n\\nopen ReflectionAudit public", start)
+          start = source.index("  macro\n    deriveBend : Term -> TC ⊤\n")
+          end = source.index("\n\nopen ReflectionAudit public", start)
           old = source[start:end]
           if "validateCopyableDataTypes" not in old or "unify hole" not in old:
               raise SystemExit("Unexpected deriveBend body; refusing to patch probe copy")
           marker = (
-              "  macro\\n"
-              "    deriveBend : Term -> TC ⊤\\n"
+              "  macro\n"
+              "    deriveBend : Term -> TC ⊤\n"
               '    deriveBend _ = typeError (strErr "PROBE: entered deriveBend" ∷ [])'
           )
           path.write_text(source[:start] + marker + source[end:])
