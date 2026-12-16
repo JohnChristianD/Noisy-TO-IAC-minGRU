@@ -4288,14 +4288,6 @@ module ReflectionAudit where
   _>>TC_ : ∀ {a b : Set} -> TC a -> TC b -> TC b
   m >>TC n = m >>=TC (\ _ -> n)
 
-  traceStage : ReflString -> TC ⊤
-  traceStage label = Refl.debugPrint "tc.meta" 0 (strErr label ∷ [])
-
-  traceName : ReflString -> Name -> TC ⊤
-  traceName label nm =
-    Refl.debugPrint "tc.meta" 0
-      (strErr label ∷ strErr (primShowQName nm) ∷ [])
-
   appendNames : List Name -> List Name -> List Name
   appendNames [] ys = ys
   appendNames (x ∷ xs) ys = x ∷ appendNames xs ys
@@ -5237,10 +5229,8 @@ module ReflectionAudit where
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
-    traceName "Bend reusable constructor type" ctor >>TC
     Refl.withReconstructed True (getType ctor)
       >>=TC \ ty ->
-        traceName "Bend reusable constructor checks" ctor >>TC
         if auditStrictlyPositive owner ty &&
            auditCopyableDataFields owner parameters [] [] ty
           then validateCopyableDataConstructors owner parameters ctors
@@ -5250,24 +5240,19 @@ module ReflectionAudit where
 
   validateCopyableDataType : Name -> TC ⊤
   validateCopyableDataType fn =
-    traceName "Bend reusable datatype definition" fn >>TC
     Refl.withReconstructed True (getDefinition fn)
-      >>=TC \ definition ->
-        traceName "Bend reusable datatype signature" fn >>TC
-        caseDefinition definition
+      >>=TC \ definition -> caseDefinition definition
     where
       caseDefinition : Definition -> TC ⊤
       caseDefinition (data-type parameters cs) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            traceName "Bend reusable datatype sort and fields" fn >>TC
             if isSet0DataSig ty
               then validateCopyableDataConstructors fn parameters cs
               else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            traceName "Bend reusable record sort and fields" fn >>TC
             if isSet0DataSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
               else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
@@ -5309,24 +5294,19 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
-    traceName "Bend runtime definition" fn >>TC
     Refl.withReconstructed True (getDefinition fn)
-      >>=TC \ d ->
-        traceName "Bend runtime type or category" fn >>TC
-        caseDef d
+      >>=TC \ d -> caseDef d
     where
       caseDef : Definition -> TC (List Occur × List Name)
       caseDef (function cs) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            traceName "Bend runtime polarity audit" fn >>TC
-            if not (auditPolType ty) then
-              typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
-            else
-              traceName "Bend runtime affine clauses" fn >>TC
-              let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
-                  refs = appendNames (refsClauses cs) (refsPolType ty)
-              in if not affineOK then
+            let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
+                refs = appendNames (refsClauses cs) (refsPolType ty)
+                polOK = auditPolType ty
+            in if not polOK then
+                 typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
+               else if not affineOK then
                  typeError
                    (strErr "Affine-use violation in " ∷
                     strErr (primShowQName fn) ∷
@@ -5336,9 +5316,7 @@ module ReflectionAudit where
                     (strErr "; rejected shape heads: " ∷
                      map (λ nm -> strErr (primShowQName nm))
                        (firstClauseShapeBadHeads wl cs)))
-               else
-                 traceName "Bend runtime reference collection" fn >>TC
-                 returnTC (occs , refs)
+               else returnTC (occs , refs)
       caseDef (data-type _ cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
@@ -5409,10 +5387,6 @@ module ReflectionAudit where
     auditRefs zero _ _ _ _ (_ ∷ _) =
       typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
     auditRefs (suc fuel) wl seen owner ancestors (r ∷ rs) =
-      Refl.debugPrint "tc.meta" 0
-        (strErr "Bend runtime reference " ∷
-         strErr (primShowQName owner) ∷
-         strErr " -> " ∷ strErr (primShowQName r) ∷ []) >>TC
       if primQNameEquality r owner
         then auditRefs fuel wl seen owner ancestors rs
       else if nameMember r ancestors
@@ -5425,7 +5399,6 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheck _ _ seen [] = returnTC seen
   collectAndCheck (suc fuel) wl seen (fn ∷ queue) =
-    traceName "Bend cotangent root" fn >>TC
     auditClosure fuel wl seen [] fn fn >>=TC \ seen′ ->
       collectAndCheck fuel wl seen′ queue
 
@@ -5441,7 +5414,6 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
   collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
-    traceName "Bend runtime root" fn >>TC
     auditSingleFn wl fn >>=TC \ (occs , refs) ->
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
@@ -5456,35 +5428,22 @@ module ReflectionAudit where
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
   checkRewriteList (r ∷ rs) =
-    traceName "Bend rewrite rule type" r >>TC
     if not (isAllowedRewriteRule r)
       then typeError (strErr "Un-whitelisted rewrite rule: " ∷ strErr (primShowQName r) ∷ [])
-      else Refl.withReconstructed True (getType r) >>TC
-           traceName "Bend rewrite rule checked" r >>TC
-           checkRewriteList rs
+      else Refl.withReconstructed True (getType r) >>TC checkRewriteList rs
 
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
-      traceStage "Bend audit: reusable data types" >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
-      traceStage "Bend audit: rewrite rules" >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
-      traceStage "Bend audit: runtime roots and closure" >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
-        traceStage "Bend audit: cotangent roots and closure" >>TC
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
-        traceStage "Bend certificate: quote root certificates" >>TC
         quoteTC roots >>=TC \ qRoots ->
-        traceStage "Bend certificate: quote runtime closure" >>TC
         quoteTC closure >>=TC \ qClosure ->
-        traceStage "Bend certificate: quote cotangent closure" >>TC
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
-        traceStage "Bend certificate: quote rewrite rules" >>TC
         quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
-        traceStage "Bend certificate: quote metatheory symbols" >>TC
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
-          traceStage "Bend certificate: unify" >>TC
           unify hole
             (con (quote mkBendCertificate)
               (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
