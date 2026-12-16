@@ -36,437 +36,48 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Check the two live Agda modules, extract, and verify Haskell
+      - name: Probe whether checking reaches deriveBend
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
-          mkdir -p build/agda2hs build/ghc
-          nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
-          # Isolate Agda front-end checking and the deriveBend reflection macro
-          # from Agda2HS code generation. The copied source has its own interface cache.
+          set -euo pipefail
           frontend_dir="$(mktemp -d)"
           trap 'rm -rf "$frontend_dir"' EXIT
           cp CanonicalLearnerMonolith.agda .agda-lib "$frontend_dir/"
-          (
-            cd "$frontend_dir"
-            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \
-              agda2hs --disable-backend CanonicalLearnerMonolith.agda
+          python3 - "$frontend_dir/CanonicalLearnerMonolith.agda" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          start = source.index("  macro\\n    deriveBend : Term -> TC ⊤\\n")
+          end = source.index("\\n\\nopen ReflectionAudit public", start)
+          old = source[start:end]
+          if "validateCopyableDataTypes" not in old or "unify hole" not in old:
+              raise SystemExit("Unexpected deriveBend body; refusing to patch probe copy")
+          marker = (
+              "  macro\\n"
+              "    deriveBend : Term -> TC ⊤\\n"
+              '    deriveBend _ = typeError (strErr "PROBE: entered deriveBend" ∷ [])'
           )
-          rm -rf "$frontend_dir"
-          trap - EXIT
-
-          # Run the real backend path only after the isolated front-end check passes.
-          /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \
-            agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
-          agda2hs -j2 --disable-backend TheoremsMonolith.agda
-          runtime_source="$(mktemp)"
-          trap 'rm -f "$runtime_source"' EXIT
-          cat > "$runtime_source" <<'HS'
-          module Main where
-          
-          import qualified CanonicalLearnerMonolith as Learner
-          
-          assertEqual :: (Eq a, Show a) => String -> a -> a -> IO ()
-          assertEqual label actual expected
-            | actual == expected = pure ()
-            | otherwise = error
-                (label ++ ": expected " ++ show expected ++ ", received " ++ show actual)
-          
-          main :: IO ()
-          main = do
-            assertEqual "Q32.32 one" Learner.fixedOne 4294967296
-            assertEqual "Q32.32 half" (Learner.fixedRatio 1 2) 2147483648
-            assertEqual "Q32.32 wide multiply"
-              (Learner.fixedMul (Learner.fixedRatio 3 2) (Learner.fixedRatio 2 1))
-              12884901888
-            assertEqual "Q32.32 fixed square root"
-              (Learner.fixedSqrt (Learner.fixedRatio 4 1)) 8589934592
-            assertEqual "Q32.32 zero square root"
-              (Learner.fixedSqrt 0) 0
-            assertEqual "Q32.32 negative square root"
-              (Learner.fixedSqrt (-1)) 0
-            assertEqual "Q32.32 wide multiply wraps through native Int"
-              (Learner.fixedMul 9223372036854775807 9223372036854775807)
-              (-4294967296)
-            assertEqual "Q32.32 addition uses native Int wrap"
-              (Learner.fixedAdd maxBound 1) minBound
-            assertEqual "Q32.32 subtraction uses native Int wrap"
-              (Learner.fixedSub minBound 1) maxBound
-            assertEqual "Q32.32 wide division narrows through native Int wrap"
-              (Learner.fixedDiv maxBound 1) (-4294967296)
-            assertEqual "native Int abs preserves minBound wrap"
-              (Learner.absAff minBound) minBound
-            assertEqual "Double ingress clamps above the Q32.32 range"
-              (Learner.fixedFromDouble 1.0e300) maxBound
-            assertEqual "Double ingress clamps below the Q32.32 range"
-              (Learner.fixedFromDouble (-1.0e300)) minBound
-
-            let lr = Learner.fixedRatio 1 4
-                wd = Learner.fixedRatio 1 2
-                retention = Learner.fixedL2RetentionNumerator lr wd
-            assertEqual "fused fixed-point L2 positive direction"
-              (Learner.fixedL2WeightUpdate retention lr Learner.fixedOne Learner.fixedOne)
-              2684354560
-            assertEqual "fused fixed-point L2 negative direction"
-              (Learner.fixedL2WeightUpdate retention lr (-1) Learner.fixedOne)
-              4831838208
-            assertEqual "fused fixed-point L2 zero direction"
-              (Learner.fixedL2WeightUpdate retention lr 0 Learner.fixedOne)
-              3758096384
-            assertEqual "fused fixed-point L2 structural traversal"
-              (Learner.fixedL2Weights retention lr
-                [Learner.fixedOne, Learner.fixedOne] [1, -1])
-              [2684354560, 4831838208]
-            assertEqual "Kelly fraction is centralized in Hyper"
-              (Learner.kellyFraction Learner.champHyper) Learner.fixedOne
-            assertEqual "Kelly uses native log1p"
-              (Learner.kellyLogGrowth Learner.fixedOne Learner.fixedOne)
-              2977044471
-            assertEqual "antithetic zero maps to largest half-open unit"
-              (Learner.antitheticUnitFixed 0)
-              (Learner.fixedSub Learner.fixedOne 1)
-            assertEqual "antithetic largest unit maps to zero"
-              (Learner.antitheticUnitFixed
-                (Learner.fixedSub Learner.fixedOne 1)) 0
-            assertEqual "antithetic unit reflection is involutive"
-              (Learner.antitheticUnitFixed
-                (Learner.antitheticUnitFixed (Learner.fixedRatio 1 3)))
-              (Learner.fixedRatio 1 3)
-            assertEqual "centered Philox lower endpoint maps to upper"
-              (Learner.antitheticCenteredFixed (negate Learner.fixedOne))
-              (Learner.fixedSub Learner.fixedOne 2)
-            assertEqual "centered Philox upper endpoint maps to lower"
-              (Learner.antitheticCenteredFixed
-                (Learner.fixedSub Learner.fixedOne 2))
-              (negate Learner.fixedOne)
-            assertEqual "policy sampling always uses antithetic uniform"
-              (Learner.uniformForPolicy 0 0 0 0 0)
-              (Learner.antitheticUnitFixed
-                (Learner.philoxFirstUnit 0 0 0 0 99 0))
-            assertEqual "factorized noise row always uses opposite polarity"
-              (Learner.factorizedNoiseRow Learner.fixedOne
-                [Learner.fixedOne, negate Learner.fixedOne])
-              [negate Learner.fixedOne, Learner.fixedOne]
-
-            assertEqual "sparsemax probabilities form a simplex vector"
-              (Learner.sparsemaxProbsAff [one, one, zero])
-              [Learner.fixedRatio 1 2, Learner.fixedRatio 1 2, zero]
-            assertEqual "sparsemax is invariant under a common score shift"
-              (Learner.sparsemaxProbsAff
-                [one, one, zero])
-              (Learner.sparsemaxProbsAff
-                [Learner.fixedAdd one (Learner.fixedRatio 7 2),
-                 Learner.fixedAdd one (Learner.fixedRatio 7 2),
-                 Learner.fixedRatio 7 2])
-            assertEqual "sparsemax handles an all-negative score vector"
-              (Learner.sparsemaxProbsAff
-                [negate one, negate (2 * one), negate (3 * one)])
-              [one, zero, zero]
-
-            assertEqual "counted traversal tail remains deferred"
-              (case Learner.NatRangeYield
-                (error "NatRangeStream tail was forced") of
-                  Learner.NatRangeYield _ -> True
-                  Learner.NatRangeDone -> False)
-              True
-
-            let optimizerNoiseBlockReference count = go 0 count
-                  where
-                    go block remaining
-                      | remaining <= 0 = []
-                      | otherwise =
-                          let lanes = min 4 remaining
-                          in Learner.optimizerNoiseBlock
-                               0 0 0 0 0 (fromIntegral block)
-                               (fromIntegral lanes) ++
-                             go (block + 1) (remaining - lanes)
-                optimizerNoisePrefixes =
-                  map
-                    (\count -> take count
-                      (Learner.optimizerNoiseStream
-                        0 0 0 0 0 (fromIntegral count)))
-                    [0..9]
-                optimizerNoiseReferences =
-                  map optimizerNoiseBlockReference [0..9]
-            assertEqual "optimizer stream preserves antithetic four-lane block boundaries"
-              optimizerNoisePrefixes
-              optimizerNoiseReferences
-
-            let factorizedReference count =
-                  map
-                    (\sampleIndex ->
-                      Learner.signedSqrtNormal
-                        (Learner.normalMarsagliaPolar
-                          0 0 0 0 0 (fromIntegral sampleIndex)))
-                    [0..count - 1]
-                factorizedPrefixes =
-                  map
-                    (\count ->
-                      Learner.factorizedNoiseFactors
-                        0 0 0 0 0 0 (fromIntegral count))
-                    [0..9]
-            assertEqual "factorized Gaussian stream preserves odd/even pair boundaries"
-              factorizedPrefixes (map factorizedReference [0..9])
-
-            let negativePrimal = negate Learner.fixedOne
-                pufferCandidateValue = Learner.pufferCandidateAff
-                pufferCandidateSlope = Learner.pufferCandidateSlope
-            assertEqual "PufferCandidate uses sigmoid branch below zero"
-              (pufferCandidateValue negativePrimal)
-              (Learner.sigmoidAff negativePrimal)
-            assertEqual "PufferCandidate uses sigmoid derivative below zero"
-              (pufferCandidateSlope negativePrimal)
-              (Learner.sigmoidSlopeAff negativePrimal)
-            assertEqual "PufferCandidate uses right branch at zero"
-              (pufferCandidateValue Learner.fixedZero)
-              (Learner.fixedRatio 1 2)
-            assertEqual "PufferCandidate uses right derivative at zero"
-              (pufferCandidateSlope Learner.fixedZero) Learner.fixedOne
-            assertEqual "PufferCandidate positive branch is x plus one half"
-              (pufferCandidateValue Learner.fixedOne)
-              (Learner.fixedRatio 3 2)
-            assertEqual "PufferCandidate positive derivative is one"
-              (pufferCandidateSlope Learner.fixedOne) Learner.fixedOne
-            assertEqual "MinGRU sigmoid gate at zero is one half"
-              (Learner.sigmoidAff Learner.fixedZero)
-              (Learner.fixedRatio 1 2)
-            assertEqual "MinGRU sigmoid gate derivative at zero is one quarter"
-              (Learner.sigmoidSlopeAff Learner.fixedZero)
-              (Learner.fixedRatio 1 4)
-            assertEqual "ReLU clamps negative primal"
-              (Learner.reluAff (negate Learner.fixedOne))
-              Learner.fixedZero
-            assertEqual "ReLU preserves positive primal"
-              (Learner.reluAff Learner.fixedOne) Learner.fixedOne
-            assertEqual "ReLU at zero has zero output"
-              (Learner.reluAff Learner.fixedZero) Learner.fixedZero
-            assertEqual "ReLU negative branch has zero derivative"
-              (Learner.reluSlopeAff (negate Learner.fixedOne))
-              Learner.fixedZero
-            assertEqual "ReLU derivative at zero is zero"
-              (Learner.reluSlopeAff Learner.fixedZero) Learner.fixedZero
-            assertEqual "ReLU positive branch has unit derivative"
-              (Learner.reluSlopeAff Learner.fixedOne) Learner.fixedOne
-            assertEqual "MaxPool returns larger right operand"
-              (Learner.pufferPoolSelect (Learner.fixedRatio 1 2) 0
-                Learner.fixedOne 1)
-              (Learner.fixedOne, 1)
-            assertEqual "MaxPool tie retains first entity"
-              (Learner.pufferPoolSelect Learner.fixedOne 0
-                Learner.fixedOne 1)
-              (Learner.fixedOne, 0)
-            assertEqual
-              "Philox4x32-10 zero counter/key"
-              (Learner.philox4x32Core 0 0 0 0 0 0)
-              (0x6627e8d5, (0xe169c58d, (0xbc57ac4c, 0x9b00dbd8)))
-
-            assertEqual
-              "Philox4x32-10 all-ones counter/key"
-              (Learner.philox4x32Core 0xffffffff 0xffffffff 0xffffffff 0xffffffff 0xffffffff 0xffffffff)
-              (0x408f276d, (0x41c83b0e, (0xa20bc7c6, 0x6d5451fd)))
-
-            assertEqual
-              "Philox4x32-10 pi-digit counter/key"
-              (Learner.philox4x32Core
-                0xa4093822 0x299f31d0
-                0x243f6a88 0x85a308d3 0x13198a2e 0x03707344)
-              (0xd16cfe09, (0x94fdcceb, (0x5001e420, 0x24126ea1)))
-
-            assertEqual
-              "Philox4x32-10 counter variation"
-              (Learner.philox4x32Core 0 0 1 0 0 0)
-              (0xf8e4cca4, (0x5cb200db, (0xb1a574eb, 0x097eff67)))
-
-            assertEqual
-              "Philox4x32-10 key variation"
-              (Learner.philox4x32Core 1 0 0 0 0 0)
-              (0xe3e80670, (0xe50a0ebc, (0x95f222c0, 0xb615aa27)))
-
-            assertEqual
-              "factorized-noise pair reuse preserves adjacent sample sequence"
-              (Learner.factorizedNoiseFactors 0 0 0 0 0 0 2)
-              [ Learner.signedSqrtNormal
-                  (Learner.normalMarsagliaPolar 0 0 0 0 0 0)
-              , Learner.signedSqrtNormal
-                  (Learner.normalMarsagliaPolar 0 0 0 0 0 1)
-              ]
-
-            let learningRate = Learner.fixedRatio 1 10
-                beta2 = Learner.fixedOne
-                noDecay = Learner.fixedL2RetentionNumerator learningRate Learner.fixedZero
-                one = Learner.fixedOne
-                zero = Learner.fixedZero
-                noise = Learner.fixedRatio 1 4
-            assertEqual
-              "optimizer update leaves unused lazy noise tail unforced"
-              (map Learner.pWeight
-                (Learner.stoSignUpdateStream beta2 noDecay (Learner.fixedL2StepNumerator learningRate)
-                  [Learner.MkParam one zero zero] [one]
-                  (noise : error "unused optimizer noise tail was forced")))
-              [3865470567]
-
-            assertEqual
-              "lazy optimizer stream preserves ascending Philox block order"
-              (map Learner.pWeight
-                (Learner.stoSignUpdateStream beta2 noDecay (Learner.fixedL2StepNumerator learningRate)
-                  [ Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  ]
-                  [zero, zero, zero]
-                  (Learner.optimizerNoiseStream 0 0 0 0 0 3)))
-              [4724464025, 3865470567, 3865470567]
-
-            assertEqual
-              "optimizer stream consumes four Philox lanes before advancing counter"
-              (map Learner.pWeight
-                (Learner.stoSignUpdateStream beta2 noDecay (Learner.fixedL2StepNumerator learningRate)
-                  [ Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  , Learner.MkParam one zero one
-                  ]
-                  [zero, zero, zero, zero, zero]
-                  (Learner.optimizerNoiseStream 0 0 0 0 0 5)))
-              [4724464025, 3865470567, 3865470567, 3865470567, 4724464025]
-
-            assertEqual "MinGRU projection uses contiguous candidate/gate/highway blocks"
-              (Learner.splitTriple 2 [1,2,3,4,5,6])
-              ([1,2], ([3,4], [5,6]))
-
-            let scanShape = Learner.MkNetworkShape 1 1 1 1
-                scanParams =
-                  [ Learner.MkParam one zero zero, Learner.MkParam zero zero zero
-                  , Learner.MkParam one zero zero, Learner.MkParam zero zero zero
-                  , Learner.MkParam one zero zero, Learner.MkParam zero zero zero
-                  , Learner.MkParam zero zero zero, Learner.MkParam zero zero zero
-                  , Learner.MkParam zero zero zero, Learner.MkParam zero zero zero
-                  ]
-                scanNoise = replicate 5 zero
-                scanFrame = Learner.MkMinGruFrame [one] scanNoise
-                scanFrames = [scanFrame, scanFrame]
-                scanDelta = Learner.fixedRatio 1 256
-                replaceCandidate candidate =
-                  take 4 scanParams ++
-                    [Learner.MkParam candidate zero zero] ++
-                    drop 5 scanParams
-                scanValue =
-                  Learner.minGruSequenceQValue scanParams scanShape scanFrames 0
-                scanGradient =
-                  Learner.minGruSequenceCotangents scanParams scanShape scanFrames 0
-                scanValuePlus =
-                  Learner.minGruSequenceQValue
-                    (replaceCandidate (one + scanDelta)) scanShape scanFrames 0
-                scanValueMinus =
-                  Learner.minGruSequenceQValue
-                    (replaceCandidate (one - scanDelta)) scanShape scanFrames 0
-                scanFiniteDifference =
-                  Learner.fixedDiv (scanValuePlus - scanValueMinus) (2 * scanDelta)
-            assertEqual "two-frame MinGRU forward carries recurrent state"
-              scanValue (Learner.fixedRatio 17 16)
-            assertEqual "two-frame reverse scan accumulates candidate cotangents"
-              (scanGradient !! 4) (Learner.fixedRatio 3 8)
-            assertEqual "two-frame reverse scan matches candidate finite difference"
-              scanFiniteDifference (scanGradient !! 4)
-
-            let pufferShape = Learner.MkNetworkShape 66 2 1 3
-                pufferParams =
-                  concatMap
-                    (\i ->
-                      let mean = if i == 2 || i == 96 then one else zero
-                      in [ Learner.MkParam mean zero zero
-                         , Learner.MkParam zero zero zero
-                         ])
-                    ([0..141] :: [Int])
-                pufferNoise = replicate 146 zero
-                pufferObservation =
-                  [zero, zero] ++ concatMap
-                    (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
-                    ([1..16] :: [Int])
-                pufferPermutedObservation =
-                  [zero, zero] ++ concatMap
-                    (\point -> [Learner.fixedRatio point 16, zero, zero, zero])
-                    ([16,15..1] :: [Int])
-                pufferEncoding observation =
-                  Learner.pufferMinimalEncoder
-                    pufferParams pufferNoise observation 2
-                pufferEncoderCotangent =
-                  Learner.pufferEncoderCotangents
-                    pufferParams pufferNoise pufferObservation 2 0
-            assertEqual "Puffer D=66 matrix weight order"
-              (Learner.networkMatrixSlots pufferShape) [96, 32, 6, 12]
-            assertEqual "Puffer D=66 sparse mask groups"
-              (Learner.networkMaskSlots pufferShape) [96, 32, 6, 4, 4, 4]
-            assertEqual "Puffer D=66 matrix fan-ins"
-              (Learner.networkMatrixFanIns pufferShape) [6, 16, 2, 2]
-            assertEqual "Puffer D=66 encoder weight offset"
-              (Learner.networkDecoderOffset pufferShape) 128
-            assertEqual "Puffer D=66 recurrent weight offset"
-              (Learner.networkRecurrentOffset pufferShape 0) 134
-            assertEqual "Puffer D=66 total weight count"
-              (Learner.networkWeightCount pufferShape) 146
-            assertEqual "Puffer D=66 noise vector follows matrix order"
-              (length (Learner.modelNoiseVector 0 0 0 0 0 pufferShape)) 146
-            assertEqual "Puffer entity encoder is shared across point entities"
-              (pufferEncoding pufferObservation) [one, zero]
-            assertEqual "Puffer entity max-pool is point-permutation invariant"
-              (pufferEncoding pufferPermutedObservation)
-              (pufferEncoding pufferObservation)
-            assertEqual "Puffer entity encoder backprop reaches winning first-layer weight"
-              (pufferEncoderCotangent !! 4) one
-            assertEqual "Puffer entity encoder backprop reaches winning second-layer weight"
-              (pufferEncoderCotangent !! 192) one
-
-            let shape = Learner.MkNetworkShape 3 2 2 4
-                quarter = Learner.fixedRatio 1 4
-                negativeHalf = Learner.fixedRatio (-1) 2
-                threeQuarters = Learner.fixedRatio 3 4
-                minusThreeQuarters = Learner.fixedRatio (-3) 4
-                half = Learner.fixedRatio 1 2
-                eighth = Learner.fixedRatio 1 8
-                tenth = Learner.fixedRatio 1 10
-                fifth = Learner.fixedRatio 1 5
-            assertEqual "D=3,H=2,L=2,A=4 matrix weight count"
-              (Learner.networkWeightCount shape) 38
-
-            case Learner.initModel shape Learner.champHyper 123 of
-              Learner.SparseInitReady model -> do
-                case Learner.stepModelRaw Learner.champHyper model
-                  7 11 0 0 0 [quarter, negativeHalf, threeQuarters] tenth False of
-                  Learner.ModelStepReady afterFirst -> do
-                    assertEqual "first action is in configured range"
-                      (Learner.modelAction afterFirst < 4) True
-                    case Learner.stepModelRaw Learner.champHyper afterFirst
-                      7 11 0 1 0 [minusThreeQuarters, half, eighth] fifth False False of
-                      Learner.ModelStepReady afterSecond ->
-                        assertEqual "second action is in configured range"
-                          (Learner.modelAction afterSecond < 4) True
-                      Learner.ModelStepObservationSizeMismatch expected actual ->
-                        error ("second frame size mismatch: " ++ show expected ++ "/" ++ show actual)
-                  Learner.ModelStepObservationSizeMismatch expected actual ->
-                    error ("first frame size mismatch: " ++ show expected ++ "/" ++ show actual)
-
-                case Learner.stepModelRaw Learner.champHyper model
-                  7 11 0 0 0 [zero] tenth False of
-                  Learner.ModelStepObservationSizeMismatch expected actual -> do
-                    assertEqual "reported expected observation width" expected 3
-                    assertEqual "reported actual observation width" actual 1
-                  Learner.ModelStepReady _ ->
-                    error "wrong-width observation was accepted"
-
-              Learner.SparseInitInvalidShape ->
-                error "positive network shape was rejected"
-              Learner.SparseInitMaskUnavailable total retained ->
-                error ("SparseInit mask unavailable: " ++ show total ++ "/" ++ show retained)
-
-            putStrLn "Philox, lazy-noise, and dimension-generic MinGRU checks passed."
-          
-          HS
-          ghc -fforce-recomp -i./build/agda2hs -odir build/ghc -hidir build/ghc -x hs "$runtime_source" -o build/runtime-checks
-          ./build/runtime-checks
-          BASH
-
+          path.write_text(source[:start] + marker + source[end:])
+          PY
+          probe_log="$RUNNER_TEMP/derive-bend-entry.log"
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
+            set +e
+            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \\
+              agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
+            status=$?
+            set -e
+            cat "$2"
+            if grep -Fq "PROBE: entered deriveBend" "$2"; then
+              echo "PROBE_RESULT=entered_deriveBend"
+              exit 10
+            fi
+            echo "PROBE_RESULT=did_not_reach_deriveBend status=$status"
+            if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
+          ' probe "$frontend_dir" "$probe_log"
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
