@@ -36,7 +36,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Probe closure walk before root collection
+      - name: Probe root collectors before rewrite validation
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -50,16 +50,16 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\n  collectAndCheck : Nat -> List Name -> List Name -> List Name -> TC (List Name)"
+          needle = "\n  checkRewriteList : List Name -> TC ⊤"
           if source.count(needle) != 1:
-              raise SystemExit("Expected unique root-collection boundary; refusing probe")
+              raise SystemExit("Expected unique rewrite-validation boundary; refusing probe")
           marker = (
-              "\n  probeBeforeRootCollection : Nat\n"
-              "  probeBeforeRootCollection = PROBE_BEFORE_ROOT_COLLECTION\n"
+              "\n  probeBeforeRewriteValidation : Nat\n"
+              "  probeBeforeRewriteValidation = PROBE_BEFORE_REWRITE_VALIDATION\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
-          probe_log="$RUNNER_TEMP/before-root-collection.log"
+          probe_log="$RUNNER_TEMP/before-rewrite-validation.log"
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             set +e
@@ -67,11 +67,11 @@ jobs:
             status=$?
             set -e
             cat "$2"
-            if grep -Fq "PROBE_BEFORE_ROOT_COLLECTION" "$2"; then
-              echo "PROBE_RESULT=checked_closure_walk"
+            if grep -Fq "PROBE_BEFORE_REWRITE_VALIDATION" "$2"; then
+              echo "PROBE_RESULT=checked_root_collectors"
               exit 10
             fi
-            echo "PROBE_RESULT=did_not_reach_root_collection_boundary status=$status"
+            echo "PROBE_RESULT=did_not_reach_rewrite_validation_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
       - name: Save Nix store (final step)
