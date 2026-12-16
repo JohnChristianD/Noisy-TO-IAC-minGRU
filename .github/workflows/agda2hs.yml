@@ -50,7 +50,7 @@ jobs:
           (
             cd "$frontend_dir"
             /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \
-              agda2hs --disable-backend --local-interfaces CanonicalLearnerMonolith.agda
+              agda2hs --disable-backend --no-write-interfaces CanonicalLearnerMonolith.agda
           )
           rm -rf "$frontend_dir"
           trap - EXIT
