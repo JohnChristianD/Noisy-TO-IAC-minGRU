@@ -36,7 +36,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Probe whether checking reaches deriveBend
+      - name: Probe learner declarations before ReflectionAudit
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -50,19 +50,16 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          start = source.index("  macro\n    deriveBend : Term -> TC ⊤\n")
-          end = source.index("\n\nopen ReflectionAudit public", start)
-          old = source[start:end]
-          if "validateCopyableDataTypes" not in old or "unify hole" not in old:
-              raise SystemExit("Unexpected deriveBend body; refusing to patch probe copy")
+          needle = "\\nmodule ReflectionAudit where"
+          if source.count(needle) != 1:
+              raise SystemExit("Expected exactly one ReflectionAudit boundary; refusing probe")
           marker = (
-              "  macro\n"
-              "    deriveBend : Term -> TC ⊤\n"
-              '    deriveBend _ = typeError (strErr "PROBE: entered deriveBend" ∷ [])'
+              "\\nprobeBeforeReflectionAudit : Nat\\n"
+              "probeBeforeReflectionAudit = PROBE_BEFORE_REFLECTION_AUDIT\\n"
           )
-          path.write_text(source[:start] + marker + source[end:])
+          path.write_text(source.replace(needle, marker + needle, 1))
           PY
-          probe_log="$RUNNER_TEMP/derive-bend-entry.log"
+          probe_log="$RUNNER_TEMP/before-reflection-audit.log"
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             set +e
@@ -70,11 +67,11 @@ jobs:
             status=$?
             set -e
             cat "$2"
-            if grep -Fq "PROBE: entered deriveBend" "$2"; then
-              echo "PROBE_RESULT=entered_deriveBend"
+            if grep -Fq "PROBE_BEFORE_REFLECTION_AUDIT" "$2"; then
+              echo "PROBE_RESULT=checked_pre_reflection_audit"
               exit 10
             fi
-            echo "PROBE_RESULT=did_not_reach_deriveBend status=$status"
+            echo "PROBE_RESULT=did_not_reach_reflection_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
       - name: Save Nix store (final step)
