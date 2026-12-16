@@ -20,6 +20,10 @@ jobs:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    env:
+      NIX_CONFIG: |
+        max-jobs = 1
+        cores = 1
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +45,7 @@ jobs:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           mkdir -p build/agda2hs build/ghc
-          nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
+          nix develop .#agda-ci -c bash -euo pipefail <<'BASH'
           agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
           agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
@@ -456,5 +460,5 @@ jobs:
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
-          primary-key: nix-${{ runner.os }}-agda2hs-${{ hashFiles('flake.nix', 'flake.lock') }}
+          primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           gc-max-store-size-linux: 12G
