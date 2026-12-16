@@ -38,7 +38,7 @@
           name = "ghc";
           runtimeInputs = [ ghc ];
           text = ''
-            exec ${ghc}/bin/ghc -O2 -fasm -XStrictData ${cpuFlags} "$@"
+            exec ${ghc}/bin/ghc -O2 -fasm ${cpuFlags} "$@"
           '';
         };
 
@@ -46,10 +46,31 @@
         agda2hs-upstream.packages.${system}.base-lib;
 
       toolFor = system:
-        (agda2hs-upstream.packages.${system}.agda2hs).withPackages {
-          pkgs = [ (baseLibFor system) ];
+        let
+          pkgs = pkgsFor system;
+          baseLib = baseLibFor system;
           ghc = ghcFor system;
-        };
+          # The pinned Agda2HS executable uses setNumCapabilities for -jN.
+          # Its upstream Cabal stanza only has -rtsopts, so build the actual
+          # compiler executable with -threaded before wrapping it.
+          compiler = agda2hs-upstream.lib.${system}.agda2hs-hs.overrideAttrs (old: {
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace agda2hs.cabal \
+                --replace-fail \
+                  'ghc-options:         -Werror -Werror=unused-imports -rtsopts' \
+                  'ghc-options:         -threaded -Werror -Werror=unused-imports -rtsopts'
+            '';
+          });
+          libraryFile = pkgs.writeText "agda2hs-libraries" "${baseLib}/base.agda-lib";
+        in pkgs.runCommand "agda2hs-threaded-${compiler.version}" {
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          passthru.unwrapped = compiler;
+        } ''
+          mkdir -p "$out/bin"
+          makeWrapper ${compiler}/bin/agda2hs "$out/bin/agda2hs" \
+            --add-flags "--with-compiler=${ghc}/bin/ghc" \
+            --add-flags "--library-file=${libraryFile}"
+        '';
 
       agda2hsCommand = system:
         let
