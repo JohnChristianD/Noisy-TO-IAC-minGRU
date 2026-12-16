@@ -36,7 +36,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Probe learner declarations before ReflectionAudit
+      - name: Probe first half of ReflectionAudit
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -50,16 +50,16 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\nmodule ReflectionAudit where"
+          needle = "\\n  mutual\\n    noOccIn : Name -> Term -> Bool"
           if source.count(needle) != 1:
-              raise SystemExit("Expected exactly one ReflectionAudit boundary; refusing probe")
+              raise SystemExit("Expected unique positivity-audit boundary; refusing probe")
           marker = (
-              "\nprobeBeforeReflectionAudit : Nat\n"
-              "probeBeforeReflectionAudit = PROBE_BEFORE_REFLECTION_AUDIT\n"
+              "\\n  probeBeforePositivity : Nat\\n"
+              "  probeBeforePositivity = PROBE_BEFORE_POSITIVITY\\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
-          probe_log="$RUNNER_TEMP/before-reflection-audit.log"
+          probe_log="$RUNNER_TEMP/before-positivity.log"
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             set +e
@@ -67,11 +67,11 @@ jobs:
             status=$?
             set -e
             cat "$2"
-            if grep -Fq "PROBE_BEFORE_REFLECTION_AUDIT" "$2"; then
-              echo "PROBE_RESULT=checked_pre_reflection_audit"
+            if grep -Fq "PROBE_BEFORE_POSITIVITY" "$2"; then
+              echo "PROBE_RESULT=checked_first_half_reflection_audit"
               exit 10
             fi
-            echo "PROBE_RESULT=did_not_reach_reflection_boundary status=$status"
+            echo "PROBE_RESULT=did_not_reach_positivity_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
       - name: Save Nix store (final step)
