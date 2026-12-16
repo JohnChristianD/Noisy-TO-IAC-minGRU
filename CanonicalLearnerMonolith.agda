@@ -7,6 +7,7 @@
 --no-projection-like
 --no-fast-reduce
 --sized-types
+--no-eta-equality
 #-}
 
 module CanonicalLearnerMonolith where
