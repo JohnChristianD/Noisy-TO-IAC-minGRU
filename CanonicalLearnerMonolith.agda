@@ -1314,10 +1314,7 @@ word32Odd : Nat -> Bool
 word32Odd value = mod value 2 == 1
 
 xorBit32 : Bool -> Bool -> Bool
-xorBit32 False False = False
-xorBit32 False True = True
-xorBit32 True False = True
-xorBit32 True True = False
+xorBit32 left right = if left then not right else right
 
 xorWord32Step32 :
   Nat × (Nat × (Nat × Nat)) ->
@@ -1735,13 +1732,10 @@ networkSumNat (value ∷ values) =
   value + networkSumNat values
 
 networkMaxNat : Nat -> Nat -> Nat
-networkMaxNat left right =
-  if natLeBool left right then right else left
+networkMaxNat left right = if left < right then right else left
 
 networkPufferMinimalShape : NetworkShape -> Bool
-networkPufferMinimalShape shape =
-  natLeBool 66 (networkObservationDim shape) &&
-  natLeBool (networkObservationDim shape) 66
+networkPufferMinimalShape shape = networkObservationDim shape == 66
 
 networkEncoderSlots : NetworkShape -> Nat
 networkEncoderSlots shape =
@@ -3356,38 +3350,9 @@ initialParamStates _ _ = []
 
 {-# COMPILE AGDA2HS initialParamStates #-}
 
--- A structural pass computes exact quotient and remainder by twenty.
-divMod20Step : Bool → Nat → Nat → Nat → Nat × Nat
-divMod20Step True quotientForIncrement _ _ =
-  suc quotientForIncrement , zero
-divMod20Step False _ quotientForKeep remainderForNext =
-  quotientForKeep , suc remainderForNext
-
-{-# COMPILE AGDA2HS divMod20Step #-}
-
-divMod20FromRange :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count → Nat → Nat → Nat × Nat
-divMod20FromRange NatRangeDone quotient remainder = quotient , remainder
-divMod20FromRange (NatRangeYield remaining) quotient remainder =
-  split2 dupNat quotient (λ quotientForIncrement quotientForKeep →
-    split2 dupNat remainder (λ remainderForTest remainderForNext →
-      withPair
-        (divMod20Step (remainderForTest == 19)
-          quotientForIncrement quotientForKeep remainderForNext)
-        (λ nextQuotient nextRemainder →
-          divMod20FromRange (remaining .force)
-            nextQuotient nextRemainder)))
-
-divMod20From : Nat → Nat → Nat → Nat × Nat
-divMod20From count quotient remainder =
-  divMod20FromRange (natRange count) quotient remainder
-
-{-# COMPILE AGDA2HS divMod20FromRange #-}
-{-# COMPILE AGDA2HS divMod20From #-}
-
+-- SparseInit needs only the native Euclidean quotient/remainder pair.
 divMod20 : Nat -> Nat × Nat
-divMod20 n = divMod20From n zero zero
+divMod20 n = divMod n 20
 
 {-# COMPILE AGDA2HS divMod20 #-}
 
@@ -3577,9 +3542,7 @@ sparseNetworkMaskBuild seed shape =
   sparseNetworkMaskBuildFrom seed zero (networkMaskBudgets shape)
 
 appendMaskBits : List Bool -> List Bool -> List Bool
-appendMaskBits [] right = right
-appendMaskBits (bit ∷ left) right =
-  bit ∷ appendMaskBits left right
+appendMaskBits = appendList
 
 sparseNetworkMaskBits : SparseNetworkMask -> List Bool
 sparseNetworkMaskBits (MkSparseNetworkMask []) = []
@@ -3952,13 +3915,13 @@ stepModelNonterminal :
 stepModelNonterminal h
   (MkModel shape params history previousActionGap qOld hasPending previousAction)
   key0 key1 episode stepIndex noiseSite observation reward =
-  if listLengthNat observation == networkObservationDim shape then
-    stepModelNonterminalAfterModel h key0 key1 episode stepIndex
-      noiseSite observation reward shape params history
-      previousActionGap qOld hasPending previousAction
-  else
-    ModelStepObservationSizeMismatch
-      (networkObservationDim shape) (listLengthNat observation)
+  let expected = networkObservationDim shape
+      actual = listLengthNat observation
+  in if actual == expected then
+       stepModelNonterminalAfterModel h key0 key1 episode stepIndex
+         noiseSite observation reward shape params history
+         previousActionGap qOld hasPending previousAction
+     else ModelStepObservationSizeMismatch expected actual
 
 {-# COMPILE AGDA2HS stepModelNonterminal #-}
 
