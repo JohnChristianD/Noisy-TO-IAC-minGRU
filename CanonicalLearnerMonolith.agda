@@ -512,6 +512,13 @@ module Metatheory where
 
   {-# BUILTIN REWRITE _↦_ #-}
 
+  postulate
+    S : Set
+    F : Set → Set → Set
+    G : (Set → Set) → Set → Set → Set
+    rewF : (A : Set) → F A A ≡ S
+    rewG : (A : Set → Set) (X Y : Set) → G A X Y ≡ F (A X) (A Y)
+  {-# REWRITE rewF rewG #-}
 
   postulate
     qStep : Nat -> Nat -> Nat -> StepRes
