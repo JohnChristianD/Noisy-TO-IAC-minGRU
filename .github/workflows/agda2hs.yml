@@ -19,7 +19,7 @@ jobs:
   check:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -41,8 +41,15 @@ jobs:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           mkdir -p build/agda2hs build/ghc
+          echo "HOST_NIX_DEVELOP_START $(date -u +%FT%TZ)"
           nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
-          timeout -s INT -k 15s 600s agda2hs +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          echo "NIX_SHELL_ENTERED $(date -u +%FT%TZ)"
+          set +e
+          timeout --verbose -s INT -k 15s 600s agda2hs +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          agda_status=$?
+          echo "AGDA2HS_EXIT status=$agda_status at $(date -u +%FT%TZ)"
+          set -e
+          if [ "$agda_status" -ne 0 ]; then exit "$agda_status"; fi
           agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
           trap 'rm -f "$runtime_source"' EXIT
