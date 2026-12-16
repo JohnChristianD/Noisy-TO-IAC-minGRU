@@ -4038,10 +4038,9 @@ record BendCertificate : Set where
 
 learnerBendManifest : BendManifest
 learnerBendManifest = record
-  { runtimeRoots =
+  { -- DIAGNOSTIC ONLY: isolate the initModel runtime closure.
+    runtimeRoots =
       quote initModel
-      ∷ quote stepModelConnectedCRN
-      ∷ quote modelAction
       ∷ []
   ; reusableDataTypes =
       -- Immutable Data values are reusable; type parameters must also be Data.
@@ -4074,10 +4073,8 @@ learnerBendManifest = record
       ∷ quote MinGruLayerCache
       ∷ quote MinGruFrameCache
       ∷ []
-  ; cotangentRoots =
-      quote minGruSequenceCotangents
-      ∷ quote pufferEncoderCotangents
-      ∷ []
+  ; -- DIAGNOSTIC ONLY: omit cotangent roots for this run.
+    cotangentRoots = []
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.iFloatingDouble
