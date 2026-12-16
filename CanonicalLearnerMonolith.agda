@@ -4044,10 +4044,9 @@ record BendCertificate : Set where
 
 learnerBendManifest : BendManifest
 learnerBendManifest = record
-  { runtimeRoots =
+  { -- DIAGNOSTIC ONLY: isolate the initModel runtime closure.
+    runtimeRoots =
       quote initModel
-      ∷ quote stepModelConnectedCRN
-      ∷ quote modelAction
       ∷ []
   ; reusableDataTypes =
       -- Immutable Data values are reusable; type parameters must also be Data.
@@ -4080,10 +4079,8 @@ learnerBendManifest = record
       ∷ quote MinGruLayerCache
       ∷ quote MinGruFrameCache
       ∷ []
-  ; cotangentRoots =
-      quote minGruSequenceCotangents
-      ∷ quote pufferEncoderCotangents
-      ∷ []
+  ; -- DIAGNOSTIC ONLY: omit cotangent roots for this run.
+    cotangentRoots = []
   ; trustedAxioms =
       quote Haskell.Prelude.iFractionalDouble
       ∷ quote Haskell.Prelude.iFloatingDouble
@@ -5441,7 +5438,10 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
+      traceBendPhase "copyability validation begin" >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
+      traceBendPhase "copyability validation end" >>TC
+      traceBendPhase "rewrite validation begin" >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->

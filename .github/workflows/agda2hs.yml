@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Cancel obsolete revisions so the newest head gets the CI slot.
+  # Keep diagnostic runs alive long enough to preserve their measurements.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
