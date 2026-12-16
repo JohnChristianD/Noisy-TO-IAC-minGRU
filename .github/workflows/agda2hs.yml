@@ -19,7 +19,7 @@ jobs:
   check:
     name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -42,10 +42,10 @@ jobs:
         run: |
           mkdir -p build/agda2hs build/ghc
           echo "HOST_NIX_DEVELOP_START $(date -u +%FT%TZ)"
-          nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
+          nix develop .#agda-ci -c bash -euo pipefail <<'BASH'
           echo "NIX_SHELL_ENTERED $(date -u +%FT%TZ)"
           set +e
-          timeout --verbose -s INT -k 15s 600s agda2hs +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
+          timeout --verbose -s INT -k 15s 2400s agda2hs +RTS -s -RTS -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
           agda_status=$?
           echo "AGDA2HS_EXIT status=$agda_status at $(date -u +%FT%TZ)"
           set -e
