@@ -42,7 +42,22 @@ jobs:
         run: |
           mkdir -p build/agda2hs build/ghc
           nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
-          timeout --verbose -s INT -k 15s 900s agda2hs -j2 --profile=definitions CanonicalLearnerMonolith.agda -o build/agda2hs
+          # Isolate Agda front-end checking and the deriveBend reflection macro
+          # from Agda2HS code generation. The copied source has its own interface cache.
+          frontend_dir="$(mktemp -d)"
+          trap 'rm -rf "$frontend_dir"' EXIT
+          cp CanonicalLearnerMonolith.agda .agda-lib "$frontend_dir/"
+          (
+            cd "$frontend_dir"
+            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \
+              agda2hs --disable-backend --local-interfaces CanonicalLearnerMonolith.agda
+          )
+          rm -rf "$frontend_dir"
+          trap - EXIT
+
+          # Run the real backend path only after the isolated front-end check passes.
+          /usr/bin/time -v timeout --verbose -s INT -k 15s 900s \
+            agda2hs -j2 CanonicalLearnerMonolith.agda -o build/agda2hs
           agda2hs -j2 --disable-backend TheoremsMonolith.agda
           runtime_source="$(mktemp)"
           trap 'rm -f "$runtime_source"' EXIT
