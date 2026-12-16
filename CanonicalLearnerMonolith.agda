@@ -3989,6 +3989,12 @@ stepModelConnected _ h key0 key1 episode stepIndex noiseSite
   stepModelRaw h model key0 key1 episode stepIndex noiseSite
     observation reward terminal
 
+stepModelConnectedCRN :
+  (@0 semantics : CanonicalLearnerSemantics) ->
+  Hyper ->
+  Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int ->
+  Bool -> Model -> ModelStepResult
 stepModelConnectedCRN = stepModelConnected
 
 {-# COMPILE AGDA2HS stepModelConnected #-}
@@ -5404,15 +5410,6 @@ module ReflectionAudit where
     The original root certificate pass reflected each root a second time.
     auditRefs still checks the identical transitive closure and cycle edges.
   -}
-  traceBendPhase : ReflString -> TC ⊤
-  traceBendPhase phase =
-    Refl.debugPrint "deriveBend.phase" 1 (strErr phase ∷ [])
-
-  traceBendRoot : ReflString -> Name -> TC ⊤
-  traceBendRoot phase fn =
-    Refl.debugPrint "deriveBend.root" 1
-      (strErr phase ∷ strErr (primShowQName fn) ∷ [])
-
   collectAndCheckRoots :
     Nat -> List Name -> List Name -> List Name ->
     TC (List Name × List BendFunctionCertificate)
@@ -5420,15 +5417,11 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
   collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
-    traceBendRoot "auditSingleFn begin: " fn >>TC
     auditSingleFn wl fn >>=TC \ (occs , refs) ->
-      traceBendRoot "auditSingleFn end: " fn >>TC
-      traceBendRoot "closure traversal begin: " fn >>TC
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
        else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
       >>=TC \ seen′ ->
-        traceBendRoot "closure traversal end: " fn >>TC
         collectAndCheckRoots fuel wl seen′ roots >>=TC \ (closure , certificates) ->
           returnTC
             ( closure
@@ -5450,27 +5443,20 @@ module ReflectionAudit where
       traceBendPhase "copyability validation end" >>TC
       traceBendPhase "rewrite validation begin" >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
-      traceBendPhase "rewrite validation end" >>TC
-      traceBendPhase "runtime closure begin" >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
-        traceBendPhase "runtime closure end" >>TC
-        traceBendPhase "cotangent closure begin" >>TC
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
-          traceBendPhase "cotangent closure end" >>TC
-          traceBendPhase "certificate quotation begin" >>TC
-          quoteTC roots >>=TC \ qRoots ->
-          quoteTC closure >>=TC \ qClosure ->
-          quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
-          quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
-          quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
-            traceBendPhase "certificate unification begin" >>TC
-            unify hole
-              (con (quote mkBendCertificate)
-                (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
-                 arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
-                 arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
-                 arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
-                 arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
+        quoteTC roots >>=TC \ qRoots ->
+        quoteTC closure >>=TC \ qClosure ->
+        quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
+        quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
+        quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
+          unify hole
+            (con (quote mkBendCertificate)
+              (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
+               arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
+               arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
+               arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
+               arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
 open ReflectionAudit public
 
