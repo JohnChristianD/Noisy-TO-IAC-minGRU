@@ -3989,6 +3989,12 @@ stepModelConnected _ h key0 key1 episode stepIndex noiseSite
   stepModelRaw h model key0 key1 episode stepIndex noiseSite
     observation reward terminal
 
+stepModelConnectedCRN :
+  (@0 semantics : CanonicalLearnerSemantics) ->
+  Hyper ->
+  Int -> Int -> Nat -> Nat -> Nat ->
+  List Int -> Int ->
+  Bool -> Model -> ModelStepResult
 stepModelConnectedCRN = stepModelConnected
 
 {-# COMPILE AGDA2HS stepModelConnected #-}
