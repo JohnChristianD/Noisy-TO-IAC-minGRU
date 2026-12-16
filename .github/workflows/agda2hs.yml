@@ -50,12 +50,12 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\\n  mutual\\n    noOccIn : Name -> Term -> Bool"
+          needle = "\n  mutual\n    noOccIn : Name -> Term -> Bool"
           if source.count(needle) != 1:
               raise SystemExit("Expected unique positivity-audit boundary; refusing probe")
           marker = (
-              "\\n  probeBeforePositivity : Nat\\n"
-              "  probeBeforePositivity = PROBE_BEFORE_POSITIVITY\\n"
+              "\n  probeBeforePositivity : Nat\n"
+              "  probeBeforePositivity = PROBE_BEFORE_POSITIVITY\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
