@@ -2748,10 +2748,11 @@ minGruForwardUnits
              let output =
                    fixedAdd (fixedMul highwayForState nextForOutput)
                      (fixedMul (fixedSub fixedOne highwayForInput) input)
-                 (nextStates , outputs) =
-                   minGruForwardUnits previousStates inputs candidatePres
-                     gatePres highwayPres
-             in (nextForState ∷ nextStates , output ∷ outputs))))
+             in withPair
+                  (minGruForwardUnits previousStates inputs candidatePres
+                    gatePres highwayPres)
+                  (λ nextStates outputs →
+                    (nextForState ∷ nextStates , output ∷ outputs))))
 minGruForwardUnits _ _ _ _ _ = [] , []
 
 {-# COMPILE AGDA2HS minGruForwardUnits #-}
