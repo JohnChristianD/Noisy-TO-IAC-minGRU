@@ -1371,11 +1371,13 @@ philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
   split2 dupNat round (\ round0 round1 ->
     let roundKey0 = word32 (word32Nat key0 + 2654435769 * round0)
         roundKey1 = word32 (word32Nat key1 + 3144134277 * round1)
-        (hi0 , lo0) = philoxMulHiLo32 c0 (word32 3528531795)
-        (hi1 , lo1) = philoxMulHiLo32 c2 (word32 3449720151)
-    in (xorWord32 (xorWord32 hi1 c1) roundKey0 ,
-        (lo1 ,
-          (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))
+    in case philoxMulHiLo32 c0 (word32 3528531795) of λ where
+      (hi0 , lo0) →
+        case philoxMulHiLo32 c2 (word32 3449720151) of λ where
+          (hi1 , lo1) →
+            (xorWord32 (xorWord32 hi1 c1) roundKey0 ,
+             (lo1 ,
+               (xorWord32 (xorWord32 hi0 c3) roundKey1 , lo0))))
 
 -- Philox4x32-10 has a fixed ten-round schedule; compose rounds directly.
 philoxRounds10 :
@@ -2477,11 +2479,11 @@ linearBackwardRows _ _ _ _ _ _ [] inputGradient parameterGradient =
   inputGradient , parameterGradient
 linearBackwardRows params noise offset inputWidth outputRow input
   (outputGradient ∷ outputGradients) inputGradient parameterGradient =
-  let (nextInputGradient , nextParameterGradient) =
-        linearBackwardInputs params noise offset inputWidth outputRow zero
-          input outputGradient inputGradient parameterGradient
-  in linearBackwardRows params noise offset inputWidth (suc outputRow)
-       input outputGradients nextInputGradient nextParameterGradient
+  case linearBackwardInputs params noise offset inputWidth outputRow zero
+      input outputGradient inputGradient parameterGradient of λ where
+    (nextInputGradient , nextParameterGradient) →
+      linearBackwardRows params noise offset inputWidth (suc outputRow)
+        input outputGradients nextInputGradient nextParameterGradient
 
 linearBackward :
   List ParamState -> List Int -> Nat -> Nat -> Nat ->
@@ -2506,8 +2508,8 @@ splitAtNatAffineRange :
 splitAtNatAffineRange NatRangeDone values = [] , values
 splitAtNatAffineRange (NatRangeYield remaining) [] = [] , []
 splitAtNatAffineRange (NatRangeYield remaining) (value ∷ values) =
-  let (front , back) = splitAtNatAffineRange (remaining .force) values
-  in (value ∷ front , back)
+  case splitAtNatAffineRange (remaining .force) values of λ where
+    (front , back) → (value ∷ front , back)
 
 splitAtNatAffineFrom : Nat → List Int → List Int × List Int
 splitAtNatAffineFrom width values =
@@ -2522,9 +2524,11 @@ splitAtNatAffine = splitAtNatAffineFrom
 
 splitTriple : Nat -> List Int -> List Int × (List Int × List Int)
 splitTriple width values =
-  let (candidates , rest) = splitAtNatAffine width values
-      (gates , highways) = splitAtNatAffine width rest
-  in (candidates , (gates , highways))
+  case splitAtNatAffine width values of λ where
+    (candidates , rest) →
+      case splitAtNatAffine width rest of λ where
+        (gates , highways) →
+          (candidates , (gates , highways))
 
 {-# COMPILE AGDA2HS splitTriple #-}
 
@@ -2570,10 +2574,10 @@ poolFeatureFrom _ [] _ best bestIndex = best , bestIndex
 poolFeatureFrom feature
   (MkPufferEntityCache _ _ output ∷ entities)
   index best bestIndex =
-  let (nextBest , nextBestIndex) =
-        pufferPoolSelect best bestIndex
-          (listAtFixed feature fixedZero output) index
-  in poolFeatureFrom feature entities (suc index) nextBest nextBestIndex
+  case pufferPoolSelect best bestIndex
+      (listAtFixed feature fixedZero output) index of λ where
+    (nextBest , nextBestIndex) →
+      poolFeatureFrom feature entities (suc index) nextBest nextBestIndex
 
 poolFeature : Nat -> List PufferEntityCache -> Int × Nat
 poolFeature _ [] = fixedZero , zero
@@ -2587,10 +2591,11 @@ poolFeaturesFromRange :
   NatRangeStream count → List PufferEntityCache → List Int × List Nat
 poolFeaturesFromRange feature NatRangeDone entities = [] , []
 poolFeaturesFromRange feature (NatRangeYield remaining) entities =
-  let (value , winner) = poolFeature feature entities
-      (values , winners) =
-        poolFeaturesFromRange (suc feature) (remaining .force) entities
-  in (value ∷ values , winner ∷ winners)
+  case poolFeature feature entities of λ where
+    (value , winner) →
+      case poolFeaturesFromRange (suc feature) (remaining .force) entities of λ where
+        (values , winners) →
+          (value ∷ values , winner ∷ winners)
 
 poolFeaturesFrom :
   Nat → Nat → List PufferEntityCache → List Int × List Nat
@@ -2610,9 +2615,8 @@ pufferEncoderForward :
 pufferEncoderForward params shape noise observation =
   let entities = pufferEntityCaches params noise
         (networkHiddenDim shape) (pufferEntityInputs observation)
-      (output , winners) =
-        poolFeaturesFrom zero (networkHiddenDim shape) entities
-  in (output , PufferEncoderCache entities winners)
+  in case poolFeaturesFrom zero (networkHiddenDim shape) entities of λ where
+    (output , winners) → (output , PufferEncoderCache entities winners)
 
 encoderForward :
   List ParamState -> NetworkShape -> List Int -> List Int ->
@@ -2645,14 +2649,14 @@ pufferEntityBackward :
   PufferEntityCache -> List Int -> List Int
 pufferEntityBackward params noise entityIndex winners outputGradient
   (MkPufferEntityCache input hiddenValues _) parameterGradient =
-  let (hiddenGradient , secondGradient) =
-        linearBackward params noise 96 16 zero hiddenValues
-          (poolEntityGradient entityIndex winners outputGradient)
-          (listZerosFixed (listLengthNat hiddenValues)) parameterGradient
-      reluGradient = reluBackward hiddenValues hiddenGradient
-  in snd
-    (linearBackward params noise zero 6 zero input reluGradient
-      (listZerosFixed (listLengthNat input)) secondGradient)
+  case linearBackward params noise 96 16 zero hiddenValues
+      (poolEntityGradient entityIndex winners outputGradient)
+      (listZerosFixed (listLengthNat hiddenValues)) parameterGradient of λ where
+    (hiddenGradient , secondGradient) →
+      let reluGradient = reluBackward hiddenValues hiddenGradient
+      in snd
+        (linearBackward params noise zero 6 zero input reluGradient
+          (listZerosFixed (listLengthNat input)) secondGradient)
 
 pufferEntitiesBackward :
   List ParamState -> List Int -> Nat -> List Nat -> List Int ->
@@ -2706,10 +2710,11 @@ pufferEncoderCotangents :
   List ParamState -> List Int -> List Int -> Nat -> Nat -> List Int
 pufferEncoderCotangents params noise observation hiddenWidth feature =
   let shape = MkNetworkShape 66 hiddenWidth zero zero
-      (_ , cache) = encoderForward params shape noise observation
-  in encoderBackward params shape noise cache
-       (basisCotangent hiddenWidth feature)
-       (listZerosFixed (listLengthNat params))
+  in case encoderForward params shape noise observation of λ where
+    (_ , cache) →
+      encoderBackward params shape noise cache
+        (basisCotangent hiddenWidth feature)
+        (listZerosFixed (listLengthNat params))
 
 {-# COMPILE AGDA2HS pufferEntityInputsFrom #-}
 {-# COMPILE AGDA2HS pufferEntityInputs #-}
@@ -2869,8 +2874,8 @@ splitLastMinGruFrame :
 splitLastMinGruFrame [] = [] , MkMinGruFrame [] []
 splitLastMinGruFrame (frame ∷ []) = [] , frame
 splitLastMinGruFrame (frame ∷ frames) =
-  let (prefix , lastFrame) = splitLastMinGruFrame frames
-  in (frame ∷ prefix , lastFrame)
+  case splitLastMinGruFrame frames of λ where
+    (prefix , lastFrame) → (frame ∷ prefix , lastFrame)
 
 reverseMinGruListFrom : ∀ {a : Set} -> List a -> List a -> List a
 reverseMinGruListFrom [] reversed = reversed
@@ -2902,10 +2907,11 @@ minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame ->
   Nat -> Nat -> List Int
 minGruSequenceQValues params shape frames firstAction actionCount =
-  let (_ , (_ , output)) =
-        minGruSequenceFrom params shape (minGruInitialStates shape) frames
-      (_ , MkMinGruFrame _ noise) = splitLastMinGruFrame frames
-  in minGruDecodeActions params shape noise output firstAction actionCount
+  case minGruSequenceFrom params shape (minGruInitialStates shape) frames of λ where
+    (_ , (_ , output)) →
+      case splitLastMinGruFrame frames of λ where
+        (_ , MkMinGruFrame _ noise) →
+          minGruDecodeActions params shape noise output firstAction actionCount
 
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
@@ -3063,14 +3069,14 @@ minGruBackwardLayers :
   List (List Int) × (List Int × List Int)
 minGruBackwardLayers params shape noise layerCaches stateGradients
   outputGradient parameterGradient =
-  let (reversedPreviousStateGradients ,
-       (encoderGradient , finalParameterGradient)) =
-        minGruBackwardLayersFrom params shape noise
-          (reverseMinGruList layerCaches)
-          (reverseMinGruList stateGradients)
-          outputGradient parameterGradient
-  in (reverseMinGruList reversedPreviousStateGradients ,
-      (encoderGradient , finalParameterGradient))
+  case minGruBackwardLayersFrom params shape noise
+      (reverseMinGruList layerCaches)
+      (reverseMinGruList stateGradients)
+      outputGradient parameterGradient of λ where
+    (reversedPreviousStateGradients ,
+     (encoderGradient , finalParameterGradient)) →
+      (reverseMinGruList reversedPreviousStateGradients ,
+       (encoderGradient , finalParameterGradient))
 
 minGruFrameBackwardAfterLayers :
   List ParamState -> NetworkShape -> List Int -> EncoderCache ->
@@ -3109,11 +3115,11 @@ minGruBackwardFramesFrom _ _ [] stateGradients _ parameterGradient =
   stateGradients , parameterGradient
 minGruBackwardFramesFrom params shape (cache ∷ caches)
   stateGradients outputGradient parameterGradient =
-  let (previousStateGradients , nextParameterGradient) =
-        minGruFrameBackward params shape cache stateGradients outputGradient
-          parameterGradient
-  in minGruBackwardFramesFrom params shape caches previousStateGradients
-       (listZerosFixed (networkHiddenDim shape)) nextParameterGradient
+  case minGruFrameBackward params shape cache stateGradients outputGradient
+      parameterGradient of λ where
+    (previousStateGradients , nextParameterGradient) →
+      minGruBackwardFramesFrom params shape caches previousStateGradients
+        (listZerosFixed (networkHiddenDim shape)) nextParameterGradient
 
 minGruBackwardFrames :
   List ParamState -> NetworkShape -> List MinGruFrameCache ->
@@ -3865,9 +3871,10 @@ stepModelNonterminalAfterModel :
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
   observation reward shape params history previousActionGap qOld
   hasPending previousAction =
-  stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-    observation reward shape params history previousActionGap qOld
-    hasPending previousAction (tau h)
+  withHyper h (λ _ _ tau _ _ _ _ _ _ ->
+    stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+      observation reward shape params history previousActionGap qOld
+      hasPending previousAction tau)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
