@@ -1627,20 +1627,16 @@ withNetworkShape (MkNetworkShape observation hiddenWidth layers actions) k =
 {-# COMPILE AGDA2HS withNetworkShape #-}
 
 networkObservationDim : NetworkShape -> Nat
-networkObservationDim shape =
-  withNetworkShape shape (λ observation _ _ _ -> observation)
+networkObservationDim = observationDim
 
 networkHiddenDim : NetworkShape -> Nat
-networkHiddenDim shape =
-  withNetworkShape shape (λ _ hiddenWidth _ _ -> hiddenWidth)
+networkHiddenDim = hiddenDim
 
 networkRecurrentLayers : NetworkShape -> Nat
-networkRecurrentLayers shape =
-  withNetworkShape shape (λ _ _ layers _ -> layers)
+networkRecurrentLayers = recurrentLayers
 
 networkActionCount : NetworkShape -> Nat
-networkActionCount shape =
-  withNetworkShape shape (λ _ _ _ actions -> actions)
+networkActionCount = actionCount
 
 networkShapeValid : NetworkShape -> Bool
 networkShapeValid shape =
@@ -3666,13 +3662,13 @@ finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
   then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ _ noiseScale _ ->
+       then
          let meanMask = sparseNetworkParameterBits mask
              sigmaMask = sparseNetworkSigmaParameterBits mask
              means = applySparseMask meanMask (networkMeanValues seed shape)
-             sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
+             sigmas = applySparseMask sigmaMask (networkSigmaValues (noiseScale h) shape)
              params = initialParamStates means sigmas
-         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0))
+         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0)
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
@@ -3868,10 +3864,9 @@ stepModelNonterminalAfterModel :
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
   observation reward shape params history previousActionGap qOld
   hasPending previousAction =
-  withHyper h (λ _ _ tau _ _ _ _ _ _ ->
-    stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward shape params history previousActionGap qOld
-      hasPending previousAction tau)
+  stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+    observation reward shape params history previousActionGap qOld
+    hasPending previousAction (tau h)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
