@@ -1988,9 +1988,9 @@ normalMarsagliaPolar :
 normalMarsagliaPolar key0 key1 episode stepIndex site sampleIndex =
   let pairIndex = word32Half sampleIndex
       useSecond = word32Odd sampleIndex
-  in withPair
-       (normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex)
-       (λ first second -> if useSecond then second else first)
+  let (first , second) =
+        normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex
+  in if useSecond then second else first
 
 signedSqrtNormal : Int -> Int
 signedSqrtNormal x =
@@ -2752,11 +2752,10 @@ minGruForwardUnits
              let output =
                    fixedAdd (fixedMul highwayForState nextForOutput)
                      (fixedMul (fixedSub fixedOne highwayForInput) input)
-             in withPair
-                  (minGruForwardUnits previousStates inputs candidatePres
-                    gatePres highwayPres)
-                  (λ nextStates outputs →
-                    (nextForState ∷ nextStates , output ∷ outputs))))
+                 (nextStates , outputs) =
+                   minGruForwardUnits previousStates inputs candidatePres
+                     gatePres highwayPres
+             in (nextForState ∷ nextStates , output ∷ outputs))))
 minGruForwardUnits _ _ _ _ _ = [] , []
 
 {-# COMPILE AGDA2HS minGruForwardUnits #-}
@@ -2873,8 +2872,8 @@ splitLastMinGruFrame :
 splitLastMinGruFrame [] = [] , MkMinGruFrame [] []
 splitLastMinGruFrame (frame ∷ []) = [] , frame
 splitLastMinGruFrame (frame ∷ frames) =
-  withPair (splitLastMinGruFrame frames)
-    (λ prefix lastFrame -> (frame ∷ prefix , lastFrame))
+  let (prefix , lastFrame) = splitLastMinGruFrame frames
+  in (frame ∷ prefix , lastFrame)
 
 reverseMinGruListFrom : ∀ {a : Set} -> List a -> List a -> List a
 reverseMinGruListFrom [] reversed = reversed
