@@ -3663,13 +3663,13 @@ finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
   then if sparseNetworkRetainedCount mask == retained
-       then
+       then withHyper h (λ _ _ _ _ _ _ _ noiseScale _ ->
          let meanMask = sparseNetworkParameterBits mask
              sigmaMask = sparseNetworkSigmaParameterBits mask
              means = applySparseMask meanMask (networkMeanValues seed shape)
-             sigmas = applySparseMask sigmaMask (networkSigmaValues (noiseScale h) shape)
+             sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
              params = initialParamStates means sigmas
-         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0)
+         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0))
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
