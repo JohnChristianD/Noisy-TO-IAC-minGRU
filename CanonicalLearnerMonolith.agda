@@ -1984,9 +1984,9 @@ normalMarsagliaPolar :
 normalMarsagliaPolar key0 key1 episode stepIndex site sampleIndex =
   let pairIndex = word32Half sampleIndex
       useSecond = word32Odd sampleIndex
-      (first , second) =
-        normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex
-  in if useSecond then second else first
+  in withPair
+       (normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex)
+       (λ first second -> if useSecond then second else first)
 
 signedSqrtNormal : Int -> Int
 signedSqrtNormal x =
