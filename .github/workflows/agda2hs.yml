@@ -75,6 +75,32 @@ jobs:
             echo "PROBE_RESULT=did_not_reach_deriveBend_macro_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
+      - name: Extract executable runtime with Agda2HS and GHC
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: |
+          set -euo pipefail
+          backend_dir="$(mktemp -d)"
+          trap 'rm -rf "$backend_dir"' EXIT
+          cp CanonicalLearnerMonolith.agda .agda-lib "$backend_dir/"
+          python3 - "$backend_dir/CanonicalLearnerMonolith.agda" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          boundary = "\n\ndata DataKind : Set where"
+          if source.count(boundary) != 1:
+              raise SystemExit("Expected unique runtime/Bend-manifest boundary; refusing extraction probe")
+          # All 301 COMPILE AGDA2HS pragmas are above this boundary.
+          path.write_text(source.split(boundary, 1)[0] + "\n")
+          PY
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
+            /usr/bin/time -v timeout --verbose -s INT -k 15s 900s agda2hs CanonicalLearnerMonolith.agda
+            test -s CanonicalLearnerMonolith.hs
+            ghc -fno-code CanonicalLearnerMonolith.hs
+          ' probe "$backend_dir"
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
