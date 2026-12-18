@@ -101,6 +101,37 @@ References:
 
 The standalone `kellyGrossWealth`, `kellyReturnAdmissible`, and `kellyLogGrowth` helpers remain available as numeric utilities. The learner's actor-critic transition does not call them: rewards flow directly into the additive TD error as Q32.32 `Int` values. The retained `atanh` identity and reflection rewrite remain available independently of the actor-critic update.
 
+## Factorized NoisyNet parameters
+
+Each encoder, actor/critic output, and recurrent matrix receives factorized Gaussian parameter noise:
+
+- \(\epsilon^w_{ij}=f(\epsilon_i)f(\epsilon_j)\), with \(f(x)=\operatorname{sign}(x)\sqrt{|x|}\).
+- The input-side and output-side noise vectors have lengths equal to that matrix's input and output widths.
+- The same episode-keyed perturbation is reused across recurrent frames in an episode.
+
+There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. Matrix noise scales are initialized using each matrix's fan-in. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
+
+Sparse initialization builds one mask for the encoder, one for the combined actor/critic output layer, and one for each candidate, update-gate, and highway output block in every recurrent layer. Each mask targets \(\lfloor 0.05\,n\rfloor\) retained entries, with a one-entry minimum for each nonempty block. Small networks can therefore exceed 5% overall density. The mask is applied at initialization only; all retained mean and noise-scale parameters remain trainable.
+
+## StoSignSGD-v2 and decoupled L2
+
+The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) denoting the loss gradient:
+
+    m_t = g_t
+    G_t = max(beta2 * G_(t-1), abs(m_t))
+    n_t ~ Uniform([-1, 1])
+    rho = 1 - lr * l2Decay
+    theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
+
+The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
+
+    θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
+
+The Agda `fixedL2WeightsBishop` theorem proves by structural induction that the fused list traversal produces exactly the aligned parameter/step prefix length. The fixed-point implementation deliberately rounds once at the final quotient; it is algebraically factored, but it is not claimed bit-for-bit identical to an implementation that rounds each former intermediate multiplication separately.
+
+There is no first-moment state; `beta2` controls the damped coordinatewise envelope. This is not AdamW and not the general `beta1 > 0` StoSignSGD-v2 variant.
+
+
 ## MinGRU reverse scan
 
 The forward pass caches each frame's layer input, previous recurrent carry, and three affine projections (candidate, update gate, highway gate). The backward pass walks frames in reverse order and walks stacked layers from top to bottom, carrying the recurrent cotangent to the preceding frame. Each unit applies PufferLib's direct reverse-scan equations:
