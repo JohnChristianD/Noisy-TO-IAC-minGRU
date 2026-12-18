@@ -1,16 +1,16 @@
-# Dimension-configurable PufferLib MinGRU True-Online Incremental Actor-Critic
+# Dimension-configurable PufferLib MinGRU Streaming Actor-Critic
 
 Agda2HS implementation of a dimension-configurable, discrete-action actor-critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→(A+1)` output layer: the first A outputs are actor preferences and the final output is the scalar critic value. The optimizer, exploration, and regularization remain learner-specific.
 
-The update is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. The recurrent nonlinear function approximator and StoSignSGD displacement make this an adaptation, not a theorem-backed reproduction of the original Barto et al. architecture or the classical linear true-online TD(λ) algorithm.
+The update keeps a Barto-style sampled actor/state-value critic structure and a Fenchel–Young sparsemax straight-through actor. Actor and critic each carry an accumulating eligibility trace and a separately decayed peak for every shared parameter. Their peak-normalized Streaming-DRL displacements are added on the shared recurrent trunk; this is a two-channel extension of the reference optimizer, not a verbatim reproduction of its separate policy/value networks.
 
 ## Numeric representation
 
-The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q32.32 carrier: Q32.32 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
+The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q32.32 carrier: Q32.32 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, actor/critic traces and peaks, cotangents, gradients, and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
 
 - `Haskell.Prelude.Int`: native signed machine `Int`; Q32.32 learner values and raw signed Philox key words.
 - `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
-- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division and fused L₂ numerators.
+- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, and peak-normalized optimizer steps.
 - `Haskell.Prelude.Bool`: flags and masks.
 - `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log`, `atanh` and `sqrt`; it is not learner state or the transition-reward representation.
 
@@ -18,11 +18,11 @@ For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. 
 
 Native `Double` conversion remains confined to the transcendental and root adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `atanh` remains available through the retained Kelly helper identity log(1 + x) = 2 atanh(x / (2 + x)); `sqrt` handles fixed-point roots. These adapters do not transform learner rewards. The transition reward remains the supplied Q32.32 `Int` and enters the critic TD error unchanged. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The standalone logarithm helper requires a positive input; the standalone Kelly helper retains its R > −1 domain; exponential outputs beyond the representable Q32.32 range clamp to the endpoint or underflow to zero.
 
-The `Hyper` record centralizes discount, actor trace decay, critic trace decay, policy temperature, learning rate, optimizer envelope decay, decoupled L₂ coefficient and noise scale. All eight fields use Q32.32 `Int`. The default discount is `gamma = 995/1000 = 0.995`; actor and critic trace decays default to `0.95`.
+The `Hyper` record centralizes discount, actor/critic trace decays, policy temperature, separate actor/critic learning rates, peak decay, epsilon, and factorized-noise scale. All nine fields use Q32.32 `Int`. Defaults are `gamma=0.995`, both trace decays `0.8`, actor LR `1e-4`, critic LR `3e-4`, peak decay `0.99995`, and `epsilon=1e-8`.
 
-Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes up to four output lanes per block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so each later block remains deferred until a consumer demands that tail. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
+Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. Philox serves policy sampling and factorized NoisyNet perturbations; the optimizer has no dither stream. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
-The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; the optimizer noise list is the ordinary lazy `List Int` container. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; no optimizer-dither list is needed by StreamingOptimizer. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
 
 The certificate invokes this audit on the learner's declared runtime and reverse-mode roots. Unlisted types default to affine. Reusability of named record types is an explicit manifest claim, not inferred automatically from every future field; changing a registered record's fields requires reviewing its Data eligibility.
 
@@ -60,32 +60,31 @@ The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_
 
     delta_t = reward_t + gamma * V(s_(t+1)) - V(s_t)
 
-The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, or \(R>-1\) precondition in the actor-critic transition.
+The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). No reward scaling, Kelly transform, logarithm, or \(R>-1\) precondition enters this transition.
 
-The actor uses the negative Fenchel–Young loss for the sparsemax distribution and a one-hot sampled target:
+The actor uses the negative Fenchel–Young sparsemax utility for the sampled action:
 
     U_FY(z, a) = z_a - dot(p, z) - tau/2 * (1 - dot(p, p))
     grad_z U_FY = oneHot(a) - p
 
-The environment sees the sampled discrete action. The vector \(\operatorname{oneHot}(a_t)-p_t\) is the straight-through surrogate supplied to reverse-mode differentiation. Sparsemax is the \(q=2\) Tsallis/Fenchel–Young case.
+The environment sees the sampled discrete action. The residual \(\operatorname{oneHot}(a_t)-p_t\) is the straight-through actor signal supplied to reverse-mode differentiation. Sparsemax is the \(q=2\) Tsallis/Fenchel–Young case.
 
-The actor and critic maintain separate Dutch traces, with their own decay rates:
+The actor and critic have separate accumulating traces and peak envelopes for each parameter:
 
     gA_t = grad_theta U_FY(z_t, a_t)
     gC_t = grad_theta V(s_t)
-    eA_t = gamma * lambdaA * eA_(t-1)
-           + (1 - eta * gamma * lambdaA * dot(eA_(t-1), gA_t)) * gA_t
-    eC_t = gamma * lambdaC * eC_(t-1)
-           + (1 - eta * gamma * lambdaC * dot(eC_(t-1), gC_t)) * gC_t
+    eA_t = gamma * lambdaA * eA_(t-1) + gA_t
+    eC_t = gamma * lambdaC * eC_(t-1) + gC_t
+    vA_t = max(beta * vA_(t-1), abs(delta_t * eA_t))
+    vC_t = max(beta * vC_(t-1), abs(delta_t * eC_t))
 
-The online correction for each channel uses its current and stored previous scalar prediction:
+    actorStep  = actorLR  * delta_t * eA_t / (vA_t + epsilon)
+    criticStep = criticLR * delta_t * eC_t / (vC_t + epsilon)
+    theta_(t+1) = theta_t + actorStep + criticStep
 
-    dA_t = U_FY,t - U_FY,old
-    dC_t = V_t - V_old
-    actorDirection  = (delta_t + dA_t) * eA_t - dA_t * gA_t
-    criticDirection = (delta_t + dC_t) * eC_t - dC_t * gC_t
+On the shared MinGRU trunk the two independently normalized channel displacements are summed; actor and critic output rows remain distinct. This removes Dutch-trace corrections and stored previous-prediction corrections. Terminal reset clears both traces but retains their peak envelopes, matching StreamingOptimizer's reset behavior.
 
-Both directions are combined, negated for StoSignSGD's descent interface, and passed through the existing stochastic sign update. The trace corrections use the configured learning rate \(\eta\), while the final coordinate displacement retains StoSignSGD's sign/noise rule and decoupled L₂ update. This is a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network, the Fenchel–Young straight-through actor, or the StoSignSGD displacement.
+The nonlinear recurrent network and straight-through actor make this a Barto-style incremental actor-critic adaptation, not a claim of the original linear actor-critic convergence theorem. The classical true-online TD(λ) forward-view equivalence theorem is not claimed for this update.
 
 ## Fenchel–Young sparsemax actor
 
@@ -94,7 +93,6 @@ Sparsemax is the Euclidean projection of scaled preferences onto the probability
 References:
 - A. G. Barto, R. S. Sutton, and C. W. Anderson, “Neuronlike Adaptive Elements That Can Solve Difficult Learning Control Problems,” *IEEE Transactions on Systems, Man, and Cybernetics* 13(5), 834–846 (1983), DOI: https://doi.org/10.1109/TSMC.1983.6313077.
 - R. S. Sutton and A. G. Barto, *Reinforcement Learning: An Introduction*, 2nd ed., Chapter 13, “Policy Gradient Methods.”
-- H. van Seijen and R. S. Sutton, “True Online TD(λ),” *Proceedings of the 31st International Conference on Machine Learning*, PMLR 32(1), 692–700 (2014), https://proceedings.mlr.press/v32/seijen14.html.
 - M. Blondel, A. F. T. Martins, and V. Niculae, “Learning with Fenchel-Young Losses,” *Journal of Machine Learning Research* 21(35), 1–69 (2020), https://jmlr.org/papers/v21/19-021.html.
 
 ## Retained Kelly helpers
@@ -109,28 +107,25 @@ Each encoder, actor/critic output, and recurrent matrix receives factorized Gaus
 - The input-side and output-side noise vectors have lengths equal to that matrix's input and output widths.
 - The same episode-keyed perturbation is reused across recurrent frames in an episode.
 
-There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. Matrix noise scales are initialized using each matrix's fan-in. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
+There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. Matrix noise scales are initialized using each matrix's fan-in. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation. These factorized parameter-noise draws remain separate from optimizer state: StreamingOptimizer itself adds no random dither.
 
 Sparse initialization builds one mask for the encoder, one for the combined actor/critic output layer, and one for each candidate, update-gate, and highway output block in every recurrent layer. Each mask targets \(\lfloor 0.05\,n\rfloor\) retained entries, with a one-entry minimum for each nonempty block. Small networks can therefore exceed 5% overall density. The mask is applied at initialization only; all retained mean and noise-scale parameters remain trainable.
 
-## StoSignSGD-v2 and decoupled L2
+## StreamingOptimizer (Streaming-DRL)
 
-The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) denoting the loss gradient:
+The coordinate update follows the public StreamingOptimizer recurrence in [Streaming-DRL's optimizer.py](https://github.com/mohmdelsayed/streaming-drl/blob/2026/optimizer.py):
 
-    m_t = g_t
-    G_t = max(beta2 * G_(t-1), abs(m_t))
-    n_t ~ Uniform([-1, 1])
-    rho = 1 - lr * l2Decay
-    theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
+    e_t = gamma * lambda * e_(t-1) + g_t
+    v_t = max(beta * v_(t-1), abs(delta_t * e_t))
+    theta_(t+1) = theta_t + lr * delta_t * e_t / (v_t + epsilon)
 
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
+The actor and critic use separate \(e\) and \(v\) state per parameter, with independent learning rates and trace decays. Defaults are actor LR 1e-4, critic LR 3e-4, gamma 0.995, both trace decays 0.8, beta 0.99995, and epsilon 1e-8. All values are stored as Q32.32 Int; epsilon therefore rounds to the nearest representable Q32.32 value. Peak normalization and coordinate displacement use arbitrary-precision Integer intermediates before truncating back to Q32.32.
 
-    θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
+The reference implementation attaches one optimizer to the policy network and another to the value network. This learner shares a recurrent trunk, so it stores separate actor/critic traces and peak envelopes for every shared parameter and adds both channel displacements. At terminal reset, eligibility traces are zeroed while peak envelopes persist, matching the upstream reset rule.
 
-The Agda `fixedL2WeightsBishop` theorem proves by structural induction that the fused list traversal produces exactly the aligned parameter/step prefix length. The fixed-point implementation deliberately rounds once at the final quotient; it is algebraically factored, but it is not claimed bit-for-bit identical to an implementation that rounds each former intermediate multiplication separately.
+There is no sign quantization, stochastic optimizer dither, first moment, or decoupled L2 shrinkage in this optimizer. Factorized NoisyNet perturbations remain a separate exploration mechanism. Environment rewards remain raw Q32.32 Int; the reference repository's external reward scaler is not imported.
 
-There is no first-moment state; `beta2` controls the damped coordinatewise envelope. This is not AdamW and not the general `beta1 > 0` StoSignSGD-v2 variant.
-
+This is a Q32.32 integer translation of the reference PyTorch floating-point recurrence, not bit-for-bit numerical equivalence with PyTorch. Peak normalization is coordinatewise; there is no global norm clipping or Adam-style bias correction.
 
 ## MinGRU reverse scan
 
@@ -169,8 +164,8 @@ No universe-resizing axiom or resizing rewrite is present. The reflected univers
 
 ## Build and verification
 
-CI typechecks both live Agda modules with Agda2HS, extracts the canonical learner, and compiles/runs a temporary Haskell smoke-test module generated directly by `.github/workflows/agda2hs.yml`. The executable checks all five Random123 Philox4x32-10 known-answer vectors alongside fixed-point arithmetic, the optimizer, and recurrent-gradient regressions; it contains no second Philox implementation and adds no runtime package dependency. No generated `.hs` source is checked into the repository. Affine contraction and rewrite checks live in the canonical learner's Agda reflection audit and are checked by Agda itself rather than duplicated as shell text-match policies. TheoremsMonolith is limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
+CI runs `agda2hs --disable-backend` on the canonical module with a temporary sentinel immediately before the `deriveBend` macro. The passing probe confirms that the Agda2HS frontend reaches that boundary after processing the preceding Agda declarations and rewrite checker. It does not execute `deriveBend`, extract or compile Haskell, or run learner/optimizer runtime regressions. No generated `.hs` source is checked into the repository. The affine contraction audit after the macro boundary and extracted-Haskell runtime remain unverified by this workflow. TheoremsMonolith is limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
 
 The pinned compiler wrapper uses -O2 -fasm and conditionally -mavx2 on x86-64. GHC's default lazy record-field semantics are preserved; no global strict-data extension is enabled. FMA remains disabled. -mavx2 is an ISA feature selection, not a cross-CPU floating-point determinism guarantee. The native GHC backend remains the default; LLVM is not enabled without benchmarks.
 
-The affine guarantee comes from the Agda reflection audit of the live runtime closure and its use counts; GHC field strictness is independent of that static proof. Each Agda record keeps its explicit local eta policy, so the module-wide `--no-eta-equality` default is unnecessary. Extracted record fields retain Haskell's default lazy evaluation. The optimizer noise stream uses the ordinary lazy Haskell list spine: each four-lane block is exposed in order, and the next block's calculation remains suspended until a consumer demands the list tail. Finite iteration fuel uses an erased-indexed inductive `NatRangeStream` with a native `Haskell.Prim.Thunk` tail; no `List Nat` token allocation is required.
+The affine guarantee comes from the Agda reflection audit of the live runtime closure and its use counts; GHC field strictness is independent of that static proof. Each Agda record keeps its explicit local eta policy, so the module-wide `--no-eta-equality` default is unnecessary. Extracted record fields retain Haskell's default lazy evaluation. StreamingOptimizer trace and peak state live directly in each `ParamState`; finite iteration fuel uses an erased-indexed inductive `NatRangeStream` with a native `Haskell.Prim.Thunk` tail, without allocating a `List Nat` token stream.
