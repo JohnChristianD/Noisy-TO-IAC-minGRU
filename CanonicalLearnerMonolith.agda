@@ -3895,6 +3895,39 @@ stepModelTerminal _
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
+updatePendingActorCritic :
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
+  NetworkShape -> List ParamState -> List MinGruFrame ->
+  Int -> Int -> Int -> Nat -> Int -> List ParamState -> List ParamState
+updatePendingActorCritic h key0 key1 episode stepIndex noiseSite reward
+  shape params history actorOld criticOld previousAction nextValue tau =
+  let previousScores =
+        minGruSequenceQValues params shape history zero
+          (networkActionCount shape)
+      previousProbabilities =
+        sparsemaxProbsAff (scaleSparseScores tau previousScores)
+      previousActorValue =
+        fenchelYoungActorUtility tau previousScores previousProbabilities
+          (previousAction)
+      previousCriticValue =
+        minGruSequenceCriticValue params shape history
+      previousActorGradient =
+        minGruSequenceCotangents params shape history
+          (appendList
+            (sparsemaxActorResidual (previousAction)
+              previousProbabilities)
+            (fixedZero ∷ []))
+      previousCriticGradient =
+        minGruSequenceCotangents params shape history
+          (basisCotangent (suc (networkActionCount shape))
+            (networkActionCount shape))
+  in updateTrueOnlineActorCriticTransition h
+       key0 key1 episode stepIndex noiseSite reward
+       previousActorValue actorOld previousCriticValue criticOld
+       nextValue previousActorGradient previousCriticGradient params
+
+{-# COMPILE AGDA2HS updatePendingActorCritic #-}
+
 stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
@@ -3916,31 +3949,9 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
         minGruSequenceCriticValue params shape historyNow
       paramsNext =
         if hasPending
-        then
-          let previousScores =
-                minGruSequenceQValues params shape history zero
-                  (networkActionCount shape)
-              previousProbabilities =
-                sparsemaxProbsAff (scaleSparseScores tau previousScores)
-              previousActorValue =
-                fenchelYoungActorUtility tau previousScores previousProbabilities
-                  previousAction
-              previousCriticValue =
-                minGruSequenceCriticValue params shape history
-              previousActorGradient =
-                minGruSequenceCotangents params shape history
-                  (appendList
-                    (sparsemaxActorResidual previousAction previousProbabilities)
-                    (fixedZero ∷ []))
-              previousCriticGradient =
-                minGruSequenceCotangents params shape history
-                  (basisCotangent (suc (networkActionCount shape))
-                    (networkActionCount shape))
-          in updateTrueOnlineActorCriticTransition h
-               key0 key1 episode stepIndex noiseSite reward
-               previousActorValue actorOld previousCriticValue criticOld
-               criticValueBefore previousActorGradient previousCriticGradient
-               params
+        then updatePendingActorCritic h key0 key1 episode stepIndex
+               noiseSite reward shape params history actorOld criticOld
+               previousAction criticValueBefore tau
         else params
       scores =
         minGruSequenceQValues paramsNext shape historyNow zero
