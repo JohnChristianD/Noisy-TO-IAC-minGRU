@@ -1450,7 +1450,7 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
   ============================================================================
   SECTION III. CENTRALIZED LEARNER HYPERPARAMETERS
 
-  The learner's nine runtime settings live in one Q32.32 record and travel
+  The learner's eight runtime settings live in one Q32.32 record and travel
   together through learner transitions. Field order is shared by MkHyper
   and withHyper. champHyper is the default profile.
   ============================================================================
@@ -3712,7 +3712,7 @@ finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
   then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ noiseScale ->
+       then withHyper h (λ _ _ _ _ _ _ _ noiseScale ->
          let meanMask = sparseNetworkParameterBits mask
              sigmaMask = sparseNetworkSigmaParameterBits mask
              means = applySparseMask meanMask (networkMeanValues seed shape)
