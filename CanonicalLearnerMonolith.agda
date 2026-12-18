@@ -203,20 +203,6 @@ data NatRangeStream : (@0 count : Nat) → Set where
     NatRangeStream (suc count)
 
 {-# COMPILE AGDA2HS NatRangeStream #-}
--- Bounded lookahead result for preserving four-lane Philox block boundaries.
-data OptimizerNoiseChunk : (@0 count : Nat) → Set where
-  OptimizerNoiseDone : OptimizerNoiseChunk zero
-  OptimizerNoiseOne : OptimizerNoiseChunk (suc zero)
-  OptimizerNoiseTwo : OptimizerNoiseChunk (suc (suc zero))
-  OptimizerNoiseThree : OptimizerNoiseChunk (suc (suc (suc zero)))
-  OptimizerNoiseFour :
-    ∀ {@0 rest : Nat} →
-    NatRangeStream rest →
-    OptimizerNoiseChunk (suc (suc (suc (suc rest))))
-
-{-# COMPILE AGDA2HS OptimizerNoiseChunk #-}
-
-
 natRange : (count : Nat) → NatRangeStream count
 natRange zero = NatRangeDone
 natRange (suc count) =
@@ -243,9 +229,6 @@ hsLogDouble = log
 -}
 fixedScale : Integer
 fixedScale = 4294967296
-
-fixedScaleSquared : Integer
-fixedScaleSquared = fixedScale * fixedScale
 
 fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
@@ -327,50 +310,7 @@ fixedLog1pFallback value =
 fixedLog : Int -> Int
 fixedLog value = fixedFromDouble (hsLogDouble (fixedToDouble value))
 
-{-
-  The exact Q32.32 L2 retention numerator is S² - η_raw·λ_raw.
-  Keeping this as Integer avoids overflowing the 64-bit Int product.
--}
-fixedL2RetentionNumerator : Int -> Int -> Integer
-fixedL2RetentionNumerator learningRate l2Decay =
-  fixedScaleSquared - toInteger learningRate * toInteger l2Decay
-
-{-
-  Both optimizer coefficients are computed once per transition:
-  rho = 1 - eta*lambda, and eta*S² for the signed displacement.
--}
-fixedL2StepNumerator : Int -> Integer
-fixedL2StepNumerator learningRate =
-  toInteger learningRate * fixedScaleSquared
-
-fixedL2WeightUpdateWithStep :
-  Integer -> Integer -> Int -> Int -> Int
-fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
-  let signedStep =
-        if direction < 0 then 0 - stepNumerator
-        else if direction > 0 then stepNumerator
-        else 0
-      numerator =
-        retentionNumerator * toInteger weight - signedStep
-  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
-
-{-
-  Convenience specification of the per-coordinate update; the runtime
-  stream passes the precomputed step numerator to avoid recomputing it.
--}
-fixedL2WeightUpdate :
-  Integer -> Int -> Int -> Int -> Int
-fixedL2WeightUpdate retentionNumerator learningRate direction weight =
-  fixedL2WeightUpdateWithStep retentionNumerator
-    (fixedL2StepNumerator learningRate) direction weight
-
-{-# COMPILE AGDA2HS fixedL2RetentionNumerator #-}
-{-# COMPILE AGDA2HS fixedL2StepNumerator #-}
-{-# COMPILE AGDA2HS fixedL2WeightUpdateWithStep #-}
-{-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
-
 {-# COMPILE AGDA2HS fixedScale #-}
-{-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
 {-# COMPILE AGDA2HS fixedZero #-}
@@ -1460,23 +1400,26 @@ record Hyper : Set where
   no-eta-equality; pattern
   constructor MkHyper
   field
-    gamma actorLambda criticLambda tau learningRate beta2 l2Decay noiseScale : Int
+    gamma actorLambda criticLambda tau actorLearningRate criticLearningRate
+      optimizerBeta optimizerEpsilon noiseScale : Int
 open Hyper public
 
 withHyper :
   ∀ {a : Set} -> Hyper ->
-  (Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> a) -> a
-withHyper (MkHyper gm actorDecay criticDecay temperature lr b2 wd sigma) k =
-  k gm actorDecay criticDecay temperature lr b2 wd sigma
+  (Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> a) -> a
+withHyper
+  (MkHyper gm actorDecay criticDecay temperature actorLR criticLR beta epsilon sigma) k =
+  k gm actorDecay criticDecay temperature actorLR criticLR beta epsilon sigma
 
 {-# COMPILE AGDA2HS Hyper #-}
 {-# COMPILE AGDA2HS withHyper #-}
 
 champHyper : Hyper
 champHyper = MkHyper (fixedRatio 995 1000)
-  (fixedRatio 19 20) (fixedRatio 19 20) fixedOne
-  (fixedRatio 1 1000) (fixedRatio 19999 20000)
-  (fixedRatio 1 10000) (fixedRatio 1 2)
+  (fixedRatio 4 5) (fixedRatio 4 5) fixedOne
+  (fixedRatio 1 10000) (fixedRatio 3 10000)
+  (fixedRatio 19999 20000) (fixedRatio 1 100000000)
+  (fixedRatio 1 2)
 
 {-# COMPILE AGDA2HS champHyper #-}
 
@@ -1512,9 +1455,6 @@ philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
   Haskell.Prelude.fromInteger
     (2 * toInteger (word32Nat value) - fixedScale)
-
-antitheticCenteredFixed : Int -> Int
-antitheticCenteredFixed value = fixedSub (fixedSub fixedZero value) 2
 
 philoxFirstWord : Word × (Word × (Word × Word)) -> Word
 philoxFirstWord (first , _) = first
@@ -1554,7 +1494,6 @@ philoxFirstCentered key0 key1 episode stepIndex site block =
 
 {-# COMPILE AGDA2HS philoxWord32UnitFixed #-}
 {-# COMPILE AGDA2HS philoxWord32CenteredFixed #-}
-{-# COMPILE AGDA2HS antitheticCenteredFixed #-}
 {-# COMPILE AGDA2HS philoxFirstWord #-}
 {-# COMPILE AGDA2HS philoxSecondWord #-}
 {-# COMPILE AGDA2HS philoxFirstUnit #-}
@@ -1605,13 +1544,14 @@ record ParamState : Set where
   no-eta-equality; pattern
   constructor MkParam
   field
-    pWeight pActorTrace pCriticTrace pEnvelope : Int
+    pWeight pActorTrace pCriticTrace pActorPeak pCriticPeak : Int
 open ParamState public
 
 withParam :
-  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> Int -> a) -> a
-withParam (MkParam w actorTrace criticTrace envelope) k =
-  k w actorTrace criticTrace envelope
+  ∀ {a : Set} -> ParamState ->
+  (Int -> Int -> Int -> Int -> Int -> a) -> a
+withParam (MkParam w actorTrace criticTrace actorPeak criticPeak) k =
+  k w actorTrace criticTrace actorPeak criticPeak
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
@@ -1654,46 +1594,6 @@ listLengthNat : List a -> Nat
 listLengthNat [] = 0
 listLengthNat (_ ∷ xs) = 1 + listLengthNat xs
 {-# COMPILE AGDA2HS listLengthNat #-}
-
-fixedL2AlignedLength : List Int -> List Int -> Nat
-fixedL2AlignedLength [] _ = 0
-fixedL2AlignedLength (_ ∷ _) [] = 0
-fixedL2AlignedLength (_ ∷ weights) (_ ∷ steps) =
-  suc (fixedL2AlignedLength weights steps)
-
-fixedL2WeightsWithStep :
-  Integer -> Integer -> List Int -> List Int -> List Int
-fixedL2WeightsWithStep _ _ [] _ = []
-fixedL2WeightsWithStep _ _ (_ ∷ _) [] = []
-fixedL2WeightsWithStep retention stepNumerator
-  (weight ∷ weights) (step ∷ steps) =
-  fixedL2WeightUpdateWithStep retention stepNumerator step weight ∷
-  fixedL2WeightsWithStep retention stepNumerator weights steps
-
-fixedL2Weights :
-  Integer -> Int -> List Int -> List Int -> List Int
-fixedL2Weights retention learningRate weights steps =
-  fixedL2WeightsWithStep retention (fixedL2StepNumerator learningRate)
-    weights steps
-
-@0 fixedL2SucCong : ∀ {left right : Nat} ->
-  left ≡ right -> suc left ≡ suc right
-fixedL2SucCong refl = refl
-
-@0 fixedL2WeightsBishop :
-  (retention stepNumerator : Integer) ->
-  (weights steps : List Int) ->
-  listLengthNat (fixedL2WeightsWithStep retention stepNumerator weights steps) ≡
-  fixedL2AlignedLength weights steps
-fixedL2WeightsBishop _ _ [] _ = refl
-fixedL2WeightsBishop _ _ (_ ∷ _) [] = refl
-fixedL2WeightsBishop retention stepNumerator (_ ∷ weights) (_ ∷ steps) =
-  fixedL2SucCong
-    (fixedL2WeightsBishop retention stepNumerator weights steps)
-
-{-# COMPILE AGDA2HS fixedL2AlignedLength #-}
-{-# COMPILE AGDA2HS fixedL2WeightsWithStep #-}
-{-# COMPILE AGDA2HS fixedL2Weights #-}
 
 networkReplicateIntFrom :
   ∀ {@0 count : Nat} → NatRangeStream count → Int → List Int
@@ -1856,21 +1756,20 @@ withMinGruFrame (MkMinGruFrame observation noise) k =
 data Model : Set where
   MkModel :
     NetworkShape -> List ParamState -> List MinGruFrame ->
-    Int -> Int -> Bool -> Nat -> Model
+    Bool -> Nat -> Model
 
 {-# COMPILE AGDA2HS Model #-}
 
 withModel :
   ∀ {a : Set} -> Model ->
-  (NetworkShape -> List ParamState -> List MinGruFrame ->
-   Int -> Int -> Bool -> Nat -> a) -> a
-withModel (MkModel shape params frames actorOld criticOld hasPending action) k =
-  k shape params frames actorOld criticOld hasPending action
+  (NetworkShape -> List ParamState -> List MinGruFrame -> Bool -> Nat -> a) -> a
+withModel (MkModel shape params frames hasPending action) k =
+  k shape params frames hasPending action
 
 {-# COMPILE AGDA2HS withModel #-}
 
 modelAction : Model -> Nat
-modelAction (MkModel _ _ _ _ _ _ action) = action
+modelAction (MkModel _ _ _ _ action) = action
 
 {-# COMPILE AGDA2HS modelAction #-}
 
@@ -2102,7 +2001,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
           16 (networkHiddenDim shape))
         (appendList
           (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-            (networkHiddenDim shape) (networkActionCount shape))
+            (networkHiddenDim shape) (suc (networkActionCount shape)))
           (modelNoiseLayers key0 key1 episode stepIndex
             (site + 1) shape zero (networkRecurrentLayers shape))))
   else
@@ -2111,7 +2010,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
         (networkObservationDim shape) (networkHiddenDim shape))
       (appendList
         (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-          (networkHiddenDim shape) (networkActionCount shape))
+          (networkHiddenDim shape) (suc (networkActionCount shape)))
         (modelNoiseLayers key0 key1 episode stepIndex site shape
           zero (networkRecurrentLayers shape)))
 
@@ -2125,161 +2024,6 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
 {-# COMPILE AGDA2HS modelNoiseLayersFromRange #-}
 {-# COMPILE AGDA2HS modelNoiseLayers #-}
-
-optimizerNoiseFromWordsRange :
-  ∀ {@0 count : Nat} → NatRangeStream count →
-  List Word → List Int
-optimizerNoiseFromWordsRange _ [] = []
-optimizerNoiseFromWordsRange NatRangeDone _ = []
-optimizerNoiseFromWordsRange (NatRangeYield remaining) (word ∷ words) =
-  antitheticCenteredFixed (philoxWord32CenteredFixed word) ∷
-  optimizerNoiseFromWordsRange (remaining .force) words
-
-optimizerNoiseFromWordsFrom : Nat → List Word → List Int
-optimizerNoiseFromWordsFrom count words =
-  optimizerNoiseFromWordsRange (natRange count) words
-
-optimizerNoiseFromWords : Nat → List Word → List Int
-optimizerNoiseFromWords = optimizerNoiseFromWordsFrom
-
-{-# COMPILE AGDA2HS optimizerNoiseFromWordsRange #-}
-{-# COMPILE AGDA2HS optimizerNoiseFromWordsFrom #-}
-{-# COMPILE AGDA2HS optimizerNoiseFromWords #-}
-
-optimizerNoiseBlock :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
-optimizerNoiseBlock key0 key1 episode stepIndex site block count =
-  let words = philox4x32Core
-        (intToWord32 key0) (intToWord32 key1)
-        (word32 episode) (word32 stepIndex)
-        (word32 site) (word32 block)
-  in optimizerNoiseFromWords count
-       (philoxFirstWord words ∷
-        philoxSecondWord words ∷
-        philoxThirdWord words ∷
-        philoxFourthWord words ∷ [])
-
-{-# COMPILE AGDA2HS optimizerNoiseBlock #-}
-
-optimizerNoiseChunkAfterThree :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count →
-  OptimizerNoiseChunk (suc (suc (suc count)))
-optimizerNoiseChunkAfterThree NatRangeDone = OptimizerNoiseThree
-optimizerNoiseChunkAfterThree (NatRangeYield remaining3) =
-  OptimizerNoiseFour (remaining3 .force)
-
-{-# COMPILE AGDA2HS optimizerNoiseChunkAfterThree #-}
-
-optimizerNoiseChunkAfterTwo :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count →
-  OptimizerNoiseChunk (suc (suc count))
-optimizerNoiseChunkAfterTwo NatRangeDone = OptimizerNoiseTwo
-optimizerNoiseChunkAfterTwo (NatRangeYield remaining2) =
-  optimizerNoiseChunkAfterThree (remaining2 .force)
-
-{-# COMPILE AGDA2HS optimizerNoiseChunkAfterTwo #-}
-
-optimizerNoiseChunkAfterOne :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count →
-  OptimizerNoiseChunk (suc count)
-optimizerNoiseChunkAfterOne NatRangeDone = OptimizerNoiseOne
-optimizerNoiseChunkAfterOne (NatRangeYield remaining1) =
-  optimizerNoiseChunkAfterTwo (remaining1 .force)
-
-{-# COMPILE AGDA2HS optimizerNoiseChunkAfterOne #-}
-
-optimizerNoiseChunk :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count →
-  OptimizerNoiseChunk count
-optimizerNoiseChunk NatRangeDone = OptimizerNoiseDone
-optimizerNoiseChunk (NatRangeYield remaining) =
-  optimizerNoiseChunkAfterOne (remaining .force)
-
-{-# COMPILE AGDA2HS optimizerNoiseChunk #-}
-
-optimizerNoiseStreamFromRange :
-  Int → Int → Nat → Nat → Nat → Nat →
-  ∀ {@0 count : Nat} → NatRangeStream count → List Int
-optimizerNoiseStreamFromRange
-  key0 key1 episode stepIndex site block stream
-  with optimizerNoiseChunk stream
-... | OptimizerNoiseDone = []
-... | OptimizerNoiseOne =
-  optimizerNoiseBlock key0 key1 episode stepIndex site block 1
-... | OptimizerNoiseTwo =
-  optimizerNoiseBlock key0 key1 episode stepIndex site block 2
-... | OptimizerNoiseThree =
-  optimizerNoiseBlock key0 key1 episode stepIndex site block 3
-... | OptimizerNoiseFour remaining =
-  split2 dupInt key0 (λ key0Head key0Tail →
-  split2 dupInt key1 (λ key1Head key1Tail →
-  split2 dupNat episode (λ episodeHead episodeTail →
-  split2 dupNat stepIndex (λ stepHead stepTail →
-  split2 dupNat site (λ siteHead siteTail →
-  split2 dupNat block (λ blockHead blockTail →
-    appendList
-      (optimizerNoiseBlock
-        key0Head key1Head episodeHead stepHead siteHead blockHead 4)
-      (optimizerNoiseStreamFromRange
-        key0Tail key1Tail episodeTail stepTail siteTail
-        (suc blockTail) remaining)
-  ))))))
-
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromRange #-}
-
-optimizerNoiseStreamFromIndices :
-  Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
-optimizerNoiseStreamFromIndices
-  key0 key1 episode stepIndex site block count =
-  optimizerNoiseStreamFromRange key0 key1 episode stepIndex site block
-    (natRange count)
-
-{-# COMPILE AGDA2HS optimizerNoiseStreamFromIndices #-}
-
-optimizerNoiseStreamFrom :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
-optimizerNoiseStreamFrom key0 key1 episode stepIndex site block count =
-  optimizerNoiseStreamFromIndices key0 key1 episode stepIndex site block count
-{-# COMPILE AGDA2HS optimizerNoiseStreamFrom #-}
-
-optimizerNoiseStream :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> List Int
-optimizerNoiseStream key0 key1 episode stepIndex site count =
-  optimizerNoiseStreamFrom key0 key1 episode stepIndex site zero count
-{-# COMPILE AGDA2HS optimizerNoiseStream #-}
-
-{-
-  The finite demand-driven optimizer noise list is built blockwise.
-  Each four-lane Philox block is exposed as a lazy Haskell list; later blocks
-  are not evaluated unless the optimizer consumes their tail.
--}
-
-{-
-  Algebraic decoupled-L2 fusion:
-    θ - η·sign - η·λ·θ = (1 - η·λ)·θ - η·sign.
-  Compute the shared retention coefficient once; each coordinate then
-  performs only the retention multiply and displacement subtraction.
--}
-stoSignUpdateStream :
-  Int -> Integer -> Integer ->
-  List ParamState -> List Int -> List Int -> List ParamState
-stoSignUpdateStream _ _ _ [] _ _ = []
-stoSignUpdateStream _ _ _ (_ ∷ _) [] _ = []
-stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-stoSignUpdateStream beta2 l2Retention l2StepNumerator
-  (MkParam weight actorTrace criticTrace oldEnvelope ∷ ps)
-  (gradient ∷ gradients) (noise ∷ noises) =
-  let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
-      direction = fixedAdd gradient (fixedMul envelope noise)
-      nextWeight =
-        fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
-  in MkParam nextWeight actorTrace criticTrace envelope ∷
-     stoSignUpdateStream beta2 l2Retention l2StepNumerator
-       ps gradients noises
 
 antitheticUnitFixed : Int -> Int
 antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
@@ -2295,7 +2039,6 @@ uniformForPolicy key0 key1 episode stepIndex site =
 {-# COMPILE AGDA2HS signedSqrtNormal #-}
 {-# COMPILE AGDA2HS modelNoiseVector #-}
 
-{-# COMPILE AGDA2HS stoSignUpdateStream #-}
 {-# COMPILE AGDA2HS antitheticUnitFixed #-}
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
@@ -2335,8 +2078,8 @@ data MinGruFrameCache : Set where
 paramWeights : List ParamState -> List Int
 paramWeights [] = []
 paramWeights (mu ∷ sigma ∷ rest) =
-  withParam mu (λ wMu _ _ _ ->
-    withParam sigma (λ wSigma _ _ _ ->
+  withParam mu (λ wMu _ _ _ _ ->
+    withParam sigma (λ wSigma _ _ _ _ ->
       wMu ∷ wSigma ∷ paramWeights rest))
 paramWeights _ = []
 
@@ -3352,8 +3095,8 @@ fenchelYoungActorUtility tau scores probabilities action =
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
 initialParamStates (mean ∷ means) (sigma ∷ sigmas) =
-  MkParam mean fixedZero fixedZero fixedZero ∷
-  MkParam sigma fixedZero fixedZero fixedZero ∷
+  MkParam mean fixedZero fixedZero fixedZero fixedZero ∷
+  MkParam sigma fixedZero fixedZero fixedZero fixedZero ∷
   initialParamStates means sigmas
 initialParamStates _ _ = []
 
@@ -3712,13 +3455,13 @@ finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
   then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ _ noiseScale ->
+       then withHyper h (λ _ _ _ _ _ _ _ _ noiseScale ->
          let meanMask = sparseNetworkParameterBits mask
              sigmaMask = sparseNetworkSigmaParameterBits mask
              means = applySparseMask meanMask (networkMeanValues seed shape)
              sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
              params = initialParamStates means sigmas
-         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0))
+         in SparseInitReady (MkModel shape params [] False 0))
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
@@ -3743,135 +3486,108 @@ initModel shape h seed =
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
 
-sumActorTraceDot : List ParamState -> List Int -> Int
-sumActorTraceDot [] _ = fixedZero
-sumActorTraceDot (_ ∷ _) [] = fixedZero
-sumActorTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ actorTrace _ _ ->
-    fixedAdd (fixedMul actorTrace g) (sumActorTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumActorTraceDot #-}
-
-sumCriticTraceDot : List ParamState -> List Int -> Int
-sumCriticTraceDot [] _ = fixedZero
-sumCriticTraceDot (_ ∷ _) [] = fixedZero
-sumCriticTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ _ criticTrace _ ->
-    fixedAdd (fixedMul criticTrace g) (sumCriticTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumCriticTraceDot #-}
-
-dutchActorCriticTraceParams :
-  Int -> Int -> Int -> Int -> List ParamState ->
-  List Int -> List Int -> List ParamState
-dutchActorCriticTraceParams _ _ _ _ [] _ _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) [] _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-  actorCorrection criticCorrection (p ∷ ps)
-  (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
-  withParam p (λ weight actorTrace criticTrace envelope ->
-    MkParam weight
-      (fixedAdd (fixedMul actorGammaLambda actorTrace)
-        (fixedMul actorCorrection actorGradient))
-      (fixedAdd (fixedMul criticGammaLambda criticTrace)
-        (fixedMul criticCorrection criticGradient))
-      envelope ∷
-    dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-      actorCorrection criticCorrection ps actorGradients criticGradients)
-
-{-# COMPILE AGDA2HS dutchActorCriticTraceParams #-}
-
 {-
-  Both channels use the true-online correction:
-    (delta + current - old) * DutchTrace - (current - old) * gradient.
-  The actor scalar is negative sparsemax Fenchel-Young loss; the critic
-  scalar is the independent state-value head. Negate the combined ascent
-  increment for StoSignSGD's descent interface.
+  Streaming-DRL StreamingOptimizer translated into Q32.32.
+  Per channel:
+    e' = gamma * lambda_c * e + g
+    v' = max(beta * v, abs(delta * e'))
+    theta' = theta + lr_c * delta * e' / (v' + epsilon)
+  The shared actor-critic trunk sums the independent channel displacements.
+  Episode reset clears traces while retaining peak state, as upstream does.
 -}
-trueOnlineActorCriticLossGradient :
-  Int -> Int -> Int -> List ParamState ->
-  List Int -> List Int -> List Int
-trueOnlineActorCriticLossGradient _ _ _ [] _ _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) [] _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-trueOnlineActorCriticLossGradient delta actorDifference criticDifference
-  (p ∷ ps) (actorGradient ∷ actorGradients)
-  (criticGradient ∷ criticGradients) =
-  withParam p (λ _ actorTrace criticTrace _ ->
-    let actorUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta actorDifference) actorTrace)
-            (fixedMul actorDifference actorGradient)
-        criticUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta criticDifference) criticTrace)
-            (fixedMul criticDifference criticGradient)
-    in fixedSub fixedZero (fixedAdd actorUpdate criticUpdate) ∷
-       trueOnlineActorCriticLossGradient delta actorDifference
-         criticDifference ps actorGradients criticGradients)
+streamingPeakUpdate : Int -> Int -> Int -> Int -> Int
+streamingPeakUpdate beta delta trace oldPeak =
+  let decayed = fixedMul beta oldPeak
+      product = quot (toInteger delta * toInteger trace) fixedScale
+      magnitude = if product < 0 then 0 - product else product
+      candidate =
+        if magnitude < fixedMaxInteger
+        then Haskell.Prelude.fromInteger magnitude
+        else Haskell.Prelude.fromInteger fixedMaxInteger
+  in maxFixed decayed candidate
 
-{-# COMPILE AGDA2HS trueOnlineActorCriticLossGradient #-}
+{-# COMPILE AGDA2HS streamingPeakUpdate #-}
 
-clearDutchTraces : List ParamState -> List ParamState
-clearDutchTraces [] = []
-clearDutchTraces (p ∷ ps) =
-  withParam p (λ weight _ _ envelope ->
-    MkParam weight fixedZero fixedZero envelope ∷ clearDutchTraces ps)
+streamingCoordinateStep : Int -> Int -> Int -> Int -> Int -> Int
+streamingCoordinateStep learningRate delta trace peak epsilon =
+  let denominator = toInteger peak + toInteger epsilon
+  in if denominator <= 0 then fixedZero
+     else Haskell.Prelude.fromInteger
+       (quot
+         (toInteger learningRate * toInteger delta * toInteger trace)
+         (fixedScale * denominator))
 
-{-# COMPILE AGDA2HS clearDutchTraces #-}
+{-# COMPILE AGDA2HS streamingCoordinateStep #-}
 
-updateTrueOnlineActorCriticTransition :
-  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
-  Int -> Int -> Int -> Int -> Int -> Int ->
-  List Int -> List Int -> List ParamState -> List ParamState
-updateTrueOnlineActorCriticTransition
-  (MkHyper gamma actorLambda criticLambda _ learningRate beta2 l2Decay _)
-  key0 key1 episode stepIndex site
-  reward actorValue actorOld criticValue criticOld nextValue
+streamingOptimizerUpdateStream :
+  Int -> Int -> Int -> Int -> Int -> Int -> Int ->
+  List ParamState -> List Int -> List Int -> List ParamState
+streamingOptimizerUpdateStream _ _ _ _ _ _ _ [] _ _ = []
+streamingOptimizerUpdateStream _ _ _ _ _ _ _ (_ ∷ _) [] _ = []
+streamingOptimizerUpdateStream _ _ _ _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
+streamingOptimizerUpdateStream actorGammaLambda criticGammaLambda
+  beta epsilon actorLearningRate criticLearningRate delta
+  (MkParam weight actorTrace criticTrace actorPeak criticPeak ∷ params)
+  (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
+  let actorTraceNext =
+        fixedAdd (fixedMul actorGammaLambda actorTrace) actorGradient
+      criticTraceNext =
+        fixedAdd (fixedMul criticGammaLambda criticTrace) criticGradient
+      actorPeakNext =
+        streamingPeakUpdate beta delta actorTraceNext actorPeak
+      criticPeakNext =
+        streamingPeakUpdate beta delta criticTraceNext criticPeak
+      actorStep =
+        streamingCoordinateStep actorLearningRate delta actorTraceNext
+          actorPeakNext epsilon
+      criticStep =
+        streamingCoordinateStep criticLearningRate delta criticTraceNext
+          criticPeakNext epsilon
+      nextWeight = fixedAdd weight (fixedAdd actorStep criticStep)
+  in MkParam nextWeight actorTraceNext criticTraceNext
+       actorPeakNext criticPeakNext ∷
+     streamingOptimizerUpdateStream actorGammaLambda criticGammaLambda
+       beta epsilon actorLearningRate criticLearningRate delta
+       params actorGradients criticGradients
+
+{-# COMPILE AGDA2HS streamingOptimizerUpdateStream #-}
+
+clearStreamingTraces : List ParamState -> List ParamState
+clearStreamingTraces [] = []
+clearStreamingTraces (p ∷ params) =
+  withParam p (λ weight _ _ actorPeak criticPeak ->
+    MkParam weight fixedZero fixedZero actorPeak criticPeak ∷
+      clearStreamingTraces params)
+
+{-# COMPILE AGDA2HS clearStreamingTraces #-}
+
+updateStreamingActorCriticTransition :
+  Hyper -> Int -> Int -> Int -> List Int -> List Int ->
+  List ParamState -> List ParamState
+updateStreamingActorCriticTransition
+  (MkHyper gamma actorLambda criticLambda _ actorLearningRate
+    criticLearningRate beta epsilon _) reward criticValue nextValue
   actorGradient criticGradient params =
   let delta =
         fixedSub (fixedAdd reward (fixedMul gamma nextValue)) criticValue
-      actorDifference = fixedSub actorValue actorOld
-      criticDifference = fixedSub criticValue criticOld
-      actorGammaLambda = fixedMul gamma actorLambda
-      criticGammaLambda = fixedMul gamma criticLambda
-      actorCorrection =
-        fixedSub fixedOne
-          (fixedMul (fixedMul learningRate actorGammaLambda)
-            (sumActorTraceDot params actorGradient))
-      criticCorrection =
-        fixedSub fixedOne
-          (fixedMul (fixedMul learningRate criticGammaLambda)
-            (sumCriticTraceDot params criticGradient))
-      tracesNext = dutchActorCriticTraceParams
-        actorGammaLambda criticGammaLambda actorCorrection criticCorrection
-        params actorGradient criticGradient
-      lossGradient = trueOnlineActorCriticLossGradient
-        delta actorDifference criticDifference
-        tracesNext actorGradient criticGradient
-      optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
-        (site + 17) (listLengthNat params)
-  in stoSignUpdateStream beta2
-       (fixedL2RetentionNumerator learningRate l2Decay)
-       (fixedL2StepNumerator learningRate)
-       tracesNext lossGradient optimizerNoise
+  in streamingOptimizerUpdateStream
+       (fixedMul gamma actorLambda) (fixedMul gamma criticLambda)
+       beta epsilon actorLearningRate criticLearningRate delta
+       params actorGradient criticGradient
 
-{-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
+{-# COMPILE AGDA2HS updateStreamingActorCriticTransition #-}
 
 stepModelTerminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
   ModelStepResult
 stepModelTerminal h
-  (MkModel shape params history actorOld criticOld True previousAction)
-  key0 key1 episode stepIndex noiseSite reward =
-  withHyper h (λ _ _ _ tau _ _ _ _ ->
+  (MkModel shape params history True previousAction)
+  _ _ _ _ _ reward =
+  withHyper h (λ _ _ _ tau _ _ _ _ _ ->
     let scores =
           minGruSequenceQValues params shape history zero
             (networkActionCount shape)
         probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
-        actorValue =
-          fenchelYoungActorUtility tau scores probabilities previousAction
         criticValue = minGruSequenceCriticValue params shape history
         actorGradient =
           minGruSequenceCotangents params shape history
@@ -3881,49 +3597,39 @@ stepModelTerminal h
           minGruSequenceCotangents params shape history
             (basisCotangent (suc (networkActionCount shape))
               (networkActionCount shape))
-        paramsUpdated = updateTrueOnlineActorCriticTransition h
-          key0 key1 episode stepIndex noiseSite reward actorValue actorOld
-          criticValue criticOld fixedZero actorGradient criticGradient params
+        paramsUpdated = updateStreamingActorCriticTransition h reward
+          criticValue fixedZero actorGradient criticGradient params
     in ModelStepReady
-         (MkModel shape (clearDutchTraces paramsUpdated) []
-           fixedZero fixedZero False 0))
+         (MkModel shape (clearStreamingTraces paramsUpdated) [] False 0))
 stepModelTerminal _
-  (MkModel shape params _ _ _ False _) _ _ _ _ _ _ =
+  (MkModel shape params _ False _) _ _ _ _ _ _ =
   ModelStepReady
-    (MkModel shape (clearDutchTraces params) []
-      fixedZero fixedZero False 0)
+    (MkModel shape (clearStreamingTraces params) [] False 0)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
 updatePendingActorCritic :
-  Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
-  NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Int -> Nat -> Int -> List ParamState -> List ParamState
-updatePendingActorCritic h key0 key1 episode stepIndex noiseSite reward
-  shape params history actorOld criticOld previousAction nextValue tau =
+  Hyper -> Int -> NetworkShape -> List ParamState -> List MinGruFrame ->
+  Nat -> Int -> Int -> List ParamState
+updatePendingActorCritic h reward shape params history previousAction
+  nextValue tau =
   let previousScores =
         minGruSequenceQValues params shape history zero
           (networkActionCount shape)
       previousProbabilities =
         sparsemaxProbsAff (scaleSparseScores tau previousScores)
-      previousActorValue =
-        fenchelYoungActorUtility tau previousScores previousProbabilities
-          (previousAction)
       previousCriticValue =
         minGruSequenceCriticValue params shape history
       previousActorGradient =
         minGruSequenceCotangents params shape history
           (appendList
-            (sparsemaxActorResidual (previousAction)
-              previousProbabilities)
+            (sparsemaxActorResidual previousAction previousProbabilities)
             (fixedZero ∷ []))
       previousCriticGradient =
         minGruSequenceCotangents params shape history
           (basisCotangent (suc (networkActionCount shape))
             (networkActionCount shape))
-  in updateTrueOnlineActorCriticTransition h
-       key0 key1 episode stepIndex noiseSite reward
-       previousActorValue actorOld previousCriticValue criticOld
+  in updateStreamingActorCriticTransition h reward previousCriticValue
        nextValue previousActorGradient previousCriticGradient params
 
 {-# COMPILE AGDA2HS updatePendingActorCritic #-}
@@ -3932,25 +3638,18 @@ stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+  Bool -> Nat -> Int -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction tau =
+  observation reward shape params history hasPending previousAction tau =
   let noiseVector =
         modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
-      scoresBefore =
-        minGruSequenceQValues params shape historyNow zero
-          (networkActionCount shape)
-      probabilitiesBefore =
-        sparsemaxProbsAff (scaleSparseScores tau scoresBefore)
       criticValueBefore =
         minGruSequenceCriticValue params shape historyNow
       paramsNext =
         if hasPending
-        then updatePendingActorCritic h key0 key1 episode stepIndex
-               noiseSite reward shape params history actorOld criticOld
+        then updatePendingActorCritic h reward shape params history
                previousAction criticValueBefore tau
         else params
       scores =
@@ -3960,14 +3659,8 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = sampleSparsemaxAff uniform scores probabilities
   in withSparseAction sampled (λ action _ _ ->
-       let actorOldNext =
-             if hasPending
-             then fenchelYoungActorUtility tau scoresBefore probabilitiesBefore action
-             else fixedZero
-           criticOldNext = if hasPending then criticValueBefore else fixedZero
-       in ModelStepReady
-            (MkModel shape paramsNext historyNow actorOldNext criticOldNext
-              True action))
+       ModelStepReady
+         (MkModel shape paramsNext historyNow True action))
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
 
@@ -3975,14 +3668,12 @@ stepModelNonterminalAfterModel :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+  Bool -> Nat -> Int -> ModelStepResult
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction =
-  withHyper h (λ _ _ _ tau _ _ _ _ ->
+  observation reward shape params history hasPending previousAction =
+  withHyper h (λ _ _ _ tau _ _ _ _ _ ->
     stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward shape params history actorOld criticOld
-      hasPending previousAction tau)
+      observation reward shape params history hasPending previousAction tau)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
@@ -3990,17 +3681,17 @@ stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> ModelStepResult
 stepModelNonterminal h
-  (MkModel shape params history actorOld criticOld hasPending previousAction)
+  (MkModel shape params history hasPending previousAction)
   key0 key1 episode stepIndex noiseSite observation reward =
   let expected = networkObservationDim shape
       actual = listLengthNat observation
   in if actual == expected then
        stepModelNonterminalAfterModel h key0 key1 episode stepIndex
-         noiseSite observation reward shape params history actorOld criticOld
-         hasPending previousAction
+         noiseSite observation reward shape params history hasPending
+         previousAction
      else ModelStepObservationSizeMismatch expected actual
 
-{-# COMPILE AGDA2HS stepModelNonterminal #-}
+{-# COMPILE AGDA2HS stepModelNonterminal #-}{-# COMPILE AGDA2HS stepModelNonterminal #-}
 
 
 
