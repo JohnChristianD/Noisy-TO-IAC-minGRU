@@ -53,11 +53,7 @@ module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
-import Numeric (log1p)
 import Data.Bits (xor, shiftR, (.&.))
-
-hsLog1pDouble :: Double -> Double
-hsLog1pDouble = log1p
 #-}
 
 {-
@@ -235,13 +231,8 @@ hsExpDouble = exp
 hsLogDouble : Double -> Double
 hsLogDouble = log
 
--- Agda fallback is log(1+x); extracted Haskell uses Numeric.log1p.
-hsLog1pDouble : Double -> Double
-hsLog1pDouble x = hsLogDouble (1.0 + x)
-
 {-# COMPILE AGDA2HS hsExpDouble #-}
 {-# COMPILE AGDA2HS hsLogDouble #-}
-{-# COMPILE AGDA2HS hsLog1pDouble existing #-}
 
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
@@ -325,9 +316,13 @@ fixedExp : Int -> Int
 fixedExp value =
   fixedFromDouble (hsExpDouble (fixedToDouble value))
 
+-- For Q32.32 x, log(1 + x) = 2 * atanh (x / (2 + x)).
+-- The bounded Q32.32 range keeps the transformed argument representable;
+-- Kelly uses the identity on its admissible domain x > -1.
 fixedLog1pFallback : Int -> Int
 fixedLog1pFallback value =
-  fixedFromDouble (hsLog1pDouble (fixedToDouble value))
+  let x = fixedToDouble value
+  in fixedFromDouble (2.0 * atanh (x / (2.0 + x)))
 
 fixedLog : Int -> Int
 fixedLog value = fixedFromDouble (hsLogDouble (fixedToDouble value))
@@ -537,8 +532,14 @@ module Metatheory where
 
     qStepZero    : ∀ e x -> qStep e x zero ↦ pending
     qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
+    fixedLog1pAtanhRule :
+      (value : Int) ->
+      fixedLog1pFallback value ↦
+        fixedFromDouble
+          (2.0 * atanh
+            (fixedToDouble value / (2.0 + fixedToDouble value)))
 
-  {-# REWRITE qStepZero qStepSmnRule #-}
+  {-# REWRITE qStepZero qStepSmnRule fixedLog1pAtanhRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
@@ -4044,7 +4045,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Floating.exp
       ∷ quote log
        ∷ quote Haskell.Prelude.Floating.log
-      ∷ quote hsLog1pDouble
+      ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
       -- Foreign COMPILE AGDA2HS existing implementation uses Data.Bits.xor.
       -- Audit the native runtime boundary, not its erased Agda specification loop.
@@ -4101,6 +4102,7 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
+      ∷ quote fixedLog1pAtanhRule
       ∷ []
   ; metatheorySymbols =
       quote qStep
