@@ -119,7 +119,7 @@ The coordinate update follows the public StreamingOptimizer recurrence in [Strea
     v_t = max(beta * v_(t-1), abs(delta_t * e_t))
     theta_(t+1) = theta_t + lr * delta_t * e_t / (v_t + epsilon)
 
-The actor and critic use separate \(e\) and \(v\) state per parameter, with independent learning rates and trace decays. Defaults are actor LR 1e-4, critic LR 3e-4, gamma 0.995, both trace decays 0.8, beta 0.99995, and epsilon 1e-8. All values are stored as Q32.32 Int; epsilon therefore rounds to the nearest representable Q32.32 value. Peak normalization and coordinate displacement use arbitrary-precision Integer intermediates before truncating back to Q32.32.
+The actor and critic use separate \(e\) and \(v\) state per parameter, with independent learning rates and trace decays. Defaults are actor LR 1e-4, critic LR 3e-4, gamma 0.995, both trace decays 0.8, beta 0.99995, and epsilon 1e-8. All values are stored as Q32.32 Int; `epsilon = fixedRatio 1 100000000` is stored as raw value 42 (about 9.7789e-9), because Q32.32 division truncates toward zero. Peak normalization and coordinate displacement also use arbitrary-precision Integer intermediates before truncating back to Q32.32.
 
 The reference implementation attaches one optimizer to the policy network and another to the value network. This learner shares a recurrent trunk, so it stores separate actor/critic traces and peak envelopes for every shared parameter and adds both channel displacements. At terminal reset, eligibility traces are zeroed while peak envelopes persist, matching the upstream reset rule.
 
