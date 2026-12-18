@@ -1,8 +1,8 @@
-# Dimension-configurable PufferLib MinGRU True-Online q-Munchausen SARSA
+# Dimension-configurable PufferLib MinGRU True-Online Incremental Actor-Critic
 
-Agda2HS implementation of a dimension-configurable, discrete-action learner. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The final bias-free `H→A` scalar-Q head is learner-specific; optimizer, exploration, targets, and regularization also remain learner-specific.
+Agda2HS implementation of a dimension-configurable, discrete-action actor-critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→(A+1)` output layer: the first A outputs are actor preferences and the final output is the scalar critic value. The optimizer, exploration, and regularization remain learner-specific.
 
-This is a specific on-policy SARSA adaptation of q-Munchausen and NoisyNet components; it is not an exact reproduction of the original q-Munchausen-DQN or NoisyNet-DQN training pipeline.
+The update is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. The recurrent nonlinear function approximator and StoSignSGD displacement make this an adaptation, not a theorem-backed reproduction of the original Barto et al. architecture or the classical linear true-online TD(λ) algorithm.
 
 ## Numeric representation
 
@@ -12,13 +12,13 @@ The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts
 - `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
 - `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division and fused L₂ numerators.
 - `Haskell.Prelude.Bool`: flags and masks.
-- `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log`, `atanh` and `sqrt`; it is not learner state.
+- `Haskell.Prelude.Double`: conversion-only representation around native `exp`, `log`, `atanh` and `sqrt`; it is not learner state or the transition-reward representation.
 
 For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root delegates to Haskell's native `Double` `sqrt` and converts back to Q32.32 `Int` by truncation; negative inputs map to zero. This is an approximate floating square root, not exact integer square root.
 
-Native `Double` conversion is confined to the transcendental and root adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `atanh` handles Kelly log-growth through the identity log(1 + x) = 2 atanh(x / (2 + x)), avoiding cancellation for small returns on the admissible domain x > −1; `sqrt` handles fixed-point roots. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The mathematical domains remain explicit: logarithm requires a positive input, Kelly requires R > −1, and exponential outputs beyond the representable fixed-point range clamp to the endpoint or underflow to zero.
+Native `Double` conversion remains confined to the transcendental and root adapters. `exp` handles the sigmoid path; `log` handles the Marsaglia polar transform; `atanh` remains available through the retained Kelly helper identity log(1 + x) = 2 atanh(x / (2 + x)); `sqrt` handles fixed-point roots. These adapters do not transform learner rewards. The transition reward remains the supplied Q32.32 `Int` and enters the critic TD error unchanged. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The standalone logarithm helper requires a positive input; the standalone Kelly helper retains its R > −1 domain; exponential outputs beyond the representable Q32.32 range clamp to the endpoint or underflow to zero.
 
-The `Hyper` record centralizes discount, trace decay, policy temperature, Munchausen coefficient, learning rate, optimizer envelope decay, decoupled L₂ coefficient, noise scale and Kelly fraction. All nine fields use Q32.32 `Int`.
+The `Hyper` record centralizes discount, actor trace decay, critic trace decay, policy temperature, learning rate, optimizer envelope decay, decoupled L₂ coefficient and noise scale. All eight fields use Q32.32 `Int`. The default discount is `gamma = 995/1000 = 0.995`; actor and critic trace decays default to `0.95`.
 
 Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes up to four output lanes per block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so each later block remains deferred until a consumer demands that tail. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
@@ -40,7 +40,7 @@ For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and it
 
 The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the direct encoder reverse pass. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
 
-This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses an `A×H` scalar-Q decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. This learner's SARSA action-value vector is a different objective and layout.
+This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses an `(A+1)×H` output layer. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. Here the first A outputs parameterize a sparsemax actor and the final output estimates state value, so the output semantics and training objective differ from Puffer's layout.
 
 For layer input x and previous carry h, Puffer's MinGRU projection yields candidate, update gate, and highway gate vectors (u,v,q), each in R^H:
 
@@ -50,77 +50,56 @@ For layer input x and previous carry h, Puffer's MinGRU projection yields candid
     s = sigmoid(q)
     y = s * h' + (1 - s) * x
 
-The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner deliberately keeps its own H→A scalar-Q head rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
+The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner uses its own H→(A+1) actor/critic output layer rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
 
 `NetworkShape` makes D, H, L, and A explicit. `stepModelRaw` accepts `List Int` Q32.32 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
 
-## True-Online SARSA(lambda)
+## Barto-style incremental actor-critic
 
-The learner is sampled on-policy SARSA with one scalar Q estimate per discrete action. It stores the pending action, Q estimate, and q=2 Munchausen action-gap correction; the next sampled action supplies the bootstrap value. Terminal transitions bootstrap from zero and clear Dutch traces.
+The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_t/\tau)\), where \(z_t\in\mathbb{R}^A\) are actor preferences. The final decoder output is an independent scalar critic estimate \(V_t=V(s_t)\). Each transition uses the untransformed Q32.32 reward:
 
-For each observation, let \(\pi_{\tau,2}(a\mid s)=\operatorname{sparsemax}(Q(s,\cdot)/\tau)_a\), and let \(V_{\tau,2}(s)=\sum_b\pi_{\tau,2}(b\mid s)Q(s,b)\). For selected action \(a_t\), the Munchausen correction is \(m_t=\alpha_M(Q_t-V_{\tau,2}(s_t))\). Then:
+    delta_t = reward_t + gamma * V(s_(t+1)) - V(s_t)
 
-    rK_t = log(1 + R_t)
-    delta = rK_t + m_t + gamma * (Q_(t+1) - m_(t+1)) - Q_t
-    e_t = gamma * lambda * e_(t-1)
-          + (1 - eta * gamma * lambda * dot(e_(t-1), gradQ_t)) * gradQ_t
-    lossGradient = (Q_t - Qold) * gradQ_t
-                   - (delta + Q_t - Qold) * e_t
+The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, or \(R>-1\) precondition in the actor-critic transition.
 
-Here \(\eta\) is the learning rate used in the Dutch-trace correction. The implementation negates the SARSA ascent increment into lossGradient before passing it to the optimizer's descent interface. The trace and correction terms follow the true-online SARSA construction, but the final parameter displacement is supplied by StoSignSGD's stochastic sign rule rather than Seijen's ordinary learning-rate-scaled gradient step. This is therefore a true-online trace adaptation with a different optimizer, not an exact reproduction of Seijen's complete update. The nonlinear recurrent Q network also lies outside the linear-function-approximation forward-view equivalence theorem; no convergence theorem is claimed here.
+The actor uses the negative Fenchel–Young loss for the sparsemax distribution and a one-hot sampled target:
 
-The runtime calls \(\log(1+R_t)\) directly. Therefore \(R_t>-1\) is an input precondition, not a dynamically enforced guard: kellyReturnAdmissible is available as a predicate, but stepModelRaw does not reject inadmissible rewards. Shaped rewards require an explicit return mapping before they can be interpreted as Kelly wealth returns.
+    U_FY(z, a) = z_a - dot(p, z) - tau/2 * (1 - dot(p, p))
+    grad_z U_FY = oneHot(a) - p
 
-## q-Munchausen and sparsemax
+The environment sees the sampled discrete action. The vector \(\operatorname{oneHot}(a_t)-p_t\) is the straight-through surrogate supplied to reverse-mode differentiation. Sparsemax is the \(q=2\) Tsallis/Fenchel–Young case.
 
-The policy uses the q=2 Tsallis-entropy case: \(\pi_{\tau,2}=\operatorname{sparsemax}(Q/\tau)\). Its regularized value is \(M_{2,\tau}Q=\sum_a\pi_{\tau,2}(a\mid s)Q(s,a)\). The Munchausen action-gap correction is \(\alpha_M[Q(s,a)-M_{2,\tau}Q(s)]\). Temperature \(\tau\) scales the Q scores and therefore determines the sparsemax policy and its weighted value; it is not an extra multiplier on the centered action gap. The required domain is \(\tau>0\); Hyper is a plain record, so this precondition is not checked by a smart constructor. The q index is fixed at 2; this is not a general-q implementation.
+The actor and critic maintain separate Dutch traces, with their own decay rates:
 
-This is an MVI(q=2)-style action-gap correction adapted to sampled on-policy SARSA with a nonlinear recurrent approximator. It is not the full published MVI(q) value-iteration algorithm or an exact reproduction of the original q-Munchausen-DQN training pipeline: the bootstrap here is the next sampled SARSA action, not the paper's full policy expectation and target-update machinery.
+    gA_t = grad_theta U_FY(z_t, a_t)
+    gC_t = grad_theta V(s_t)
+    eA_t = gamma * lambdaA * eA_(t-1)
+           + (1 - eta * gamma * lambdaA * dot(eA_(t-1), gA_t)) * gA_t
+    eC_t = gamma * lambdaC * eC_(t-1)
+           + (1 - eta * gamma * lambdaC * dot(eC_(t-1), gC_t)) * gC_t
 
-## Factorized NoisyNet parameters
+The online correction for each channel uses its current and stored previous scalar prediction:
 
-Each encoder, Q-head, and recurrent matrix receives factorized Gaussian parameter noise:
+    dA_t = U_FY,t - U_FY,old
+    dC_t = V_t - V_old
+    actorDirection  = (delta_t + dA_t) * eA_t - dA_t * gA_t
+    criticDirection = (delta_t + dC_t) * eC_t - dC_t * gC_t
 
-- \(\epsilon^w_{ij}=f(\epsilon_i)f(\epsilon_j)\), with \(f(x)=\operatorname{sign}(x)\sqrt{|x|}\).
-- The input-side and output-side noise vectors have lengths equal to that matrix's input and output widths.
-- The same episode-keyed perturbation is reused across recurrent frames in an episode.
+Both directions are combined, negated for StoSignSGD's descent interface, and passed through the existing stochastic sign update. The trace corrections use the configured learning rate \(\eta\), while the final coordinate displacement retains StoSignSGD's sign/noise rule and decoupled L₂ update. This is a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network, the Fenchel–Young straight-through actor, or the StoSignSGD displacement.
 
-There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. Matrix noise scales are initialized using each matrix's fan-in. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
+## Fenchel–Young sparsemax actor
 
-Sparse initialization builds one mask for the encoder, one for the Q head, and one for each candidate, update-gate, and highway output block in every recurrent layer. Each mask targets \(\lfloor 0.05\,n\rfloor\) retained entries, with a one-entry minimum for each nonempty block. Small networks can therefore exceed 5% overall density. The mask is applied at initialization only; all retained mean and noise-scale parameters remain trainable.
-
-## StoSignSGD-v2 and decoupled L2
-
-The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) denoting the loss gradient:
-
-    m_t = g_t
-    G_t = max(beta2 * G_(t-1), abs(m_t))
-    n_t ~ Uniform([-1, 1])
-    rho = 1 - lr * l2Decay
-    theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
-
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
-
-    θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
-
-The Agda `fixedL2WeightsBishop` theorem proves by structural induction that the fused list traversal produces exactly the aligned parameter/step prefix length. The fixed-point implementation deliberately rounds once at the final quotient; it is algebraically factored, but it is not claimed bit-for-bit identical to an implementation that rounds each former intermediate multiplication separately.
-
-There is no first-moment state; `beta2` controls the damped coordinatewise envelope. This is not AdamW and not the general `beta1 > 0` StoSignSGD-v2 variant.
-
-## Kelly log-growth and Markowitz
-
-For a dimensionless simple return (R), full-Kelly wealth growth is `log(1 + R)`; the corresponding minimization loss is `-log(1 + R)`. The admissible domain is (R > -1). This has a Kelly interpretation only when the environment reward is a simple return on wealth, not for arbitrary shaped RL rewards. With discount `gamma < 1`, the learner optimizes discounted log-growth; ordinary finite-horizon Kelly accumulation uses `gamma = 1`.
-
-Markowitz mean-variance selection is related but is not generally identical. For portfolio return (R_p=w^\top r), a small-return expansion gives:
-
-    E[log(1 + R_p)]
-      ~= w' * mu - 0.5 * w' * (Sigma + mu * mu') * w
-
-When the (\mu\mu^\top) term is small relative to (\Sigma), this is approximated by (w^\top\mu - \tfrac12 w^\top\Sigma w), a particular mean-variance objective. The exact log-growth criterion retains higher-order distributional effects and the positive-gross-wealth domain; Markowitz's quadratic criterion is an approximation/alternative portfolio objective, not a synonym for Kelly.
+Sparsemax is the Euclidean projection of scaled preferences onto the probability simplex. Its Fenchel–Young loss gives a piecewise-quadratic actor surrogate when the stored scores and temperature are rational. The hard sampled action remains discrete; the sparsemax residual supplies the differentiable backward signal. The actor and critic share the recurrent trunk but have separate output rows and independent eligibility traces.
 
 References:
-- J. L. Kelly Jr., “A New Interpretation of Information Rate,” *Bell System Technical Journal* 35(4), 917–926 (1956), DOI: https://doi.org/10.1002/j.1538-7305.1956.tb03809.x.
-- H. Markowitz, “Portfolio Selection,” *The Journal of Finance* 7(1), 77–91 (1952), DOI: https://doi.org/10.1111/j.1540-6261.1952.tb01525.x.
+- A. G. Barto, R. S. Sutton, and C. W. Anderson, “Neuronlike Adaptive Elements That Can Solve Difficult Learning Control Problems,” *IEEE Transactions on Systems, Man, and Cybernetics* 13(5), 834–846 (1983), DOI: https://doi.org/10.1109/TSMC.1983.6313077.
+- R. S. Sutton and A. G. Barto, *Reinforcement Learning: An Introduction*, 2nd ed., Chapter 13, “Policy Gradient Methods.”
+- H. van Seijen et al., “True Online Temporal-Difference Learning,” *Proceedings of the 32nd International Conference on Machine Learning* (2015), https://proceedings.mlr.press/v32/seijen14.html.
+- Y. Nesterov et al., “Learning with Fenchel-Young Losses,” *Journal of Machine Learning Research* 21 (2020), https://jmlr.org/papers/v21/19-021.html.
+
+## Retained Kelly helpers
+
+The standalone `kellyGrossWealth`, `kellyReturnAdmissible`, and `kellyLogGrowth` helpers remain available as numeric utilities. The learner's actor-critic transition does not call them: rewards flow directly into the additive TD error as Q32.32 `Int` values. The retained `atanh` identity and reflection rewrite remain available independently of the actor-critic update.
 
 ## MinGRU reverse scan
 
