@@ -3691,7 +3691,8 @@ stepModelNonterminal h
          previousAction
      else ModelStepObservationSizeMismatch expected actual
 
-{-# COMPILE AGDA2HS stepModelNonterminal #-}{-# COMPILE AGDA2HS stepModelNonterminal #-}
+{-# COMPILE AGDA2HS stepModelNonterminal #-}
+
 
 
 
@@ -3784,7 +3785,7 @@ learnerBendManifest = record
       ∷ []
   ; reusableDataTypes =
       -- Immutable Data values are reusable; type parameters must also be Data.
-      -- The optimizer uses a lazy List spine of reusable scalar values.
+      -- Runtime List spines reuse immutable scalar values; optimizer state is per parameter.
       quote Int
       ∷ quote Bool
       ∷ quote Integer
