@@ -94,8 +94,8 @@ Sparsemax is the Euclidean projection of scaled preferences onto the probability
 References:
 - A. G. Barto, R. S. Sutton, and C. W. Anderson, “Neuronlike Adaptive Elements That Can Solve Difficult Learning Control Problems,” *IEEE Transactions on Systems, Man, and Cybernetics* 13(5), 834–846 (1983), DOI: https://doi.org/10.1109/TSMC.1983.6313077.
 - R. S. Sutton and A. G. Barto, *Reinforcement Learning: An Introduction*, 2nd ed., Chapter 13, “Policy Gradient Methods.”
-- H. van Seijen et al., “True Online Temporal-Difference Learning,” *Proceedings of the 32nd International Conference on Machine Learning* (2015), https://proceedings.mlr.press/v32/seijen14.html.
-- Y. Nesterov et al., “Learning with Fenchel-Young Losses,” *Journal of Machine Learning Research* 21 (2020), https://jmlr.org/papers/v21/19-021.html.
+- H. van Seijen and R. S. Sutton, “True Online TD(λ),” *Proceedings of the 31st International Conference on Machine Learning*, PMLR 32(1), 692–700 (2014), https://proceedings.mlr.press/v32/seijen14.html.
+- M. Blondel, A. F. T. Martins, and V. Niculae, “Learning with Fenchel-Young Losses,” *Journal of Machine Learning Research* 21(35), 1–69 (2020), https://jmlr.org/papers/v21/19-021.html.
 
 ## Retained Kelly helpers
 
