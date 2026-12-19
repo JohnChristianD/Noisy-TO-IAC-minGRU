@@ -245,16 +245,48 @@ fixedScale64 = 18446744073709551616
 fixedLn2Scale64 : Integer
 fixedLn2Scale64 = 12786308645202655660
 
+-- Bounded Agda specifications for the native existing Haskell helpers.
+-- Int inputs are at most 63 bits, so 64 divisions suffice for bit length.
+integerPowerOfTwo : Nat -> Integer
+integerPowerOfTwo zero = 1
+integerPowerOfTwo (suc exponent) =
+  2 * integerPowerOfTwo exponent
+
+natBitLengthFrom : Nat -> Nat -> Nat
+natBitLengthFrom zero _ = zero
+natBitLengthFrom (suc fuel) zero = zero
+natBitLengthFrom (suc fuel) (suc value) =
+  suc (natBitLengthFrom fuel (div (suc value) 2))
+
 swarBitLength : Int -> Int
+swarBitLength value =
+  if value <= 0
+  then 0
+  else Haskell.Prelude.Number.fromNat
+    (natBitLengthFrom 64 (unsafeIntToNat value))
+
 {-# COMPILE AGDA2HS swarBitLength existing #-}
 
+-- Shift amounts at all learner call sites are nonnegative and below 64.
 shiftLeftInt : Int -> Int -> Int
+shiftLeftInt value amount =
+  Haskell.Prelude.fromInteger
+    (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
+
 {-# COMPILE AGDA2HS shiftLeftInt existing #-}
 
 shiftRightInt : Int -> Int -> Int
+shiftRightInt value amount =
+  Haskell.Prelude.fromInteger
+    (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
+
 {-# COMPILE AGDA2HS shiftRightInt existing #-}
 
 shiftLeftInteger : Integer -> Integer -> Integer
+shiftLeftInteger value amount =
+  value * integerPowerOfTwo
+    (unsafeIntToNat (Haskell.Prelude.fromInteger amount))
+
 {-# COMPILE AGDA2HS shiftLeftInteger existing #-}
 
 fixedScaleSquared : Integer
