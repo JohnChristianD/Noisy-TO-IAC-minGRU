@@ -245,13 +245,15 @@ fixedScale64 = 18446744073709551616
 fixedLn2Scale64 : Integer
 fixedLn2Scale64 = 12786308645202655660
 
--- Bounded Agda specifications for the native existing Haskell helpers.
--- Int inputs are at most 63 bits, so 64 divisions suffice for bit length.
+-- The SWAR bit-length extractor remains a native Data.Bits helper.
+-- Exponent scaling below is ordinary Agda2HS Integer arithmetic.
+-- Int inputs are at most 63 bits, so 64 divisions suffice for the fallback spec.
 integerPowerOfTwo : Nat -> Integer
 integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
+{-# COMPILE AGDA2HS integerPowerOfTwo #-}
 natBitLengthFrom : Nat -> Nat -> Nat
 natBitLengthFrom zero _ = zero
 natBitLengthFrom (suc fuel) zero = zero
@@ -273,21 +275,21 @@ shiftLeftInt value amount =
   Haskell.Prelude.fromInteger
     (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
 
-{-# COMPILE AGDA2HS shiftLeftInt existing #-}
+{-# COMPILE AGDA2HS shiftLeftInt #-}
 
 shiftRightInt : Int -> Int -> Int
 shiftRightInt value amount =
   Haskell.Prelude.fromInteger
     (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
 
-{-# COMPILE AGDA2HS shiftRightInt existing #-}
+{-# COMPILE AGDA2HS shiftRightInt #-}
 
 shiftLeftInteger : Integer -> Integer -> Integer
 shiftLeftInteger value amount =
   value * integerPowerOfTwo
     (unsafeIntToNat (Haskell.Prelude.fromInteger amount))
 
-{-# COMPILE AGDA2HS shiftLeftInteger existing #-}
+{-# COMPILE AGDA2HS shiftLeftInteger #-}
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -1524,15 +1526,6 @@ swarBitLength n
           packed5 = (packed4 + (packed4 `shiftR` 16)) .&. 0x0000ffff0000ffff
           packed6 = (packed5 + (packed5 `shiftR` 32)) .&. 0x00000000ffffffff
       in packed6 .&. 0x7f
-
-shiftLeftInt :: Int -> Int -> Int
-shiftLeftInt value amount = value `shiftL` amount
-
-shiftRightInt :: Int -> Int -> Int
-shiftRightInt value amount = value `shiftR` amount
-
-shiftLeftInteger :: Integer -> Integer -> Integer
-shiftLeftInteger value amount = value `shiftL` fromInteger amount
 
 #-}
 
