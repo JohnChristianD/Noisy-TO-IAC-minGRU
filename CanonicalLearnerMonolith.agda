@@ -253,7 +253,6 @@ integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
-{-# COMPILE AGDA2HS integerPowerOfTwo #-}
 natBitLengthFrom : Nat -> Nat -> Nat
 natBitLengthFrom zero _ = zero
 natBitLengthFrom (suc fuel) zero = zero
@@ -275,21 +274,21 @@ shiftLeftInt value amount =
   Haskell.Prelude.fromInteger
     (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
 
-{-# COMPILE AGDA2HS shiftLeftInt #-}
+{-# COMPILE AGDA2HS shiftLeftInt existing #-}
 
 shiftRightInt : Int -> Int -> Int
 shiftRightInt value amount =
   Haskell.Prelude.fromInteger
     (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
 
-{-# COMPILE AGDA2HS shiftRightInt #-}
+{-# COMPILE AGDA2HS shiftRightInt existing #-}
 
 shiftLeftInteger : Integer -> Integer -> Integer
 shiftLeftInteger value amount =
   value * integerPowerOfTwo
     (unsafeIntToNat (Haskell.Prelude.fromInteger amount))
 
-{-# COMPILE AGDA2HS shiftLeftInteger #-}
+{-# COMPILE AGDA2HS shiftLeftInteger existing #-}
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -1505,6 +1504,15 @@ philoxMulHiLo32 :: Word -> Word -> (Word, Word)
 philoxMulHiLo32 left right =
   let product = left * right
   in (product `shiftR` 32, product .&. 0xffffffff)
+
+shiftLeftInt :: Int -> Int -> Int
+shiftLeftInt value amount = value `shiftL` amount
+
+shiftRightInt :: Int -> Int -> Int
+shiftRightInt value amount = value `shiftR` amount
+
+shiftLeftInteger :: Integer -> Integer -> Integer
+shiftLeftInteger value amount = value `shiftL` fromInteger amount
 
 -- SWAR bit spreading followed by packed popcount. For positive signed Int,
 -- the result is floor(log2 n) + 1. All operations stay in one native register.
@@ -4383,8 +4391,11 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
       -- Foreign COMPILE AGDA2HS existing implementations use native Data.Bits.
-      -- SWAR stays in machine Int; the Philox mixer uses native Word bits.
+      -- SWAR and exponent scaling use native shifts; Philox uses native Word bits.
       ∷ quote swarBitLength
+      ∷ quote shiftLeftInt
+      ∷ quote shiftRightInt
+      ∷ quote shiftLeftInteger
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
