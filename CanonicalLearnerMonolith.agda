@@ -53,7 +53,7 @@ module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
-import Data.Bits (xor, shiftR, (.&.))
+import Data.Bits (xor, shiftL, shiftR, (.&.))
 #-}
 
 {-
@@ -224,15 +224,12 @@ natRange (suc count) =
     (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
 
 
--- Native Double is isolated behind the two transcendental fallbacks.
+-- Native Double exponential; Agda2HS extracts this through Floating.exp.
 hsExpDouble : Double -> Double
 hsExpDouble = exp
 
-hsLogDouble : Double -> Double
-hsLogDouble = log
-
 {-# COMPILE AGDA2HS hsExpDouble #-}
-{-# COMPILE AGDA2HS hsLogDouble #-}
+
 
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
@@ -243,6 +240,76 @@ hsLogDouble = log
 -}
 fixedScale : Integer
 fixedScale = 4294967296
+
+-- Q48 ln(2) compensation for the quadrance-based logarithm.
+fixedLn2Scale48 : Integer
+fixedLn2Scale48 = 195103586505167
+
+-- Agda's shift specifications use powers of two; extraction keeps the
+-- existing native Haskell shift definitions below.
+integerPowerOfTwo : Nat -> Integer
+integerPowerOfTwo zero = 1
+integerPowerOfTwo (suc exponent) =
+  2 * integerPowerOfTwo exponent
+
+-- Exact bit length for positive signed Int. Each stage tests one power-of-two
+-- boundary and, when crossed, reduces by a constant power-of-two quotient.
+-- Haskell.Prelude.Integral supplies the native Int quot operation.
+intBitLength2 : Int -> Int
+intBitLength2 value =
+  if value < 4
+  then if value < 2 then 1 else 2
+  else 2 + (if quot value 4 < 2 then 1 else 2)
+
+intBitLength4 : Int -> Int
+intBitLength4 value =
+  if value < 16
+  then intBitLength2 value
+  else 4 + intBitLength2 (quot value 16)
+
+intBitLength8 : Int -> Int
+intBitLength8 value =
+  if value < 256
+  then intBitLength4 value
+  else 8 + intBitLength4 (quot value 256)
+
+intBitLength16 : Int -> Int
+intBitLength16 value =
+  if value < 65536
+  then intBitLength8 value
+  else 16 + intBitLength8 (quot value 65536)
+
+intBitLength32 : Int -> Int
+intBitLength32 value =
+  if value < 4294967296
+  then intBitLength16 value
+  else 32 + intBitLength16 (quot value 4294967296)
+
+intBitLength : Int -> Int
+intBitLength value =
+  if value <= 0 then 0 else intBitLength32 value
+
+{-# COMPILE AGDA2HS intBitLength2 #-}
+{-# COMPILE AGDA2HS intBitLength4 #-}
+{-# COMPILE AGDA2HS intBitLength8 #-}
+{-# COMPILE AGDA2HS intBitLength16 #-}
+{-# COMPILE AGDA2HS intBitLength32 #-}
+{-# COMPILE AGDA2HS intBitLength #-}
+
+-- Shift amounts at all learner call sites are nonnegative and below 64.
+shiftLeftInt : Int -> Int -> Int
+shiftLeftInt value amount =
+  Haskell.Prelude.fromInteger
+    (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
+
+{-# COMPILE AGDA2HS shiftLeftInt existing #-}
+
+shiftRightInt : Int -> Int -> Int
+shiftRightInt value amount =
+  Haskell.Prelude.fromInteger
+    (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
+
+{-# COMPILE AGDA2HS shiftRightInt existing #-}
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -313,8 +380,7 @@ fixedSqrtRatio numerator denominator =
       (sqrt (fixedToDouble numerator / fixedToDouble denominator))
 
 fixedExp : Int -> Int
-fixedExp value =
-  fixedFromDouble (hsExpDouble (fixedToDouble value))
+fixedExp value = fixedFromDouble (hsExpDouble (fixedToDouble value))
 
 -- For Q32.32 x, log(1 + x) = 2 * atanh (x / (2 + x)).
 -- The bounded Q32.32 range keeps the transformed argument representable;
@@ -324,8 +390,48 @@ fixedLog1pFallback value =
   let x = fixedToDouble value
   in fixedFromDouble (2.0 * atanh (x / (2.0 + x)))
 
+-- Q32.32 atanh series, valid here because binary normalization gives
+-- y = (m - 1)/(m + 1) in [0, 1/3). Eight tail terms beyond y
+-- give a degree-17 odd polynomial; the truncation remainder is below 1 LSB.
+fixedAtanhQ32 : Int -> Int
+fixedAtanhQ32 value =
+  let valueSquared = fixedMul value value
+      p15 = fixedAdd 286331153
+        (fixedMul valueSquared 252645135)
+      p13 = fixedAdd 330382099 (fixedMul valueSquared p15)
+      p11 = fixedAdd 390451572 (fixedMul valueSquared p13)
+      p9 = fixedAdd 477218588 (fixedMul valueSquared p11)
+      p7 = fixedAdd 613566756 (fixedMul valueSquared p9)
+      p5 = fixedAdd 858993459 (fixedMul valueSquared p7)
+      p3 = fixedAdd 1431655765 (fixedMul valueSquared p5)
+      valueCubed = fixedMul value valueSquared
+  in fixedAdd value (fixedMul valueCubed p3)
+
+{-# COMPILE AGDA2HS fixedAtanhQ32 #-}
+
+fixedLogPositive : Int -> Int
+fixedLogPositive value =
+  let exponent = intBitLength value - 33
+      normalized =
+        if exponent < 0
+        then shiftLeftInt value (0 - exponent)
+        else shiftRightInt value exponent
+      transformed =
+        fixedDiv (fixedSub normalized fixedOne)
+          (fixedAdd normalized fixedOne)
+      atanhValue = fixedAtanhQ32 transformed
+      logMantissa = fixedAdd atanhValue atanhValue
+      logScale = Haskell.Prelude.fromInteger
+        (quot (toInteger exponent * fixedLn2Scale48) 65536)
+  in fixedAdd logMantissa logScale
+
+{-# COMPILE AGDA2HS fixedLogPositive #-}
+
 fixedLog : Int -> Int
-fixedLog value = fixedFromDouble (hsLogDouble (fixedToDouble value))
+fixedLog value =
+  if value <= fixedZero
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else fixedLogPositive value
 
 {-
   The exact Q32.32 L2 retention numerator is S² - η_raw·λ_raw.
@@ -370,6 +476,7 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
 
 {-# COMPILE AGDA2HS fixedScale #-}
+{-# COMPILE AGDA2HS fixedLn2Scale48 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
@@ -1296,6 +1403,12 @@ philoxMulHiLo32 :: Word -> Word -> (Word, Word)
 philoxMulHiLo32 left right =
   let product = left * right
   in (product `shiftR` 32, product .&. 0xffffffff)
+
+shiftLeftInt :: Int -> Int -> Int
+shiftLeftInt value amount = value `shiftL` amount
+
+shiftRightInt :: Int -> Int -> Int
+shiftRightInt value amount = value `shiftR` amount
 
 #-}
 
@@ -4152,12 +4265,11 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num.fromInteger
       ∷ quote exp
        ∷ quote Haskell.Prelude.Floating.exp
-      ∷ quote log
-       ∷ quote Haskell.Prelude.Floating.log
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
-      -- Foreign COMPILE AGDA2HS existing implementation uses Data.Bits.xor.
-      -- Audit the native runtime boundary, not its erased Agda specification loop.
+      -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
+      ∷ quote shiftLeftInt
+      ∷ quote shiftRightInt
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
