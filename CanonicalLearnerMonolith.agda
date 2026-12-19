@@ -245,27 +245,56 @@ fixedScale = 4294967296
 fixedLn2Scale48 : Integer
 fixedLn2Scale48 = 195103586505167
 
--- The SWAR bit-length extractor remains a native Data.Bits helper.
--- Int inputs are at most 63 bits, so 64 divisions suffice for its Agda spec.
+-- Agda's shift specifications use powers of two; extraction keeps the
+-- existing native Haskell shift definitions below.
 integerPowerOfTwo : Nat -> Integer
 integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
-natBitLengthFrom : Nat -> Nat -> Nat
-natBitLengthFrom zero _ = zero
-natBitLengthFrom (suc fuel) zero = zero
-natBitLengthFrom (suc fuel) (suc value) =
-  suc (natBitLengthFrom fuel (div (suc value) 2))
+-- Exact bit length for positive signed Int. Each stage tests one power-of-two
+-- boundary and, when crossed, reduces by a constant power-of-two quotient.
+-- Haskell.Prelude.Integral supplies the native Int quot operation.
+intBitLength32 : Int -> Int
+intBitLength32 value =
+  if value < 4294967296
+  then intBitLength16 value
+  else 32 + intBitLength16 (quot value 4294967296)
 
-swarBitLength : Int -> Int
-swarBitLength value =
-  if value <= 0
-  then 0
-  else Haskell.Prelude.Number.fromNat
-    (natBitLengthFrom 64 (unsafeIntToNat value))
+intBitLength16 : Int -> Int
+intBitLength16 value =
+  if value < 65536
+  then intBitLength8 value
+  else 16 + intBitLength8 (quot value 65536)
 
-{-# COMPILE AGDA2HS swarBitLength existing #-}
+intBitLength8 : Int -> Int
+intBitLength8 value =
+  if value < 256
+  then intBitLength4 value
+  else 8 + intBitLength4 (quot value 256)
+
+intBitLength4 : Int -> Int
+intBitLength4 value =
+  if value < 16
+  then intBitLength2 value
+  else 4 + intBitLength2 (quot value 16)
+
+intBitLength2 : Int -> Int
+intBitLength2 value =
+  if value < 4
+  then if value < 2 then 1 else 2
+  else 2 + (if quot value 4 < 2 then 1 else 2)
+
+intBitLength : Int -> Int
+intBitLength value =
+  if value <= 0 then 0 else intBitLength32 value
+
+{-# COMPILE AGDA2HS intBitLength32 #-}
+{-# COMPILE AGDA2HS intBitLength16 #-}
+{-# COMPILE AGDA2HS intBitLength8 #-}
+{-# COMPILE AGDA2HS intBitLength4 #-}
+{-# COMPILE AGDA2HS intBitLength2 #-}
+{-# COMPILE AGDA2HS intBitLength #-}
 
 -- Shift amounts at all learner call sites are nonnegative and below 64.
 shiftLeftInt : Int -> Int -> Int
@@ -382,7 +411,7 @@ fixedAtanhQ32 value =
 
 fixedLogPositive : Int -> Int
 fixedLogPositive value =
-  let exponent = swarBitLength value - 33
+  let exponent = intBitLength value - 33
       normalized =
         if exponent < 0
         then shiftLeftInt value (0 - exponent)
@@ -1380,27 +1409,6 @@ shiftLeftInt value amount = value `shiftL` amount
 
 shiftRightInt :: Int -> Int -> Int
 shiftRightInt value amount = value `shiftR` amount
-
--- SWAR bit spreading followed by packed popcount. For positive signed Int,
--- the result is floor(log2 n) + 1. All operations stay in one native register.
-swarBitLength :: Int -> Int
-swarBitLength n
-  | n <= 0 = 0
-  | otherwise =
-      let spread1 = n .|. (n `shiftR` 1)
-          spread2 = spread1 .|. (spread1 `shiftR` 2)
-          spread3 = spread2 .|. (spread2 `shiftR` 4)
-          spread4 = spread3 .|. (spread3 `shiftR` 8)
-          spread5 = spread4 .|. (spread4 `shiftR` 16)
-          spread6 = spread5 .|. (spread5 `shiftR` 32)
-          packed1 = spread6 - ((spread6 `shiftR` 1) .&. 0x5555555555555555)
-          packed2 = (packed1 .&. 0x3333333333333333)
-                    + ((packed1 `shiftR` 2) .&. 0x3333333333333333)
-          packed3 = (packed2 + (packed2 `shiftR` 4)) .&. 0x0f0f0f0f0f0f0f0f
-          packed4 = (packed3 + (packed3 `shiftR` 8)) .&. 0x00ff00ff00ff00ff
-          packed5 = (packed4 + (packed4 `shiftR` 16)) .&. 0x0000ffff0000ffff
-          packed6 = (packed5 + (packed5 `shiftR` 32)) .&. 0x00000000ffffffff
-      in packed6 .&. 0x7f
 
 #-}
 
@@ -4259,8 +4267,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.Floating.exp
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
-      -- SWAR bit length and Philox retain native Data.Bits operations.
-      ∷ quote swarBitLength
+      -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
       ∷ quote shiftLeftInt
       ∷ quote shiftRightInt
       ∷ quote xorWord32
