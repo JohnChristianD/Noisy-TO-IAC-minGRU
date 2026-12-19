@@ -491,7 +491,8 @@ fixedLog1pFallback value =
   in fixedFromDouble (2.0 * atanh (x / (2.0 + x)))
 
 -- Q32.32 atanh series, valid here because SWAR normalization gives
--- y = (m - 1)/(m + 1) in [0, 1/3). Eight odd terms bound truncation below 1 LSB.
+-- y = (m - 1)/(m + 1) in [0, 1/3). Eight tail terms beyond y
+-- give a degree-17 odd polynomial; the truncation remainder is below 1 LSB.
 fixedAtanhQ32 : Int -> Int
 fixedAtanhQ32 value =
   let valueSquared = fixedMul value value
