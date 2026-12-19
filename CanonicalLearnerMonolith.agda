@@ -4255,7 +4255,8 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.Num.fromInteger
-      ∷ quote Haskell.Prelude.Floating.exp
+      ∷ quote exp
+       ∷ quote Haskell.Prelude.Floating.exp
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
       -- SWAR bit length and Philox retain native Data.Bits operations.
