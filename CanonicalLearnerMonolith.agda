@@ -429,7 +429,7 @@ fixedExpNegativeRaw magnitude =
 fixedExpPositiveRaw : Int -> Int
 fixedExpPositiveRaw value =
   let valueQ64 = toInteger value * fixedScale
-  in if valueQ64 >= 31 * fixedLn2Scale64
+  in if valueQ64 >= 32 * fixedLn2Scale64
      then Haskell.Prelude.fromInteger fixedMaxInteger
      else
        let exponent = quot valueQ64 fixedLn2Scale64
