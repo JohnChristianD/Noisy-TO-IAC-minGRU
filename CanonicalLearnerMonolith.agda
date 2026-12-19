@@ -4383,11 +4383,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
       -- Foreign COMPILE AGDA2HS existing implementations use native Data.Bits.
-      -- SWAR shifts stay in machine Int; the Philox mixer uses native Word bits.
+      -- SWAR stays in machine Int; the Philox mixer uses native Word bits.
       ∷ quote swarBitLength
-      ∷ quote shiftLeftInt
-      ∷ quote shiftRightInt
-      ∷ quote shiftLeftInteger
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
