@@ -329,7 +329,31 @@ fixedSqrtRatio numerator denominator =
 -- This is the hot sigmoid path: one range reduction and fixedMul-only series.
 fixedExpPolynomial : Int -> Int
 fixedExpPolynomial value =
-  fixedAdd 4294967296 (fixedMul value (fixedAdd 4294967296 (fixedMul value (fixedAdd 2147483648 (fixedMul value (fixedAdd 715827882 (fixedMul value (fixedAdd 178956970 (fixedMul value (fixedAdd 35791394 (fixedMul value (fixedAdd 5965232 (fixedMul value (fixedAdd 852176 (fixedMul value (fixedAdd 106522 (fixedMul value (fixedAdd 11835 (fixedMul value (fixedAdd 1183 (fixedMul value (fixedAdd 107 (fixedMul value (8))))))))))))))))))))))))
+  fixedAdd 4294967296
+        (fixedMul value
+          (fixedAdd 4294967296
+        (fixedMul value
+          (fixedAdd 2147483648
+        (fixedMul value
+          (fixedAdd 715827882
+        (fixedMul value
+          (fixedAdd 178956970
+        (fixedMul value
+          (fixedAdd 35791394
+        (fixedMul value
+          (fixedAdd 5965232
+        (fixedMul value
+          (fixedAdd 852176
+        (fixedMul value
+          (fixedAdd 106522
+        (fixedMul value
+          (fixedAdd 11835
+        (fixedMul value
+          (fixedAdd 1183
+        (fixedMul value
+          (fixedAdd 107
+        (fixedMul value
+          (8))))))))))))))))))))))))
 
 {-# COMPILE AGDA2HS fixedExpPolynomial #-}
 
@@ -341,7 +365,47 @@ fixedQ64Mul left right =
 
 fixedExpPolynomial64 : Integer -> Integer
 fixedExpPolynomial64 value =
-  (18446744073709551616 + fixedQ64Mul value ((18446744073709551616 + fixedQ64Mul value ((9223372036854775808 + fixedQ64Mul value ((3074457345618258603 + fixedQ64Mul value ((768614336404564651 + fixedQ64Mul value ((153722867280912930 + fixedQ64Mul value ((25620477880152155 + fixedQ64Mul value ((3660068268593165 + fixedQ64Mul value ((457508533574146 + fixedQ64Mul value ((50834281508238 + fixedQ64Mul value ((5083428150824 + fixedQ64Mul value ((462129831893 + fixedQ64Mul value ((38510819324 + fixedQ64Mul value ((2962370717 + fixedQ64Mul value ((211597908 + fixedQ64Mul value ((14106527 + fixedQ64Mul value ((881658 + fixedQ64Mul value ((51862 + fixedQ64Mul value ((2881 + fixedQ64Mul value ((152 + fixedQ64Mul value (8))))))))))))))))))))))))))))))))))))))))
+  (18446744073709551616
+          + fixedQ64Mul value
+            (18446744073709551616
+          + fixedQ64Mul value
+            (9223372036854775808
+          + fixedQ64Mul value
+            (3074457345618258603
+          + fixedQ64Mul value
+            (768614336404564651
+          + fixedQ64Mul value
+            (153722867280912930
+          + fixedQ64Mul value
+            (25620477880152155
+          + fixedQ64Mul value
+            (3660068268593165
+          + fixedQ64Mul value
+            (457508533574146
+          + fixedQ64Mul value
+            (50834281508238
+          + fixedQ64Mul value
+            (5083428150824
+          + fixedQ64Mul value
+            (462129831893
+          + fixedQ64Mul value
+            (38510819324
+          + fixedQ64Mul value
+            (2962370717
+          + fixedQ64Mul value
+            (211597908
+          + fixedQ64Mul value
+            (14106527
+          + fixedQ64Mul value
+            (881658
+          + fixedQ64Mul value
+            (51862
+          + fixedQ64Mul value
+            (2881
+          + fixedQ64Mul value
+            (152
+          + fixedQ64Mul value
+            (8)))))))))))))))))))))
 
 {-# COMPILE AGDA2HS fixedExpPolynomial64 #-}
 
@@ -421,8 +485,8 @@ fixedLogPositive value =
       transformed =
         fixedDiv (fixedSub normalized fixedOne)
           (fixedAdd normalized fixedOne)
-      logMantissa = fixedAdd
-        (fixedAtanhQ32 transformed) (fixedAtanhQ32 transformed)
+      atanhValue = fixedAtanhQ32 transformed
+      logMantissa = fixedAdd atanhValue atanhValue
       logScale = Haskell.Prelude.fromInteger
         (quot (toInteger exponent * fixedLn2Scale48) 65536)
   in fixedAdd logMantissa logScale
