@@ -224,6 +224,13 @@ natRange (suc count) =
     (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
 
 
+-- Native Double exponential; Agda2HS extracts this through Floating.exp.
+hsExpDouble : Double -> Double
+hsExpDouble = exp
+
+{-# COMPILE AGDA2HS hsExpDouble #-}
+
+
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
   intermediates. Integer results narrow through Agda2HS' native
@@ -234,20 +241,12 @@ natRange (suc count) =
 fixedScale : Integer
 fixedScale = 4294967296
 
--- Q48 ln(2) supports accurate range reduction using native Int shifts.
+-- Q48 ln(2) compensation for the quadrance-based logarithm.
 fixedLn2Scale48 : Integer
 fixedLn2Scale48 = 195103586505167
 
--- Q64 constants are used only by the rare positive-exp branch.
-fixedScale64 : Integer
-fixedScale64 = 18446744073709551616
-
-fixedLn2Scale64 : Integer
-fixedLn2Scale64 = 12786308645202655660
-
 -- The SWAR bit-length extractor remains a native Data.Bits helper.
--- Exponent scaling below is ordinary Agda2HS Integer arithmetic.
--- Int inputs are at most 63 bits, so 64 divisions suffice for the fallback spec.
+-- Int inputs are at most 63 bits, so 64 divisions suffice for its Agda spec.
 integerPowerOfTwo : Nat -> Integer
 integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
@@ -282,13 +281,6 @@ shiftRightInt value amount =
     (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
 
 {-# COMPILE AGDA2HS shiftRightInt existing #-}
-
-shiftLeftInteger : Integer -> Integer -> Integer
-shiftLeftInteger value amount =
-  value * integerPowerOfTwo
-    (unsafeIntToNat (Haskell.Prelude.fromInteger amount))
-
-{-# COMPILE AGDA2HS shiftLeftInteger existing #-}
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -358,129 +350,8 @@ fixedSqrtRatio numerator denominator =
     fixedFromDouble
       (sqrt (fixedToDouble numerator / fixedToDouble denominator))
 
--- Q32.32 exp on [−ln(2), 0] by degree-12 Horner evaluation.
--- This is the hot sigmoid path: one range reduction and fixedMul-only series.
-fixedExpPolynomial : Int -> Int
-fixedExpPolynomial value =
-  fixedAdd 4294967296
-        (fixedMul value
-          (fixedAdd 4294967296
-        (fixedMul value
-          (fixedAdd 2147483648
-        (fixedMul value
-          (fixedAdd 715827882
-        (fixedMul value
-          (fixedAdd 178956970
-        (fixedMul value
-          (fixedAdd 35791394
-        (fixedMul value
-          (fixedAdd 5965232
-        (fixedMul value
-          (fixedAdd 852176
-        (fixedMul value
-          (fixedAdd 106522
-        (fixedMul value
-          (fixedAdd 11835
-        (fixedMul value
-          (fixedAdd 1183
-        (fixedMul value
-          (fixedAdd 107
-        (fixedMul value
-          (8))))))))))))))))))))))))
-
-{-# COMPILE AGDA2HS fixedExpPolynomial #-}
-
-fixedQ64Mul : Integer -> Integer -> Integer
-fixedQ64Mul left right =
-  quot (left * right) fixedScale64
-
-{-# COMPILE AGDA2HS fixedQ64Mul #-}
-
-fixedExpPolynomial64 : Integer -> Integer
-fixedExpPolynomial64 value =
-  (18446744073709551616
-          + fixedQ64Mul value
-            (18446744073709551616
-          + fixedQ64Mul value
-            (9223372036854775808
-          + fixedQ64Mul value
-            (3074457345618258603
-          + fixedQ64Mul value
-            (768614336404564651
-          + fixedQ64Mul value
-            (153722867280912930
-          + fixedQ64Mul value
-            (25620477880152155
-          + fixedQ64Mul value
-            (3660068268593165
-          + fixedQ64Mul value
-            (457508533574146
-          + fixedQ64Mul value
-            (50834281508238
-          + fixedQ64Mul value
-            (5083428150824
-          + fixedQ64Mul value
-            (462129831893
-          + fixedQ64Mul value
-            (38510819324
-          + fixedQ64Mul value
-            (2962370717
-          + fixedQ64Mul value
-            (211597908
-          + fixedQ64Mul value
-            (14106527
-          + fixedQ64Mul value
-            (881658
-          + fixedQ64Mul value
-            (51862
-          + fixedQ64Mul value
-            (2881
-          + fixedQ64Mul value
-            (152
-          + fixedQ64Mul value
-            (8)))))))))))))))))))))
-
-{-# COMPILE AGDA2HS fixedExpPolynomial64 #-}
-
-fixedExpNegativeRaw : Integer -> Int
-fixedExpNegativeRaw magnitude =
-  let magnitudeQ48 = magnitude * 65536
-  in if magnitudeQ48 >= 33 * fixedLn2Scale48
-     then fixedZero
-     else
-       let exponent = quot magnitudeQ48 fixedLn2Scale48
-           remainderQ48 = magnitudeQ48 - exponent * fixedLn2Scale48
-           remainderRaw = quot remainderQ48 65536
-           residual = fixedExpPolynomial
-             (0 - Haskell.Prelude.fromInteger remainderRaw)
-       in shiftRightInt residual (Haskell.Prelude.fromInteger exponent)
-
-{-# COMPILE AGDA2HS fixedExpNegativeRaw #-}
-
--- Positive exp uses Q64.64 through final scaling: Q32.32 residual rounding
--- before multiplying by 2^k would amplify error for large positive outputs.
-fixedExpPositiveRaw : Int -> Int
-fixedExpPositiveRaw value =
-  let valueQ64 = toInteger value * fixedScale
-  in if valueQ64 >= 32 * fixedLn2Scale64
-     then Haskell.Prelude.fromInteger fixedMaxInteger
-     else
-       let exponent = quot valueQ64 fixedLn2Scale64
-           remainderQ64 = valueQ64 - exponent * fixedLn2Scale64
-           residual = fixedExpPolynomial64 remainderQ64
-           scaled = shiftLeftInteger residual exponent
-           resultRaw = quot scaled fixedScale
-       in if resultRaw > fixedMaxInteger
-          then Haskell.Prelude.fromInteger fixedMaxInteger
-          else Haskell.Prelude.fromInteger resultRaw
-
-{-# COMPILE AGDA2HS fixedExpPositiveRaw #-}
-
 fixedExp : Int -> Int
-fixedExp value =
-  if value < fixedZero
-  then fixedExpNegativeRaw (0 - toInteger value)
-  else fixedExpPositiveRaw value
+fixedExp value = fixedFromDouble (hsExpDouble (fixedToDouble value))
 
 -- For Q32.32 x, log(1 + x) = 2 * atanh (x / (2 + x)).
 -- The bounded Q32.32 range keeps the transformed argument representable;
@@ -490,7 +361,7 @@ fixedLog1pFallback value =
   let x = fixedToDouble value
   in fixedFromDouble (2.0 * atanh (x / (2.0 + x)))
 
--- Q32.32 atanh series, valid here because SWAR normalization gives
+-- Q32.32 atanh series, valid here because binary normalization gives
 -- y = (m - 1)/(m + 1) in [0, 1/3). Eight tail terms beyond y
 -- give a degree-17 odd polynomial; the truncation remainder is below 1 LSB.
 fixedAtanhQ32 : Int -> Int
@@ -577,8 +448,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 
 {-# COMPILE AGDA2HS fixedScale #-}
 {-# COMPILE AGDA2HS fixedLn2Scale48 #-}
-{-# COMPILE AGDA2HS fixedScale64 #-}
-{-# COMPILE AGDA2HS fixedLn2Scale64 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
@@ -1511,9 +1380,6 @@ shiftLeftInt value amount = value `shiftL` amount
 
 shiftRightInt :: Int -> Int -> Int
 shiftRightInt value amount = value `shiftR` amount
-
-shiftLeftInteger :: Integer -> Integer -> Integer
-shiftLeftInteger value amount = value `shiftL` fromInteger amount
 
 -- SWAR bit spreading followed by packed popcount. For positive signed Int,
 -- the result is floor(log2 n) + 1. All operations stay in one native register.
@@ -4389,14 +4255,13 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.Num.fromInteger
+      ∷ quote Haskell.Prelude.Floating.exp
       ∷ quote Haskell.Prelude.Floating.atanh
       ∷ quote sqrt
-      -- Foreign COMPILE AGDA2HS existing implementations use native Data.Bits.
-      -- SWAR and exponent scaling use native shifts; Philox uses native Word bits.
+      -- SWAR bit length and Philox retain native Data.Bits operations.
       ∷ quote swarBitLength
       ∷ quote shiftLeftInt
       ∷ quote shiftRightInt
-      ∷ quote shiftLeftInteger
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
