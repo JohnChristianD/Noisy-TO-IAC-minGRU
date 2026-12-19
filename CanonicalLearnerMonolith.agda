@@ -255,23 +255,11 @@ integerPowerOfTwo (suc exponent) =
 -- Exact bit length for positive signed Int. Each stage tests one power-of-two
 -- boundary and, when crossed, reduces by a constant power-of-two quotient.
 -- Haskell.Prelude.Integral supplies the native Int quot operation.
-intBitLength32 : Int -> Int
-intBitLength32 value =
-  if value < 4294967296
-  then intBitLength16 value
-  else 32 + intBitLength16 (quot value 4294967296)
-
-intBitLength16 : Int -> Int
-intBitLength16 value =
-  if value < 65536
-  then intBitLength8 value
-  else 16 + intBitLength8 (quot value 65536)
-
-intBitLength8 : Int -> Int
-intBitLength8 value =
-  if value < 256
-  then intBitLength4 value
-  else 8 + intBitLength4 (quot value 256)
+intBitLength2 : Int -> Int
+intBitLength2 value =
+  if value < 4
+  then if value < 2 then 1 else 2
+  else 2 + (if quot value 4 < 2 then 1 else 2)
 
 intBitLength4 : Int -> Int
 intBitLength4 value =
@@ -279,21 +267,33 @@ intBitLength4 value =
   then intBitLength2 value
   else 4 + intBitLength2 (quot value 16)
 
-intBitLength2 : Int -> Int
-intBitLength2 value =
-  if value < 4
-  then if value < 2 then 1 else 2
-  else 2 + (if quot value 4 < 2 then 1 else 2)
+intBitLength8 : Int -> Int
+intBitLength8 value =
+  if value < 256
+  then intBitLength4 value
+  else 8 + intBitLength4 (quot value 256)
+
+intBitLength16 : Int -> Int
+intBitLength16 value =
+  if value < 65536
+  then intBitLength8 value
+  else 16 + intBitLength8 (quot value 65536)
+
+intBitLength32 : Int -> Int
+intBitLength32 value =
+  if value < 4294967296
+  then intBitLength16 value
+  else 32 + intBitLength16 (quot value 4294967296)
 
 intBitLength : Int -> Int
 intBitLength value =
   if value <= 0 then 0 else intBitLength32 value
 
-{-# COMPILE AGDA2HS intBitLength32 #-}
-{-# COMPILE AGDA2HS intBitLength16 #-}
-{-# COMPILE AGDA2HS intBitLength8 #-}
-{-# COMPILE AGDA2HS intBitLength4 #-}
 {-# COMPILE AGDA2HS intBitLength2 #-}
+{-# COMPILE AGDA2HS intBitLength4 #-}
+{-# COMPILE AGDA2HS intBitLength8 #-}
+{-# COMPILE AGDA2HS intBitLength16 #-}
+{-# COMPILE AGDA2HS intBitLength32 #-}
 {-# COMPILE AGDA2HS intBitLength #-}
 
 -- Shift amounts at all learner call sites are nonnegative and below 64.
