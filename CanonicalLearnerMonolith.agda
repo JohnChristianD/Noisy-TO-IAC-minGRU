@@ -53,7 +53,7 @@ module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
 {-# FOREIGN AGDA2HS
-import Data.Bits (xor, shiftL, shiftR, (.&.), (.|.))
+import Data.Bits (xor, shiftL, shiftR, (.&.))
 #-}
 
 {-
