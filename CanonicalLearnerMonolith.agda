@@ -4463,6 +4463,7 @@ learnerBendManifest = record
       quote initModel
       ∷ quote stepModelConnectedCRN
       ∷ quote modelAction
+      ∷ quote modelSelectedWeights
       ∷ []
   ; reusableDataTypes =
       -- Immutable Data values are reusable; type parameters must also be Data.
@@ -4480,6 +4481,7 @@ learnerBendManifest = record
       ∷ quote Hyper
       ∷ quote NetworkShape
       ∷ quote ParamState
+      ∷ quote StoSignState
       ∷ quote Model
       ∷ quote ModelStepResult
       ∷ quote MinGruFrame
@@ -4499,7 +4501,7 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ []
   ; trustedAxioms =
-      ∷ quote Haskell.Prelude.integerToWord
+      quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
       ∷ []
   ; trustedPrimitives =
@@ -4561,7 +4563,7 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
-      ∷ quote fixedLog1pAtanhRule
+      ∷ quote fixedLog1pCayleyRule
       ∷ []
   ; metatheorySymbols =
       quote qStep
