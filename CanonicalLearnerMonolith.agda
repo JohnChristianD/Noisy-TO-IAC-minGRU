@@ -16,7 +16,41 @@ open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
-open import Haskell.Prelude public
+-- INTEGER_ONLY_PRELUDE_HIDING_BEGIN
+module PublicHaskellPrelude where
+  open import Haskell.Prelude public hiding
+    ( Double
+    ; iNumberDouble; iNegativeDouble
+    ; primFloatInequality; primFloatEquality; primFloatLess
+    ; primFloatIsInfinite; primFloatIsNaN; primFloatIsNegativeZero
+    ; primFloatIsSafeInteger; primFloatToWord64; primNatToFloat
+    ; primIntToFloat; primFloatRound; primFloatFloor; primFloatCeiling
+    ; primFloatToRatio; primRatioToFloat; primFloatDecode; primFloatEncode
+    ; primShowFloat; primFloatPlus; primFloatMinus; primFloatTimes
+    ; primFloatDiv; primFloatPow; primFloatNegate; primFloatSqrt
+    ; primFloatExp; primFloatLog; primFloatSin; primFloatCos
+    ; primFloatTan; primFloatASin; primFloatACos; primFloatATan
+    ; primFloatATan2; primFloatSinh; primFloatCosh; primFloatTanh
+    ; primFloatASinh; primFloatACosh; primFloatATanh
+    ; primFloatNumericalEquality; primFloatNumericalLess
+    ; primRound; primFloor; primCeiling; primExp; primLog; primSin
+    ; primCos; primTan; primASin; primACos; primATan; primATan2
+    ; iNumDouble; iEqDouble; iOrdFromLessThanDouble; iOrdDouble
+    ; iShow₂Double
+    ; Fractional; _/_; recip; fromRational
+    ; iFractionalDouble; iFractionalRational
+    ; Floating; pi; exp; log; sqrt; _**_; logBase; sin; cos; tan
+    ; asin; acos; atan; sinh; cosh; tanh; asinh; acosh; atanh
+    ; iFloatingDouble
+    ; RealFrac; properFraction; truncate; round; ceiling; floor
+    ; iRealFracDouble; iRealFracRational
+    ; RealFloat; floatRadix; floatDigits; floatRange; decodeFloat
+    ; encodeFloat; exponent; significand; scaleFloat; isNaN
+    ; isInfinite; isDenormalized; isNegativeZero; isIEEE; atan2
+    ; iRealFloatDouble; iRealDouble
+    )
+-- INTEGER_ONLY_PRELUDE_HIDING_END
+open import PublicHaskellPrelude public
 open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
 
@@ -48,7 +82,6 @@ module PublicAgdaPrimitive = Agda.Primitive
 module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
-module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
