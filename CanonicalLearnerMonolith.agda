@@ -420,6 +420,25 @@ fixedTanhQ32 value =
       d1 = fixedAdd fixedOne (fixedDiv quadrance d3)
   in fixedDiv z d1
 
+{- The Hackage dual-hyperbolic quadrance of (1,t) is 1 - t². -}
+fixedLorentzianQuadrance : Int -> Integer
+fixedLorentzianQuadrance tangent =
+  fixedScaleSquared - toInteger tangent * toInteger tangent
+
+fixedCayleyExponentialBase : Int -> Int
+fixedCayleyExponentialBase tangent =
+  let timeLike = fixedScale + toInteger tangent
+      quadrance = fixedLorentzianQuadrance tangent
+      raw = if quadrance <= 0 then fixedMaxInteger
+            else quot (timeLike * timeLike * fixedScale) quadrance
+  in if raw > fixedMaxInteger
+     then Haskell.Prelude.fromInteger fixedMaxInteger
+     else if raw < 0 then fixedZero
+          else Haskell.Prelude.fromInteger raw
+
+{-# COMPILE AGDA2HS fixedLorentzianQuadrance #-}
+{-# COMPILE AGDA2HS fixedCayleyExponentialBase #-}
+
 fixedExp : Int -> Int
 fixedExp value =
   if value <= fixedRatio (0 - 23) 1 then fixedZero
@@ -427,9 +446,7 @@ fixedExp value =
        then Haskell.Prelude.fromInteger fixedMaxInteger
   else
     let tangent = fixedTanhQ32 value
-        cayley = fixedDiv
-          (fixedAdd fixedOne tangent)
-          (fixedSub fixedOne tangent)
+        cayley = fixedCayleyExponentialBase tangent
         square1 = fixedMulSaturating cayley cayley
         square2 = fixedMulSaturating square1 square1
         square3 = fixedMulSaturating square2 square2
