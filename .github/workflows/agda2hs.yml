@@ -58,7 +58,8 @@ jobs:
                       raise SystemExit("Integer-only Haskell.Prelude facade is missing")
                   facade = source[start:finish]
                   required = (
-                      "open import Haskell.Prelude as PublicHaskellPrelude public hiding",
+                      "import Haskell.Prelude as PublicHaskellPrelude hiding",
+                      "open PublicHaskellPrelude public",
                       "Double", "Floating", "RealFloat",
                       "primFloatLog", "primFloatExp", "primFloatCos",
                       "iNumDouble", "iFloatingDouble",
