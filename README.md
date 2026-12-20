@@ -6,6 +6,8 @@ The learner is a Barto-style incremental actor-critic adaptation with a sampled 
 
 ## Numeric representation
 
+The learner imports a curated integer-only facade of Agda2HS `Haskell.Prelude`. The facade hides the `Double` type (Agda's builtin `Float` representation), all `primFloat*` primitives and deprecated aliases, the `Fractional`, `Floating`, `RealFrac`, and `RealFloat` classes and operations, and every `Double`-specific `Number`, `Num`, `Eq`, `Ord`, `Show`, `Real`, and floating-class instance. The public `PublicHaskellPrelude` module alias points at this filtered facade, not the unfiltered library module. This prevents accidental Agda-level instance resolution or use of hidden `exp`, `log`, `atanh`, `cos`, and related floating operations. The GHC Prelude still exists as a language/runtime module, so the source-level CI audit also rejects explicit floating-point APIs in foreign Haskell and generated-source inputs.
+
 The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q28.36 carrier: Q28.36 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
 
 - `Haskell.Prelude.Int`: native signed machine `Int`; Q28.36 learner values and raw signed Philox key words.
