@@ -145,6 +145,59 @@ jobs:
             echo "PROBE_RESULT=did_not_reach_deriveBend_macro_boundary status=$status"
             if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
           ' probe "$frontend_dir" "$probe_log"
+      - name: Prove Haskell.Prelude Float and Double names are out of scope
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+        run: |
+          set -euo pipefail
+          probe_dir="$(mktemp -d)"
+          trap 'rm -rf "$probe_dir"' EXIT
+          cp CanonicalLearnerMonolith.agda .agda-lib "$probe_dir/"
+          python3 - "$probe_dir/CanonicalLearnerMonolith.agda" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          needle = "\\n  macro\\n    deriveBend : Term -> TC ⊤"
+          probes = """\\n  hiddenDoubleProbe : Double
+          hiddenDoubleProbe = 0.0
+
+          hiddenFloatingProbe : Floating Int
+          hiddenExpProbe : Int -> Int
+          hiddenExpProbe x = exp x
+          hiddenPrimitiveProbe : Int -> Int
+          hiddenPrimitiveProbe x = primFloatLog x
+
+          hiddenQualifiedDoubleProbe : Haskell.Prelude.Double
+          hiddenQualifiedPrimitiveProbe : Int -> Int
+          hiddenQualifiedPrimitiveProbe x = Haskell.Prelude.primFloatLog x
+          """
+          if source.count(needle) != 1:
+              raise SystemExit("Expected unique deriveBend macro boundary; refusing API probe")
+          path.write_text(source.replace(needle, probes + needle, 1))
+          PY
+          probe_log="$RUNNER_TEMP/prelude-float-exclusions.log"
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
+            set +e
+            /usr/bin/time -v timeout -s INT -k 15s 900s agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
+            status=$?
+            set -e
+            cat "$2"
+            if ! grep -Fq "error: [NotInScope]" "$2"; then
+              echo "PRELUDE_EXCLUSION_RESULT=failed_no_scope_errors status=$status"
+              exit 1
+            fi
+            for symbol in "Double" "Floating" "exp" "primFloatLog" "Haskell.Prelude.Double" "Haskell.Prelude.primFloatLog"; do
+              if ! grep -Fq "when scope checking $symbol" "$2"; then
+                echo "PRELUDE_EXCLUSION_RESULT=failed_missing_diagnostic symbol=$symbol"
+                exit 1
+              fi
+            done
+            echo "PRELUDE_EXCLUSION_RESULT=all_float_names_hidden"
+          ' probe "$probe_dir" "$probe_log"
+
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
