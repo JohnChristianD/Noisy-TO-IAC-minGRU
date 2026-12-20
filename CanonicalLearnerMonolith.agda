@@ -224,13 +224,6 @@ natRange (suc count) =
     (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
 
 
--- Native Double exponential; Agda2HS extracts this through Floating.exp.
-hsExpDouble : Double -> Double
-hsExpDouble = exp
-
-{-# COMPILE AGDA2HS hsExpDouble #-}
-
-
 {-
   Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
   intermediates. Integer results narrow through Agda2HS' native
@@ -346,67 +339,146 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-integerToDouble : Integer -> Double
-integerToDouble value = fromInteger value
+{- 
+  Integer restoring square root. Binary search uses a fixed 64-step
+  NatRangeStream; no Newton iteration and no floating-point conversion.
+  Q32.32 roots are formed by taking the integer root of value*S (or
+  numerator*S²/denominator), then narrowing only after endpoint checks.
+-}
+fixedIntegerSqrtSearch :
+  ∀ {@0 fuel : Nat} -> NatRangeStream fuel ->
+  Integer -> Integer -> Integer -> Integer
+fixedIntegerSqrtSearch NatRangeDone _ lower _ = lower
+fixedIntegerSqrtSearch (NatRangeYield remaining) radicand lower upper =
+  if upper <= lower + 1 then lower
+  else
+    let middle = quot (lower + upper) 2
+    in if middle <= quot radicand middle
+       then fixedIntegerSqrtSearch (remaining .force)
+              radicand middle upper
+       else fixedIntegerSqrtSearch (remaining .force)
+              radicand lower middle
 
-{-# COMPILE AGDA2HS integerToDouble #-}
+fixedIntegerSqrt : Integer -> Integer
+fixedIntegerSqrt value =
+  if value <= 0 then 0
+  else fixedIntegerSqrtSearch (natRange 64) value 0
+         18446744073709551616
 
-fixedToDouble : Int -> Double
-fixedToDouble value =
-  integerToDouble (toInteger value) / 4294967296.0
+fixedIntegerRootToInt : Integer -> Int
+fixedIntegerRootToInt root =
+  if root > fixedMaxInteger
+  then Haskell.Prelude.fromInteger fixedMaxInteger
+  else Haskell.Prelude.fromInteger root
 
-fixedFromDouble : Double -> Int
-fixedFromDouble value =
-  if value < 2147483648.0 then
-    if value > -2147483648.0 then
-      Haskell.Prelude.fromInteger
-        (Haskell.Prelude.truncate (value * 4294967296.0))
-    else Haskell.Prelude.fromInteger fixedMinInteger
-  else Haskell.Prelude.fromInteger fixedMaxInteger
-
--- Delegate roots to Haskell's native Double sqrt implementation.
--- Learner values remain Q32.32 Int; conversion back truncates to that scale.
 fixedSqrt : Int -> Int
 fixedSqrt value =
-  if value < fixedZero then fixedZero
-  else fixedFromDouble (sqrt (fixedToDouble value))
+  if value <= fixedZero then fixedZero
+  else fixedIntegerRootToInt
+    (fixedIntegerSqrt (toInteger value * fixedScale))
 
 fixedSqrtRatio : Int -> Int -> Int
 fixedSqrtRatio numerator denominator =
   if numerator <= fixedZero then fixedZero
   else if denominator <= fixedZero then fixedZero
   else
-    fixedFromDouble
-      (sqrt (fixedToDouble numerator / fixedToDouble denominator))
+    fixedIntegerRootToInt
+      (fixedIntegerSqrt
+        (quot (toInteger numerator * fixedScaleSquared)
+          (toInteger denominator)))
+
+{- 
+  Hyperbolic continued fraction evaluated in Q64.64 intermediates.
+  tanh(z) = z / (1 + z²/(3 + 4z²/(5 + 9z²/(7 + ...)))).
+  The argument is reduced by 128, then six Cayley double-angle steps
+  reconstruct tanh(x/2). All intermediate products use Integer.
+-}
+fixedTanhDoubleQ64 : Integer -> Integer
+fixedTanhDoubleQ64 value =
+  let quadrance = quot (value * value) fixedScaleSquared
+  in quot (2 * value * fixedScaleSquared)
+       (fixedScaleSquared + quadrance)
+
+fixedTanhQ64 : Int -> Integer
+fixedTanhQ64 value =
+  let z = quot (toInteger value * fixedScale) 128
+      q = quot (z * z) fixedScaleSquared
+      d17 = 17 * fixedScaleSquared
+      d15 = 15 * fixedScaleSquared +
+        quot (64 * q * fixedScaleSquared) d17
+      d13 = 13 * fixedScaleSquared +
+        quot (49 * q * fixedScaleSquared) d15
+      d11 = 11 * fixedScaleSquared +
+        quot (36 * q * fixedScaleSquared) d13
+      d9 = 9 * fixedScaleSquared +
+        quot (25 * q * fixedScaleSquared) d11
+      d7 = 7 * fixedScaleSquared +
+        quot (16 * q * fixedScaleSquared) d9
+      d5 = 5 * fixedScaleSquared +
+        quot (9 * q * fixedScaleSquared) d7
+      d3 = 3 * fixedScaleSquared +
+        quot (4 * q * fixedScaleSquared) d5
+      d1 = fixedScaleSquared +
+        quot (q * fixedScaleSquared) d3
+      t0 = quot (z * fixedScaleSquared) d1
+      t1 = fixedTanhDoubleQ64 t0
+      t2 = fixedTanhDoubleQ64 t1
+      t3 = fixedTanhDoubleQ64 t2
+      t4 = fixedTanhDoubleQ64 t3
+      t5 = fixedTanhDoubleQ64 t4
+  in fixedTanhDoubleQ64 t5
 
 fixedExp : Int -> Int
-fixedExp value = fixedFromDouble (hsExpDouble (fixedToDouble value))
+fixedExp value =
+  if value <= fixedRatio (0 - 23) 1 then fixedZero
+  else if value >= fixedRatio 22 1
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+  else
+    let tangent = fixedTanhQ64 value
+        denominator = fixedScaleSquared - tangent
+        resultQ64 =
+          if denominator <= 0 then fixedMaxInteger * fixedScale
+          else quot ((fixedScaleSquared + tangent) * fixedScaleSquared)
+                 denominator
+        resultQ32 = quot resultQ64 fixedScale
+    in if resultQ32 > fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+       else Haskell.Prelude.fromInteger resultQ32
 
--- For Q32.32 x, log(1 + x) = 2 * atanh (x / (2 + x)).
--- The bounded Q32.32 range keeps the transformed argument representable;
--- Kelly uses the identity on its admissible domain x > -1.
-fixedLog1pFallback : Int -> Int
-fixedLog1pFallback value =
-  let x = fixedToDouble value
-  in fixedFromDouble (2.0 * atanh (x / (2.0 + x)))
-
--- Q32.32 atanh series, valid here because binary normalization gives
--- y = (m - 1)/(m + 1) in [0, 1/3). Eight tail terms beyond y
--- give a degree-17 odd polynomial; the truncation remainder is below 1 LSB.
+{- 
+  Cayley-normalized logarithm kernel. For |y| <= 1/3, Gauss' continued
+  fraction for atanh converges rapidly. Eight levels leave analytic
+  truncation error below 0.00004 Q32.32 ulp before fixed-point rounding.
+  Q64.64 intermediates keep recurrence-rounding error negligible.
+-}
 fixedAtanhQ32 : Int -> Int
 fixedAtanhQ32 value =
-  let valueSquared = fixedMul value value
-      p15 = fixedAdd 286331153
-        (fixedMul valueSquared 252645135)
-      p13 = fixedAdd 330382099 (fixedMul valueSquared p15)
-      p11 = fixedAdd 390451572 (fixedMul valueSquared p13)
-      p9 = fixedAdd 477218588 (fixedMul valueSquared p11)
-      p7 = fixedAdd 613566756 (fixedMul valueSquared p9)
-      p5 = fixedAdd 858993459 (fixedMul valueSquared p7)
-      p3 = fixedAdd 1431655765 (fixedMul valueSquared p5)
-      valueCubed = fixedMul value valueSquared
-  in fixedAdd value (fixedMul valueCubed p3)
+  let q = toInteger value * toInteger value
+      d17 = 17 * fixedScaleSquared
+      d15 = 15 * fixedScaleSquared -
+        quot (64 * q * fixedScaleSquared) d17
+      d13 = 13 * fixedScaleSquared -
+        quot (49 * q * fixedScaleSquared) d15
+      d11 = 11 * fixedScaleSquared -
+        quot (36 * q * fixedScaleSquared) d13
+      d9 = 9 * fixedScaleSquared -
+        quot (25 * q * fixedScaleSquared) d11
+      d7 = 7 * fixedScaleSquared -
+        quot (16 * q * fixedScaleSquared) d9
+      d5 = 5 * fixedScaleSquared -
+        quot (9 * q * fixedScaleSquared) d7
+      d3 = 3 * fixedScaleSquared -
+        quot (4 * q * fixedScaleSquared) d5
+      d1 = fixedScaleSquared -
+        quot (q * fixedScaleSquared) d3
+  in Haskell.Prelude.fromInteger
+       (quot (toInteger value * fixedScaleSquared) d1)
 
+{-# COMPILE AGDA2HS fixedIntegerSqrtSearch #-}
+{-# COMPILE AGDA2HS fixedIntegerSqrt #-}
+{-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
+{-# COMPILE AGDA2HS fixedTanhDoubleQ64 #-}
+{-# COMPILE AGDA2HS fixedTanhQ64 #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
 
 fixedLogPositive : Int -> Int
@@ -432,6 +504,13 @@ fixedLog value =
   if value <= fixedZero
   then Haskell.Prelude.fromInteger fixedMinInteger
   else fixedLogPositive value
+
+fixedLog1pFallback : Int -> Int
+fixedLog1pFallback value =
+  if value <= fixedSub fixedZero fixedOne
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else fixedLog (fixedAdd fixedOne value)
+
 
 {-
   The exact Q32.32 L2 retention numerator is S² - η_raw·λ_raw.
@@ -489,8 +568,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedSub #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
-{-# COMPILE AGDA2HS fixedToDouble #-}
-{-# COMPILE AGDA2HS fixedFromDouble #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedLog1pFallback #-}
 {-# COMPILE AGDA2HS fixedLog #-}
@@ -639,14 +716,12 @@ module Metatheory where
 
     qStepZero    : ∀ e x -> qStep e x zero ↦ pending
     qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
-    fixedLog1pAtanhRule :
+    fixedLog1pCayleyRule :
       (value : Int) ->
       fixedLog1pFallback value ↦
-        fixedFromDouble
-          (2.0 * atanh
-            (fixedToDouble value / (2.0 + fixedToDouble value)))
+        fixedLog (fixedAdd fixedOne value)
 
-  {-# REWRITE qStepZero qStepSmnRule fixedLog1pAtanhRule #-}
+  {-# REWRITE qStepZero qStepSmnRule fixedLog1pCayleyRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
@@ -4211,7 +4286,6 @@ learnerBendManifest = record
       ∷ quote Bool
       ∷ quote Integer
       ∷ quote Nat
-      ∷ quote Double
       ∷ quote Word
       ∷ quote ⊤
       ∷ quote ⊥
@@ -4240,8 +4314,6 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ []
   ; trustedAxioms =
-      quote Haskell.Prelude.iFractionalDouble
-      ∷ quote Haskell.Prelude.iFloatingDouble
       ∷ quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
       ∷ []
@@ -4253,8 +4325,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Ord._<_
       ∷ quote Haskell.Prelude.Ord._>_
       ∷ quote Haskell.Prelude.Ord._<=_
-      ∷ quote Haskell.Prelude.RealFrac.truncate
-      ∷ quote Haskell.Prelude.Fractional._/_
        ∷ quote Haskell.Prelude.Integral.quot
        ∷ quote Haskell.Prelude.Integral.div
        ∷ quote Haskell.Prelude.Integral.mod
@@ -4263,11 +4333,7 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.Num.fromInteger
-      ∷ quote exp
-       ∷ quote Haskell.Prelude.Floating.exp
-      ∷ quote Haskell.Prelude.Floating.atanh
-      ∷ quote sqrt
-      -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
+       -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
       ∷ quote shiftLeftInt
       ∷ quote shiftRightInt
       ∷ quote xorWord32
@@ -4276,19 +4342,12 @@ learnerBendManifest = record
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
       ∷ quote Haskell.Prim.Thunk.force
-      ∷ quote primFloatTimes
-      ∷ quote primFloatMinus
-      ∷ quote primFloatNegate
-      ∷ quote primNatToFloat
       ∷ []
 
   ; trustedInstances =
       -- Native Haskell numeric class interfaces: Type₁ dictionary
       -- metadata, not learner runtime records eligible for the Set₀ Data audit.
       quote Num
-      ∷ quote Fractional
-      ∷ quote Floating
-      ∷ quote RealFrac
       ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
@@ -4304,13 +4363,7 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.iIntegralInteger
        ∷ quote Haskell.Prelude.iNumInteger
        ∷ quote Haskell.Prelude.iOrdInteger
-      ∷ quote iNumDouble
-      ∷ quote Haskell.Prelude.iNumberDouble
-      ∷ quote Haskell.Prelude.iEqDouble
-      ∷ quote iOrdDouble
-      ∷ quote iRealFracDouble
-       ∷ quote Haskell.Prelude.iFloatingDouble
-      ∷ []
+       ∷ []
 
   ; trustedUniverses =
       quote Agda.Primitive.lzero
