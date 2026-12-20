@@ -36,13 +36,13 @@ jobs:
               ["git", "ls-files", "-z"],
               check=True,
               stdout=subprocess.PIPE,
-          ).stdout.decode().split("\\0")
+          ).stdout.decode().split("\0")
           extensions = {".agda", ".hs", ".lhs", ".hsc"}
           forbidden = re.compile(
-              r"\\b(?:Float|Double|float|double|Floating|RealFloat|"
+              r"\b(?:Float|Double|float|double|Floating|RealFloat|"
               r"fromRational|realToFrac|encodeFloat|decodeFloat|"
-              r"float2Int|float2Word|int2Float)\\b|"
-              r"(?:GHC\\.Float|Prelude\\.Float|Prelude\\.Double)"
+              r"float2Int|float2Word|int2Float)\b|"
+              r"(?:GHC\.Float|Prelude\.Float|Prelude\.Double)"
           )
           failures = []
           for name in tracked:
@@ -55,7 +55,7 @@ jobs:
                   if forbidden.search(line):
                       failures.append(f"{name}:{line_no}: {line}")
           if failures:
-              print("\\n".join(failures))
+              print("\n".join(failures))
               raise SystemExit("Floating-point runtime API found in tracked source")
           print("INTEGER_RUNTIME_AUDIT=passed")
           PY
