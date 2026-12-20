@@ -393,8 +393,8 @@ fixedSqrtRatio numerator denominator =
   The argument is reduced by 128, then six Cayley double-angle steps
   reconstruct tanh(x/2). All intermediate products use Integer.
 -}
-fixedTanhDoubleQ64 : Integer -> Integer
-fixedTanhDoubleQ64 value =
+fixedTanhCayleyDoubleAngleQ64 : Integer -> Integer
+fixedTanhCayleyDoubleAngleQ64 value =
   let quadrance = quot (value * value) fixedScaleSquared
   in quot (2 * value * fixedScaleSquared)
        (fixedScaleSquared + quadrance)
@@ -421,12 +421,12 @@ fixedTanhQ64 value =
       d1 = fixedScaleSquared +
         quot (q * fixedScaleSquared) d3
       t0 = quot (z * fixedScaleSquared) d1
-      t1 = fixedTanhDoubleQ64 t0
-      t2 = fixedTanhDoubleQ64 t1
-      t3 = fixedTanhDoubleQ64 t2
-      t4 = fixedTanhDoubleQ64 t3
-      t5 = fixedTanhDoubleQ64 t4
-  in fixedTanhDoubleQ64 t5
+      t1 = fixedTanhCayleyDoubleAngleQ64 t0
+      t2 = fixedTanhCayleyDoubleAngleQ64 t1
+      t3 = fixedTanhCayleyDoubleAngleQ64 t2
+      t4 = fixedTanhCayleyDoubleAngleQ64 t3
+      t5 = fixedTanhCayleyDoubleAngleQ64 t4
+  in fixedTanhCayleyDoubleAngleQ64 t5
 
 fixedExp : Int -> Int
 fixedExp value =
@@ -479,7 +479,7 @@ fixedAtanhQ32 value =
 {-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
-{-# COMPILE AGDA2HS fixedTanhDoubleQ64 #-}
+{-# COMPILE AGDA2HS fixedTanhCayleyDoubleAngleQ64 #-}
 {-# COMPILE AGDA2HS fixedTanhQ64 #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
@@ -508,8 +508,8 @@ fixedLog value =
   then Haskell.Prelude.fromInteger fixedMinInteger
   else fixedLogPositive value
 
-fixedLog1pFallback : Int -> Int
-fixedLog1pFallback value =
+fixedLog1pCayley : Int -> Int
+fixedLog1pCayley value =
   let argument = fixedScale + toInteger value
   in if argument <= 0
      then Haskell.Prelude.fromInteger fixedMinInteger
@@ -518,6 +518,10 @@ fixedLog1pFallback value =
                  (Haskell.Prelude.fromInteger fixedMaxInteger)
           else fixedLogPositive (Haskell.Prelude.fromInteger argument)
 
+fixedLog1pFallback : Int -> Int
+fixedLog1pFallback value = fixedLog1pCayley value
+
+{-# COMPILE AGDA2HS fixedLog1pCayley #-}
 {-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 
@@ -737,7 +741,7 @@ module Metatheory where
     fixedLog1pCayleyRule :
       (value : Int) ->
       fixedLog1pFallback value ↦
-        fixedLog (fixedAdd fixedOne value)
+        fixedLog1pCayley value
 
   {-# REWRITE qStepZero qStepSmnRule fixedLog1pCayleyRule #-}
 
