@@ -64,13 +64,13 @@ jobs:
                       "iNumDouble", "iFloatingDouble",
                       "iFractionalDouble", "iRealFracDouble",
                   )
-                  retained_rational = (
-                      "Fractional", "_/_", "fromRational", "iFractionalRational",
-                      "RealFrac", "properFraction", "iRealFracRational",
+                  retained_rational = re.compile(
+                      r"\\b(?:Fractional|fromRational|iFractionalRational|"
+                      r"RealFrac|properFraction|iRealFracRational)\\b|_/_"
                   )
                   if not all(token in facade for token in required):
                       raise SystemExit("Integer-only Prelude hiding list is incomplete")
-                  if any(token in facade for token in retained_rational):
+                  if retained_rational.search(facade):
                       raise SystemExit("Rational Prelude operations were unnecessarily hidden")
                   if "module PublicHaskellPrelude = Haskell.Prelude" in source:
                       raise SystemExit("Unfiltered Haskell.Prelude module alias remains")
