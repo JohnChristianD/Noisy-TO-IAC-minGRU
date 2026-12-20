@@ -2105,15 +2105,9 @@ stoSignZeroSums : List ParamState -> List Integer
 stoSignZeroSums [] = []
 stoSignZeroSums (_ ∷ params) = 0 ∷ stoSignZeroSums params
 
-stoSignInitialWeights : List ParamState -> List Int
-stoSignInitialWeights [] = []
-stoSignInitialWeights (param ∷ params) =
-  pWeight param ∷ stoSignInitialWeights params
-
 initialStoSignState : List ParamState -> StoSignState
 initialStoSignState params =
-  MkStoSignState zero zero (stoSignZeroSums params) zero
-    (stoSignInitialWeights params)
+  MkStoSignState zero zero (stoSignZeroSums params) zero []
 
 stoSignAccumulateWeights : List Integer -> List ParamState -> List Integer
 stoSignAccumulateWeights [] _ = []
@@ -2157,7 +2151,6 @@ stoSignAdvanceState blockLength uniform params state =
                 nextCompletedBlocks selected)
 
 {-# COMPILE AGDA2HS stoSignZeroSums #-}
-{-# COMPILE AGDA2HS stoSignInitialWeights #-}
 {-# COMPILE AGDA2HS initialStoSignState #-}
 {-# COMPILE AGDA2HS stoSignAccumulateWeights #-}
 {-# COMPILE AGDA2HS stoSignBlockAverage #-}
