@@ -65,8 +65,8 @@ jobs:
                       "iFractionalDouble", "iRealFracDouble",
                   )
                   retained_rational = re.compile(
-                      r"\\b(?:Fractional|fromRational|iFractionalRational|"
-                      r"RealFrac|properFraction|iRealFracRational)\\b|_/_"
+                      r"\b(?:Fractional|fromRational|iFractionalRational|"
+                      r"RealFrac|properFraction|iRealFracRational)\b|_/_"
                   )
                   if not all(token in facade for token in required):
                       raise SystemExit("Integer-only Prelude hiding list is incomplete")
