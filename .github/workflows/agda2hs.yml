@@ -45,15 +45,41 @@ jobs:
               r"(?:GHC\.Float|Prelude\.Float|Prelude\.Double)"
           )
           failures = []
+          prelude_surface_checked = False
           for name in tracked:
               path = Path(name)
               if path.suffix not in extensions or not path.is_file():
                   continue
-              for line_no, line in enumerate(
-                  path.read_text(encoding="utf-8").splitlines(), 1
-              ):
-                  if forbidden.search(line):
+              source = path.read_text(encoding="utf-8")
+              if name == "CanonicalLearnerMonolith.agda":
+                  start = source.find("-- INTEGER_ONLY_PRELUDE_HIDING_BEGIN")
+                  finish = source.find("-- INTEGER_ONLY_PRELUDE_HIDING_END")
+                  if start < 0 or finish <= start:
+                      raise SystemExit("Integer-only Haskell.Prelude facade is missing")
+                  facade = source[start:finish]
+                  required = (
+                      "open import Haskell.Prelude public hiding",
+                      "Double", "Floating", "Fractional", "RealFrac", "RealFloat",
+                      "primFloatLog", "primFloatExp", "primFloatCos",
+                      "iNumDouble", "iFloatingDouble",
+                  )
+                  if not all(token in facade for token in required):
+                      raise SystemExit("Integer-only Prelude hiding list is incomplete")
+                  if "module PublicHaskellPrelude = Haskell.Prelude" in source:
+                      raise SystemExit("Unfiltered Haskell.Prelude module alias remains")
+                  prelude_surface_checked = True
+              in_hiding_list = False
+              for line_no, line in enumerate(source.splitlines(), 1):
+                  if "-- INTEGER_ONLY_PRELUDE_HIDING_BEGIN" in line:
+                      in_hiding_list = True
+                      continue
+                  if "-- INTEGER_ONLY_PRELUDE_HIDING_END" in line:
+                      in_hiding_list = False
+                      continue
+                  if not in_hiding_list and forbidden.search(line):
                       failures.append(f"{name}:{line_no}: {line}")
+          if not prelude_surface_checked:
+              raise SystemExit("Integer-only Prelude facade was not audited")
           if failures:
               print("\n".join(failures))
               raise SystemExit("Floating-point runtime API found in tracked source")
