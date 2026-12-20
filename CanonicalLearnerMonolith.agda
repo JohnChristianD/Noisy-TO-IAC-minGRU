@@ -410,20 +410,13 @@ fixedTanhQ32 value =
   let z = fixedDiv value (fixedRatio 1024 1)
       quadrance = fixedMul z z
       d17 = fixedRatio 17 1
-      d15 = fixedAdd (fixedRatio 15 1)
-        (fixedDiv (fixedMul (fixedRatio 49 1) quadrance) d17)
-      d13 = fixedAdd (fixedRatio 13 1)
-        (fixedDiv (fixedMul (fixedRatio 36 1) quadrance) d15)
-      d11 = fixedAdd (fixedRatio 11 1)
-        (fixedDiv (fixedMul (fixedRatio 25 1) quadrance) d13)
-      d9 = fixedAdd (fixedRatio 9 1)
-        (fixedDiv (fixedMul (fixedRatio 16 1) quadrance) d11)
-      d7 = fixedAdd (fixedRatio 7 1)
-        (fixedDiv (fixedMul (fixedRatio 9 1) quadrance) d9)
-      d5 = fixedAdd (fixedRatio 5 1)
-        (fixedDiv (fixedMul (fixedRatio 4 1) quadrance) d7)
-      d3 = fixedAdd (fixedRatio 3 1)
-        (fixedDiv quadrance d5)
+      d15 = fixedAdd (fixedRatio 15 1) (fixedDiv quadrance d17)
+      d13 = fixedAdd (fixedRatio 13 1) (fixedDiv quadrance d15)
+      d11 = fixedAdd (fixedRatio 11 1) (fixedDiv quadrance d13)
+      d9 = fixedAdd (fixedRatio 9 1) (fixedDiv quadrance d11)
+      d7 = fixedAdd (fixedRatio 7 1) (fixedDiv quadrance d9)
+      d5 = fixedAdd (fixedRatio 5 1) (fixedDiv quadrance d7)
+      d3 = fixedAdd (fixedRatio 3 1) (fixedDiv quadrance d5)
       d1 = fixedAdd fixedOne (fixedDiv quadrance d3)
   in fixedDiv z d1
 
