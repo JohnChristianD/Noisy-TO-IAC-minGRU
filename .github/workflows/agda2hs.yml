@@ -59,12 +59,19 @@ jobs:
                   facade = source[start:finish]
                   required = (
                       "open import Haskell.Prelude public hiding",
-                      "Double", "Floating", "Fractional", "RealFrac", "RealFloat",
+                      "Double", "Floating", "RealFloat",
                       "primFloatLog", "primFloatExp", "primFloatCos",
                       "iNumDouble", "iFloatingDouble",
+                      "iFractionalDouble", "iRealFracDouble",
+                  )
+                  retained_rational = (
+                      "Fractional", "_/_", "fromRational", "iFractionalRational",
+                      "RealFrac", "properFraction", "iRealFracRational",
                   )
                   if not all(token in facade for token in required):
                       raise SystemExit("Integer-only Prelude hiding list is incomplete")
+                  if any(token in facade for token in retained_rational):
+                      raise SystemExit("Rational Prelude operations were unnecessarily hidden")
                   if "module PublicHaskellPrelude = Haskell.Prelude" in source:
                       raise SystemExit("Unfiltered Haskell.Prelude module alias remains")
                   prelude_surface_checked = True
