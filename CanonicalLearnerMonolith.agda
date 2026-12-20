@@ -36,13 +36,11 @@ open import Haskell.Prelude public hiding
     ; primCos; primTan; primASin; primACos; primATan; primATan2
     ; iNumDouble; iEqDouble; iOrdFromLessThanDouble; iOrdDouble
     ; iShow₂Double; iShowDouble
-    ; Fractional; _/_; recip; fromRational
-    ; iFractionalDouble; iFractionalRational
+    ; iFractionalDouble
     ; Floating; pi; exp; log; sqrt; _**_; logBase; sin; cos; tan
     ; asin; acos; atan; sinh; cosh; tanh; asinh; acosh; atanh
     ; iFloatingDouble
-    ; RealFrac; properFraction; truncate; round; ceiling; floor
-    ; iRealFracDouble; iRealFracRational
+    ; iRealFracDouble
     ; RealFloat; floatRadix; floatDigits; floatRange; decodeFloat
     ; encodeFloat; exponent; significand; scaleFloat; isNaN
     ; isInfinite; isDenormalized; isNegativeZero; isIEEE; atan2
