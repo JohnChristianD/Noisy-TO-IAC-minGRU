@@ -4222,9 +4222,9 @@ stepModelTerminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
   ModelStepResult
 stepModelTerminal h
-  (MkModel shape params history actorOld criticOld True previousAction)
+  (MkModel shape params history actorOld criticOld True previousAction optimizerState)
   key0 key1 episode stepIndex noiseSite reward =
-  withHyper h (λ _ _ _ tau _ _ _ _ ->
+  withHyper h (λ _ _ _ tau _ _ _ _ blockLength ->
     let scores =
           minGruSequenceQValues params shape history zero
             (networkActionCount shape)
@@ -4241,24 +4241,30 @@ stepModelTerminal h
             (basisCotangent (suc (networkActionCount shape))
               (networkActionCount shape))
         paramsUpdated = updateTrueOnlineActorCriticTransition h
+          (stoSignStepCount optimizerState)
           key0 key1 episode stepIndex noiseSite reward actorValue actorOld
           criticValue criticOld fixedZero actorGradient criticGradient params
+        reservoirUniform =
+          stoSignReservoirUniform key0 key1 episode stepIndex noiseSite
+        optimizerStateNext =
+          stoSignAdvanceState blockLength reservoirUniform
+            paramsUpdated optimizerState
     in ModelStepReady
          (MkModel shape (clearDutchTraces paramsUpdated) []
-           fixedZero fixedZero False 0))
+           fixedZero fixedZero False 0 optimizerStateNext))
 stepModelTerminal _
-  (MkModel shape params _ _ _ False _) _ _ _ _ _ _ =
+  (MkModel shape params _ _ _ False _ optimizerState) _ _ _ _ _ _ =
   ModelStepReady
     (MkModel shape (clearDutchTraces params) []
-      fixedZero fixedZero False 0)
+      fixedZero fixedZero False 0 optimizerState)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
 updatePendingActorCritic :
-  Hyper -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
+  Hyper -> Nat -> Int -> Int -> Nat -> Nat -> Nat -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
   Int -> Int -> Int -> Nat -> Int -> List ParamState -> List ParamState
-updatePendingActorCritic h key0 key1 episode stepIndex noiseSite reward
+updatePendingActorCritic h optimizerStep key0 key1 episode stepIndex noiseSite reward
   shape params history actorOld criticOld previousAction nextValue tau =
   let previousScores =
         minGruSequenceQValues params shape history zero
@@ -4280,7 +4286,7 @@ updatePendingActorCritic h key0 key1 episode stepIndex noiseSite reward
         minGruSequenceCotangents params shape history
           (basisCotangent (suc (networkActionCount shape))
             (networkActionCount shape))
-  in updateTrueOnlineActorCriticTransition h
+  in updateTrueOnlineActorCriticTransition h optimizerStep
        key0 key1 episode stepIndex noiseSite reward
        previousActorValue actorOld previousCriticValue criticOld
        nextValue previousActorGradient previousCriticGradient params
@@ -4290,11 +4296,11 @@ updatePendingActorCritic h key0 key1 episode stepIndex noiseSite reward
 stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
-  NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+  StoSignState -> NetworkShape -> List ParamState -> List MinGruFrame ->
+  Int -> Int -> Bool -> Nat -> Int -> Nat -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction tau =
+  observation reward optimizerState shape params history actorOld criticOld
+  hasPending previousAction tau blockLength =
   let noiseVector =
         modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
@@ -4308,10 +4314,18 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
         minGruSequenceCriticValue params shape historyNow
       paramsNext =
         if hasPending
-        then updatePendingActorCritic h key0 key1 episode stepIndex
-               noiseSite reward shape params history actorOld criticOld
+        then updatePendingActorCritic h (stoSignStepCount optimizerState)
+               key0 key1 episode stepIndex noiseSite reward
+               shape params history actorOld criticOld
                previousAction criticValueBefore tau
         else params
+      reservoirUniform =
+        stoSignReservoirUniform key0 key1 episode stepIndex noiseSite
+      optimizerStateNext =
+        if hasPending
+        then stoSignAdvanceState blockLength reservoirUniform paramsNext
+               optimizerState
+        else optimizerState
       scores =
         minGruSequenceQValues paramsNext shape historyNow zero
           (networkActionCount shape)
@@ -4326,22 +4340,22 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
            criticOldNext = if hasPending then criticValueBefore else fixedZero
        in ModelStepReady
             (MkModel shape paramsNext historyNow actorOldNext criticOldNext
-              True action))
+              True action optimizerStateNext))
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
 
 stepModelNonterminalAfterModel :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
-  NetworkShape -> List ParamState -> List MinGruFrame ->
+  StoSignState -> NetworkShape -> List ParamState -> List MinGruFrame ->
   Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
+  observation reward optimizerState shape params history actorOld criticOld
   hasPending previousAction =
-  withHyper h (λ _ _ _ tau _ _ _ _ ->
+  withHyper h (λ _ _ _ tau _ _ _ _ blockLength ->
     stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward shape params history actorOld criticOld
-      hasPending previousAction tau)
+      observation reward optimizerState shape params history actorOld criticOld
+      hasPending previousAction tau blockLength)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
@@ -4349,14 +4363,14 @@ stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> ModelStepResult
 stepModelNonterminal h
-  (MkModel shape params history actorOld criticOld hasPending previousAction)
+  (MkModel shape params history actorOld criticOld hasPending previousAction optimizerState)
   key0 key1 episode stepIndex noiseSite observation reward =
   let expected = networkObservationDim shape
       actual = listLengthNat observation
   in if actual == expected then
        stepModelNonterminalAfterModel h key0 key1 episode stepIndex
-         noiseSite observation reward shape params history actorOld criticOld
-         hasPending previousAction
+         noiseSite observation reward optimizerState shape params history
+         actorOld criticOld hasPending previousAction
      else ModelStepObservationSizeMismatch expected actual
 
 {-# COMPILE AGDA2HS stepModelNonterminal #-}
