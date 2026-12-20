@@ -2071,23 +2071,94 @@ withMinGruFrame (MkMinGruFrame observation noise) k =
 {-# COMPILE AGDA2HS withMinGruFrame #-}
 
 data StoSignState : Set where
-  MkStoSignState : Nat -> List Integer -> Nat -> List Int -> StoSignState
+  MkStoSignState :
+    Nat -> Nat -> List Integer -> Nat -> List Int -> StoSignState
 
 {-# COMPILE AGDA2HS StoSignState #-}
 
 withStoSignState :
   ∀ {a : Set} -> StoSignState ->
-  (Nat -> List Integer -> Nat -> List Int -> a) -> a
-withStoSignState (MkStoSignState stepCount blockSum completedBlocks selectedWeights) k =
-  k stepCount blockSum completedBlocks selectedWeights
+  (Nat -> Nat -> List Integer -> Nat -> List Int -> a) -> a
+withStoSignState
+  (MkStoSignState totalSteps blockProgress blockSum completedBlocks selectedWeights) k =
+  k totalSteps blockProgress blockSum completedBlocks selectedWeights
 
 {-# COMPILE AGDA2HS withStoSignState #-}
 
 stoSignStepCount : StoSignState -> Nat
 stoSignStepCount state =
-  withStoSignState state (λ count _ _ _ -> count)
+  withStoSignState state (λ total _ _ _ _ -> total)
 
 {-# COMPILE AGDA2HS stoSignStepCount #-}
+
+stoSignZeroSums : List ParamState -> List Integer
+stoSignZeroSums [] = []
+stoSignZeroSums (_ ∷ params) = 0 ∷ stoSignZeroSums params
+
+stoSignInitialWeights : List ParamState -> List Int
+stoSignInitialWeights [] = []
+stoSignInitialWeights (param ∷ params) =
+  pWeight param ∷ stoSignInitialWeights params
+
+initialStoSignState : List ParamState -> StoSignState
+initialStoSignState params =
+  MkStoSignState zero zero (stoSignZeroSums params) zero
+    (stoSignInitialWeights params)
+
+stoSignAccumulateWeights : List Integer -> List ParamState -> List Integer
+stoSignAccumulateWeights [] _ = []
+stoSignAccumulateWeights _ [] = []
+stoSignAccumulateWeights (sum ∷ sums) (param ∷ params) =
+  sum + toInteger (pWeight param) ∷
+    stoSignAccumulateWeights sums params
+
+stoSignBlockAverage : Nat -> List Integer -> List Int
+stoSignBlockAverage _ [] = []
+stoSignBlockAverage blockLength (sum ∷ sums) =
+  let divisor = if blockLength == zero then 1 else toInteger blockLength
+  in Haskell.Prelude.fromInteger (quot sum divisor) ∷
+       stoSignBlockAverage blockLength sums
+
+stoSignReservoirReplace : Int -> Nat -> Bool
+stoSignReservoirReplace uniform completedBlocks =
+  fixedMul uniform (natToFixed completedBlocks) < fixedOne
+
+stoSignAdvanceState :
+  Nat -> Int -> List ParamState -> StoSignState -> StoSignState
+stoSignAdvanceState blockLength uniform params state =
+  withStoSignState state
+    (λ totalSteps blockProgress blockSum completedBlocks selectedWeights ->
+      let effectiveBlockLength =
+            if blockLength == zero then 1 else blockLength
+          nextTotalSteps = suc totalSteps
+          nextBlockProgress = suc blockProgress
+          nextBlockSum = stoSignAccumulateWeights blockSum params
+      in if nextBlockProgress < effectiveBlockLength
+         then MkStoSignState nextTotalSteps nextBlockProgress nextBlockSum
+                completedBlocks selectedWeights
+         else
+           let nextCompletedBlocks = suc completedBlocks
+               average = stoSignBlockAverage effectiveBlockLength nextBlockSum
+               selected =
+                 if stoSignReservoirReplace uniform nextCompletedBlocks
+                 then average
+                 else selectedWeights
+           in MkStoSignState nextTotalSteps zero (stoSignZeroSums params)
+                nextCompletedBlocks selected)
+
+{-# COMPILE AGDA2HS stoSignZeroSums #-}
+{-# COMPILE AGDA2HS stoSignInitialWeights #-}
+{-# COMPILE AGDA2HS initialStoSignState #-}
+{-# COMPILE AGDA2HS stoSignAccumulateWeights #-}
+{-# COMPILE AGDA2HS stoSignBlockAverage #-}
+{-# COMPILE AGDA2HS stoSignReservoirReplace #-}
+{-# COMPILE AGDA2HS stoSignAdvanceState #-}
+
+stoSignSelectedWeights : StoSignState -> List Int
+stoSignSelectedWeights state =
+  withStoSignState state (λ _ _ _ _ selected -> selected)
+
+{-# COMPILE AGDA2HS stoSignSelectedWeights #-}
 
 data Model : Set where
   MkModel :
@@ -2108,7 +2179,12 @@ withModel (MkModel shape params frames actorOld criticOld hasPending action _) k
 modelAction : Model -> Nat
 modelAction (MkModel _ _ _ _ _ _ action _) = action
 
+modelSelectedWeights : Model -> List Int
+modelSelectedWeights (MkModel _ _ _ _ _ _ _ optimizerState) =
+  stoSignSelectedWeights optimizerState
+
 {-# COMPILE AGDA2HS modelAction #-}
+{-# COMPILE AGDA2HS modelSelectedWeights #-}
 
 data ModelStepResult : Set where
   ModelStepReady : Model -> ModelStepResult
@@ -2523,6 +2599,13 @@ stoSignExponentialScale key0 key1 episode stepIndex site =
 
 {-# COMPILE AGDA2HS stoSignExponentialScale #-}
 
+stoSignReservoirUniform :
+  Int -> Int -> Nat -> Nat -> Nat -> Int
+stoSignReservoirUniform key0 key1 episode stepIndex site =
+  philoxFirstUnit key0 key1 episode stepIndex (site + 202) 0
+
+{-# COMPILE AGDA2HS stoSignReservoirUniform #-}
+
 stoSignUpdateStream :
   Nat -> Int -> Int -> Int -> Integer ->
   List ParamState -> List Int -> List Int -> List ParamState
@@ -2533,9 +2616,7 @@ stoSignUpdateStream stepCount radius eta exponentialScale l2Retention
   (p ∷ ps) (gradient ∷ gradients) (noise ∷ noises) =
   withParamOptimizer p
     (λ weight actorTrace criticTrace oldEnvelope oldDisplacement ->
-      let envelope =
-            if stepCount == 0 then oldEnvelope
-            else maxFixed oldEnvelope (absAff gradient)
+      let envelope = maxFixed oldEnvelope (absAff gradient)
           noisyGradient = fixedAdd gradient (fixedMul envelope noise)
           stochasticSign =
             if noisyGradient < fixedZero then fixedSub fixedZero fixedOne
@@ -3983,13 +4064,15 @@ finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
   then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ _ noiseScale ->
+       then withHyper h (λ _ _ _ _ _ _ _ noiseScale _ ->
          let meanMask = sparseNetworkParameterBits mask
              sigmaMask = sparseNetworkSigmaParameterBits mask
              means = applySparseMask meanMask (networkMeanValues seed shape)
              sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
              params = initialParamStates means sigmas
-         in SparseInitReady (MkModel shape params [] fixedZero fixedZero False 0))
+         in SparseInitReady
+              (MkModel shape params [] fixedZero fixedZero False 0
+                (initialStoSignState params)))
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
