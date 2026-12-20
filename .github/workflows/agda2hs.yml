@@ -203,7 +203,7 @@ jobs:
                   (work / ".agda-lib").write_text(library, encoding="utf-8")
                   try:
                       result = subprocess.run(
-                          ["nix", "develop", "--quiet", ".#agda-ci", "-c",
+                          ["nix", "develop", "--quiet", f"{Path.cwd()}#agda-ci", "-c",
                            "agda2hs", "--disable-backend", "CanonicalLearnerMonolith.agda"],
                           cwd=work,
                           env=os.environ.copy(),
