@@ -307,6 +307,9 @@ shiftRightInt value amount =
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
 
+fixedScaleCubed : Integer
+fixedScaleCubed = fixedScaleSquared * fixedScale
+
 fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
@@ -340,10 +343,9 @@ fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
 {- 
-  Integer restoring square root. Binary search uses a fixed 64-step
-  NatRangeStream; no Newton iteration and no floating-point conversion.
-  Q32.32 roots are formed by taking the integer root of value*S (or
-  numerator*S²/denominator), then narrowing only after endpoint checks.
+  Integer square root by bounded monotone bisection over a 64-step
+  NatRangeStream. Q32.32 roots are formed by taking the integer root of
+  value*S (or numerator*S²/denominator), then narrowing after endpoint checks.
 -}
 fixedIntegerSqrtSearch :
   ∀ {@0 fuel : Nat} -> NatRangeStream fuel ->
@@ -388,45 +390,46 @@ fixedSqrtRatio numerator denominator =
           (toInteger denominator)))
 
 {- 
-  Hyperbolic continued fraction evaluated in Q64.64 intermediates.
-  tanh(z) = z / (1 + z²/(3 + 4z²/(5 + 9z²/(7 + ...)))).
+  Hyperbolic continued fraction evaluated in Q96.96 intermediates:
+    tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + ...)))).
   The argument is reduced by 128, then six Cayley double-angle steps
-  reconstruct tanh(x/2). All intermediate products use Integer.
+  reconstruct tanh(x/2). The extra guard bits control cancellation in
+  1 - tanh(x/2) when reconstructing exp near the Int upper endpoint.
 -}
-fixedTanhCayleyDoubleAngleQ64 : Integer -> Integer
-fixedTanhCayleyDoubleAngleQ64 value =
-  let quadrance = quot (value * value) fixedScaleSquared
-  in quot (2 * value * fixedScaleSquared)
-       (fixedScaleSquared + quadrance)
+fixedTanhCayleyTwiceAngleQ96 : Integer -> Integer
+fixedTanhCayleyTwiceAngleQ96 value =
+  let quadrance = quot (value * value) fixedScaleCubed
+  in quot (2 * value * fixedScaleCubed)
+       (fixedScaleCubed + quadrance)
 
-fixedTanhQ64 : Int -> Integer
-fixedTanhQ64 value =
-  let z = quot (toInteger value * fixedScale) 128
-      q = quot (z * z) fixedScaleSquared
-      d17 = 17 * fixedScaleSquared
-      d15 = 15 * fixedScaleSquared +
-        quot (64 * q * fixedScaleSquared) d17
-      d13 = 13 * fixedScaleSquared +
-        quot (49 * q * fixedScaleSquared) d15
-      d11 = 11 * fixedScaleSquared +
-        quot (36 * q * fixedScaleSquared) d13
-      d9 = 9 * fixedScaleSquared +
-        quot (25 * q * fixedScaleSquared) d11
-      d7 = 7 * fixedScaleSquared +
-        quot (16 * q * fixedScaleSquared) d9
-      d5 = 5 * fixedScaleSquared +
-        quot (9 * q * fixedScaleSquared) d7
-      d3 = 3 * fixedScaleSquared +
-        quot (4 * q * fixedScaleSquared) d5
-      d1 = fixedScaleSquared +
-        quot (q * fixedScaleSquared) d3
-      t0 = quot (z * fixedScaleSquared) d1
-      t1 = fixedTanhCayleyDoubleAngleQ64 t0
-      t2 = fixedTanhCayleyDoubleAngleQ64 t1
-      t3 = fixedTanhCayleyDoubleAngleQ64 t2
-      t4 = fixedTanhCayleyDoubleAngleQ64 t3
-      t5 = fixedTanhCayleyDoubleAngleQ64 t4
-  in fixedTanhCayleyDoubleAngleQ64 t5
+fixedTanhQ96 : Int -> Integer
+fixedTanhQ96 value =
+  let z = quot (toInteger value * fixedScaleSquared) 128
+      q = quot (z * z) fixedScaleCubed
+      d17 = 17 * fixedScaleCubed
+      d15 = 15 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d17
+      d13 = 13 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d15
+      d11 = 11 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d13
+      d9 = 9 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d11
+      d7 = 7 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d9
+      d5 = 5 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d7
+      d3 = 3 * fixedScaleCubed +
+        quot (q * fixedScaleCubed) d5
+      d1 = fixedScaleCubed +
+        quot (q * fixedScaleCubed) d3
+      t0 = quot (z * fixedScaleCubed) d1
+      t1 = fixedTanhCayleyTwiceAngleQ96 t0
+      t2 = fixedTanhCayleyTwiceAngleQ96 t1
+      t3 = fixedTanhCayleyTwiceAngleQ96 t2
+      t4 = fixedTanhCayleyTwiceAngleQ96 t3
+      t5 = fixedTanhCayleyTwiceAngleQ96 t4
+  in fixedTanhCayleyTwiceAngleQ96 t5
 
 fixedExp : Int -> Int
 fixedExp value =
@@ -434,13 +437,13 @@ fixedExp value =
   else if value >= fixedRatio 22 1
        then Haskell.Prelude.fromInteger fixedMaxInteger
   else
-    let tangent = fixedTanhQ64 value
-        denominator = fixedScaleSquared - tangent
-        resultQ64 =
-          if denominator <= 0 then fixedMaxInteger * fixedScale
-          else quot ((fixedScaleSquared + tangent) * fixedScaleSquared)
+    let tangent = fixedTanhQ96 value
+        denominator = fixedScaleCubed - tangent
+        resultQ96 =
+          if denominator <= 0 then fixedMaxInteger * fixedScaleSquared
+          else quot ((fixedScaleCubed + tangent) * fixedScaleCubed)
                  denominator
-        resultQ32 = quot resultQ64 fixedScale
+        resultQ32 = quot resultQ96 fixedScaleSquared
     in if resultQ32 > fixedMaxInteger
        then Haskell.Prelude.fromInteger fixedMaxInteger
        else Haskell.Prelude.fromInteger resultQ32
@@ -479,8 +482,8 @@ fixedAtanhQ32 value =
 {-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
-{-# COMPILE AGDA2HS fixedTanhCayleyDoubleAngleQ64 #-}
-{-# COMPILE AGDA2HS fixedTanhQ64 #-}
+{-# COMPILE AGDA2HS fixedTanhCayleyTwiceAngleQ96 #-}
+{-# COMPILE AGDA2HS fixedTanhQ96 #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
 
@@ -579,6 +582,7 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedScale #-}
 {-# COMPILE AGDA2HS fixedLn2Scale48 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
+{-# COMPILE AGDA2HS fixedScaleCubed #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
 {-# COMPILE AGDA2HS fixedZero #-}
