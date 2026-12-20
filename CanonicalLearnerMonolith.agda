@@ -1665,9 +1665,9 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
   ============================================================================
   SECTION III. CENTRALIZED LEARNER HYPERPARAMETERS
 
-  The learner's eight runtime settings live in one Q32.32 record and travel
-  together through learner transitions. Field order is shared by MkHyper
-  and withHyper. champHyper is the default profile.
+  Eight Q32.32 scalar settings and one Nat block length live in one record
+  and travel together through learner transitions. Field order is shared by
+  MkHyper and withHyper. champHyper is the default profile.
   ============================================================================
 -}
 
