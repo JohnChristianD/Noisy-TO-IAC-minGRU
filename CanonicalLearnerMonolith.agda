@@ -17,8 +17,7 @@ open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 -- INTEGER_ONLY_PRELUDE_HIDING_BEGIN
-module PublicHaskellPrelude where
-  open import Haskell.Prelude public hiding
+open import Haskell.Prelude public hiding
     ( Double
     ; iNumberDouble; iNegativeDouble
     ; primFloatInequality; primFloatEquality; primFloatLess
@@ -50,7 +49,6 @@ module PublicHaskellPrelude where
     ; iRealFloatDouble; iRealDouble
     )
 -- INTEGER_ONLY_PRELUDE_HIDING_END
-open import PublicHaskellPrelude public
 open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
 
