@@ -350,53 +350,6 @@ fixedMulSaturating left right =
 
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
-{- 
-  Integer square root by bounded monotone bisection over a 64-step
-  NatRangeStream. Q32.32 roots are formed by taking the integer root of
-  value*S (or numerator*S²/denominator), then narrowing after endpoint checks.
--}
-fixedIntegerSqrtSearch :
-  ∀ {@0 fuel : Nat} -> NatRangeStream fuel ->
-  Integer -> Integer -> Integer -> Integer
-fixedIntegerSqrtSearch NatRangeDone _ lower _ = lower
-fixedIntegerSqrtSearch (NatRangeYield remaining) radicand lower upper =
-  if upper <= lower + 1 then lower
-  else
-    let middle = quot (lower + upper) 2
-    in if middle <= quot radicand middle
-       then fixedIntegerSqrtSearch (remaining .force)
-              radicand middle upper
-       else fixedIntegerSqrtSearch (remaining .force)
-              radicand lower middle
-
-fixedIntegerSqrt : Integer -> Integer
-fixedIntegerSqrt value =
-  if value <= 0 then 0
-  else fixedIntegerSqrtSearch (natRange 64) value 0
-         18446744073709551616
-
-fixedIntegerRootToInt : Integer -> Int
-fixedIntegerRootToInt root =
-  if root > fixedMaxInteger
-  then Haskell.Prelude.fromInteger fixedMaxInteger
-  else Haskell.Prelude.fromInteger root
-
-fixedSqrt : Int -> Int
-fixedSqrt value =
-  if value <= fixedZero then fixedZero
-  else fixedIntegerRootToInt
-    (fixedIntegerSqrt (toInteger value * fixedScale))
-
-fixedSqrtRatio : Int -> Int -> Int
-fixedSqrtRatio numerator denominator =
-  if numerator <= fixedZero then fixedZero
-  else if denominator <= fixedZero then fixedZero
-  else
-    fixedIntegerRootToInt
-      (fixedIntegerSqrt
-        (quot (toInteger numerator * fixedScaleSquared)
-          (toInteger denominator)))
-
 {-
   Lorentzian/Cayley hyperbolic kernels, Q32.32 throughout:
     tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + z²/(9 + ...))))).
@@ -484,11 +437,6 @@ fixedAtanhQ32 value =
       d1 = fixedSub fixedOne (fixedDiv quadrance d3)
   in fixedDiv value d1
 
-{-# COMPILE AGDA2HS fixedIntegerSqrtSearch #-}
-{-# COMPILE AGDA2HS fixedIntegerSqrt #-}
-{-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
-{-# COMPILE AGDA2HS fixedSqrt #-}
-{-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedTanhQ32 #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
@@ -516,6 +464,21 @@ fixedLog value =
   if value <= fixedZero
   then Haskell.Prelude.fromInteger fixedMinInteger
   else fixedLogPositive value
+
+fixedSqrtRatio : Int -> Int -> Int
+fixedSqrtRatio numerator denominator =
+  if numerator <= fixedZero || denominator <= fixedZero
+  then fixedZero
+  else
+    let logRatio = fixedSub (fixedLog numerator) (fixedLog denominator)
+        halfLogRatio = fixedMul (fixedRatio 1 2) logRatio
+    in fixedExp halfLogRatio
+
+fixedSqrt : Int -> Int
+fixedSqrt value = fixedSqrtRatio value fixedOne
+
+{-# COMPILE AGDA2HS fixedSqrtRatio #-}
+{-# COMPILE AGDA2HS fixedSqrt #-}
 
 fixedLog1pCayley : Int -> Int
 fixedLog1pCayley value =
