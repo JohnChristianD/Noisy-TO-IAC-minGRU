@@ -147,56 +147,81 @@ jobs:
           ' probe "$frontend_dir" "$probe_log"
       - name: Prove Haskell.Prelude Float and Double names are out of scope
         env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+          XDG_CACHE_HOME: \${{ github.workspace }}/.cache
         run: |
           set -euo pipefail
-          probe_dir="$(mktemp -d)"
-          trap 'rm -rf "$probe_dir"' EXIT
-          cp CanonicalLearnerMonolith.agda .agda-lib "$probe_dir/"
-          python3 - "$probe_dir/CanonicalLearnerMonolith.agda" <<'PY'
+          python3 <<'PY'
           from pathlib import Path
-          import sys
+          import os
+          import subprocess
+          import tempfile
 
-          path = Path(sys.argv[1])
-          source = path.read_text()
+          source = Path("CanonicalLearnerMonolith.agda").read_text(encoding="utf-8")
+          library = Path(".agda-lib").read_text(encoding="utf-8")
           needle = "\n  macro\n    deriveBend : Term -> TC ⊤"
-          probes = """\n  hiddenDoubleProbe : Double
-            hiddenDoubleProbe = 0.0
-
-            hiddenFloatingProbe : Floating Int
-            hiddenExpProbe : Int -> Int
-            hiddenExpProbe x = exp x
-            hiddenPrimitiveProbe : Int -> Int
-            hiddenPrimitiveProbe x = primFloatLog x
-
-            hiddenQualifiedDoubleProbe : Haskell.Prelude.Double
-            hiddenQualifiedPrimitiveProbe : Int -> Int
-            hiddenQualifiedPrimitiveProbe x = Haskell.Prelude.primFloatLog x
-          """
           if source.count(needle) != 1:
-              raise SystemExit("Expected unique deriveBend macro boundary; refusing API probe")
-          path.write_text(source.replace(needle, probes + needle, 1))
+              raise SystemExit("Expected unique deriveBend macro boundary; refusing API probes")
+
+          cases = (
+              ("unqualified-double",
+               "  hiddenDoubleProbe : Double\n  hiddenDoubleProbe = 0.0\n",
+               "Double"),
+              ("unqualified-floating-class",
+               "  hiddenFloatingProbe : Floating Int\n",
+               "Floating"),
+              ("unqualified-exp",
+               "  hiddenExpProbe : Int -> Int\n  hiddenExpProbe x = exp x\n",
+               "exp"),
+              ("unqualified-float-primitive",
+               "  hiddenPrimitiveProbe : Int -> Int\n  hiddenPrimitiveProbe x = primFloatLog x\n",
+               "primFloatLog"),
+              ("original-qualified-double",
+               "  hiddenOriginalQualifiedDouble : Haskell.Prelude.Double\n  hiddenOriginalQualifiedDouble = 0.0\n",
+               "Haskell.Prelude"),
+              ("original-qualified-float-primitive",
+               "  hiddenOriginalQualifiedPrimitive : Int -> Int\n  hiddenOriginalQualifiedPrimitive x = Haskell.Prelude.primFloatLog x\n",
+               "Haskell.Prelude"),
+              ("filtered-alias-double",
+               "  hiddenAliasDouble : PublicHaskellPrelude.Double\n  hiddenAliasDouble = 0.0\n",
+               "Double"),
+              ("filtered-alias-float-primitive",
+               "  hiddenAliasPrimitive : Int -> Int\n  hiddenAliasPrimitive x = PublicHaskellPrelude.primFloatLog x\n",
+               "primFloatLog"),
+          )
+
+          for case_name, declaration, expected in cases:
+              with tempfile.TemporaryDirectory(prefix=f"prelude-{case_name}-") as directory:
+                  work = Path(directory)
+                  (work / "CanonicalLearnerMonolith.agda").write_text(
+                      source.replace(needle, "\n" + declaration + needle, 1),
+                      encoding="utf-8",
+                  )
+                  (work / ".agda-lib").write_text(library, encoding="utf-8")
+                  try:
+                      result = subprocess.run(
+                          ["nix", "develop", "--quiet", ".#agda-ci", "-c",
+                           "agda2hs", "--disable-backend", "CanonicalLearnerMonolith.agda"],
+                          cwd=work,
+                          env=os.environ.copy(),
+                          stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT,
+                          text=True,
+                          timeout=900,
+                          check=False,
+                      )
+                  except subprocess.TimeoutExpired as error:
+                      raise SystemExit(f"Prelude scope probe timed out: {case_name}") from error
+
+                  if "[NotInScope]" not in result.stdout or expected not in result.stdout:
+                      print(result.stdout)
+                      raise SystemExit(
+                          f"PRELUDE_EXCLUSION_RESULT=failed case={case_name} "
+                          f"status={result.returncode} expected={expected}"
+                      )
+                  print(f"PRELUDE_EXCLUSION_CASE=passed:{case_name}")
+
+          print("PRELUDE_EXCLUSION_RESULT=all_float_names_hidden")
           PY
-          probe_log="$RUNNER_TEMP/prelude-float-exclusions.log"
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            set +e
-            /usr/bin/time -v timeout -s INT -k 15s 900s agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
-            status=$?
-            set -e
-            cat "$2"
-            if ! grep -Fq "error: [NotInScope]" "$2"; then
-              echo "PRELUDE_EXCLUSION_RESULT=failed_no_scope_errors status=$status"
-              exit 1
-            fi
-            for symbol in "Double" "Floating" "exp" "primFloatLog" "Haskell.Prelude.Double" "Haskell.Prelude.primFloatLog"; do
-              if ! grep -Fq "when scope checking $symbol" "$2"; then
-                echo "PRELUDE_EXCLUSION_RESULT=failed_missing_diagnostic symbol=$symbol"
-                exit 1
-              fi
-            done
-            echo "PRELUDE_EXCLUSION_RESULT=all_float_names_hidden"
-          ' probe "$probe_dir" "$probe_log"
 
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
