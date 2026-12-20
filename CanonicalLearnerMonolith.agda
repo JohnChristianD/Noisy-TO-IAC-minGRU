@@ -225,18 +225,19 @@ natRange (suc count) =
 
 
 {-
-  Q32.32 arithmetic uses signed Int storage and arbitrary-precision Integer
-  intermediates. Integer results narrow through Agda2HS' native
+  Q28.36 arithmetic uses signed Int storage and arbitrary-precision Integer
+  intermediates. The raw scale is 2^36; its signed Int range represents
+  [-2^27, 2^27 - 2^-36]. Integer results narrow through Agda2HS' native
   fromInteger conversion, which wraps to the signed 64-bit Int representation.
   Multiplication and division truncate toward zero. fixedDiv and fixedRatio
-  require nonzero denominators. fixedSqrt maps negative inputs to zero.
+  require nonzero denominators. fixedSqrt maps nonpositive inputs to zero.
 -}
 fixedScale : Integer
-fixedScale = 4294967296
+fixedScale = 68719476736
 
--- ln(2), rounded once into the learner's Q32.32 Int format.
+-- ln(2), rounded once into the learner's Q28.36 Int format.
 fixedLn2 : Int
-fixedLn2 = 2977044472
+fixedLn2 = 47632711549
 
 -- Agda's shift specifications use powers of two; extraction keeps the
 -- existing native Haskell shift definitions below.
@@ -317,7 +318,7 @@ fixedZero : Int
 fixedZero = 0
 
 fixedOne : Int
-fixedOne = 4294967296
+fixedOne = 68719476736
 
 fixedDiv : Int -> Int -> Int
 fixedDiv numerator denominator =
@@ -351,15 +352,15 @@ fixedMulSaturating left right =
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {-
-  Lorentzian/Cayley hyperbolic kernels, Q32.32 throughout:
+  Lorentzian/Cayley hyperbolic kernels, Q28.36 throughout:
     tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + z²/(9 + ...))))).
   Here q = z² is the quadrance. The Cayley exponential is
     exp(x/512) = (1 + tanh(x/1024)) / (1 - tanh(x/1024)).
   Nine squarings recover exp(x). Integer products/divisions are widened
-  to Integer by fixedMul/fixedDiv, then rounded back to Q32.32 Int.
+  to Integer by fixedMul/fixedDiv, then rounded back to Q28.36 Int.
 -}
-fixedTanhQ32 : Int -> Int
-fixedTanhQ32 value =
+fixedTanhCayley : Int -> Int
+fixedTanhCayley value =
   let z = fixedDiv value (fixedRatio 1024 1)
       quadrance = fixedMul z z
       d17 = fixedRatio 17 1
@@ -394,11 +395,11 @@ fixedCayleyExponentialBase tangent =
 
 fixedExp : Int -> Int
 fixedExp value =
-  if value <= fixedRatio (0 - 23) 1 then fixedZero
-  else if value >= fixedRatio 22 1
+  if value <= fixedRatio (0 - 26) 1 then fixedZero
+  else if value >= fixedRatio 19 1
        then Haskell.Prelude.fromInteger fixedMaxInteger
   else
-    let tangent = fixedTanhQ32 value
+    let tangent = fixedTanhCayley value
         cayley = fixedCayleyExponentialBase tangent
         square1 = fixedMulSaturating cayley cayley
         square2 = fixedMulSaturating square1 square1
@@ -411,39 +412,46 @@ fixedExp value =
     in fixedMulSaturating square8 square8
 
 {-
-  Cayley-normalized logarithm kernel. For |y| <= 1/3, Gauss' atanh
-  continued fraction has analytic truncation error below 0.00004 raw
-  Q32.32 units at eight levels. Every recurrence and result remains Q32.32;
-  fixedMul/fixedDiv use Integer intermediates, then round once per operation.
+  The Cayley logarithm keeps its quadrance coordinate q = y². On the
+  normalization interval 0 <= q <= 1/9, write
+    atanh(y) = y * F(q),  F(q) = atanh(sqrt(q))/sqrt(q).
+  F is evaluated by the backward Clenshaw recurrence used by
+  Hackage math-functions-0.3.4.4's Numeric.Polynomial.Chebyshev module.
+  The Chebyshev variable x = 18q - 1 maps q's interval onto [-1,1].
+  Coefficients are rounded Q28.36 Int constants; each recurrence step uses
+  fixedMul's Integer-wide product and truncates once. This polynomial is an
+  evaluator for the quadrance-dependent shape factor, not a replacement for
+  the Lorentzian quadrance or Cayley transform.
 -}
-fixedAtanhQ32 : Int -> Int
-fixedAtanhQ32 value =
-  let quadrance = fixedMul value value
-      d17 = fixedRatio 17 1
-      d15 = fixedSub (fixedRatio 15 1)
-        (fixedDiv (fixedMul (fixedRatio 64 1) quadrance) d17)
-      d13 = fixedSub (fixedRatio 13 1)
-        (fixedDiv (fixedMul (fixedRatio 49 1) quadrance) d15)
-      d11 = fixedSub (fixedRatio 11 1)
-        (fixedDiv (fixedMul (fixedRatio 36 1) quadrance) d13)
-      d9 = fixedSub (fixedRatio 9 1)
-        (fixedDiv (fixedMul (fixedRatio 25 1) quadrance) d11)
-      d7 = fixedSub (fixedRatio 7 1)
-        (fixedDiv (fixedMul (fixedRatio 16 1) quadrance) d9)
-      d5 = fixedSub (fixedRatio 5 1)
-        (fixedDiv (fixedMul (fixedRatio 9 1) quadrance) d7)
-      d3 = fixedSub (fixedRatio 3 1)
-        (fixedDiv (fixedMul (fixedRatio 4 1) quadrance) d5)
-      d1 = fixedSub fixedOne (fixedDiv quadrance d3)
-  in fixedDiv value d1
+fixedClenshawStep : Int -> Int -> Int -> Int -> Int
+fixedClenshawStep coefficient twiceX next nextNext =
+  fixedSub (fixedAdd coefficient (fixedMul twiceX next)) nextNext
 
-{-# COMPILE AGDA2HS fixedTanhQ32 #-}
+{-# COMPILE AGDA2HS fixedClenshawStep #-}
+
+fixedAtanhClenshaw : Int -> Int
+fixedAtanhClenshaw value =
+  let quadrance = fixedMul value value
+      chebyshevX = fixedSub
+        (fixedMul (fixedRatio 18 1) quadrance) fixedOne
+      twiceX = fixedAdd chebyshevX chebyshevX
+      b6 = 7
+      b5 = fixedClenshawStep 277 twiceX b6 fixedZero
+      b4 = fixedClenshawStep 11527 twiceX b5 b6
+      b3 = fixedClenshawStep 504061 twiceX b4 b5
+      b2 = fixedClenshawStep 24016716 twiceX b3 b4
+      b1 = fixedClenshawStep 1364290955 twiceX b2 b3
+      shape = fixedSub
+        (fixedAdd 70060243780 (fixedMul chebyshevX b1)) b2
+  in fixedMul value shape
+
+{-# COMPILE AGDA2HS fixedTanhCayley #-}
 {-# COMPILE AGDA2HS fixedExp #-}
-{-# COMPILE AGDA2HS fixedAtanhQ32 #-}
+{-# COMPILE AGDA2HS fixedAtanhClenshaw #-}
 
 fixedLogPositive : Int -> Int
 fixedLogPositive value =
-  let exponent = intBitLength value - 33
+  let exponent = intBitLength value - 37
       normalized =
         if exponent < 0
         then shiftLeftInt value (0 - exponent)
@@ -451,7 +459,7 @@ fixedLogPositive value =
       transformed =
         fixedDiv (fixedSub normalized fixedOne)
           (fixedAdd normalized fixedOne)
-      atanhValue = fixedAtanhQ32 transformed
+      atanhValue = fixedAtanhClenshaw transformed
       logMantissa = fixedAdd atanhValue atanhValue
       logScale = Haskell.Prelude.fromInteger
         (toInteger exponent * toInteger fixedLn2)
@@ -498,7 +506,7 @@ fixedLog1pFallback value = fixedLog1pCayley value
 
 
 {-
-  The exact Q32.32 L2 retention numerator is S² - η_raw·λ_raw.
+  The exact Q28.36 L2 retention numerator is S² - η_raw·λ_raw.
   Keeping this as Integer avoids overflowing the 64-bit Int product.
 -}
 fixedL2RetentionNumerator : Int -> Int -> Integer
@@ -1628,7 +1636,7 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
   ============================================================================
   SECTION III. CENTRALIZED LEARNER HYPERPARAMETERS
 
-  Eight Q32.32 scalar settings and one Nat block length live in one record
+  Eight Q28.36 scalar settings and one Nat block length live in one record
   and travel together through learner transitions. Field order is shared by
   MkHyper and withHyper. champHyper is the default profile.
   ============================================================================
@@ -1670,16 +1678,17 @@ champHyper = MkHyper (fixedRatio 995 1000)
 
 {-
   Machine Int is used for signed keys/seeds. Nat carries nonnegative counters,
-  lengths and action indices. Continuous model quantities use Q32.32 Prelude Int.
-  Every transcendental kernel remains Q32.32 Int; Integer is used only for
+  lengths and action indices. Continuous model quantities use Q28.36 Prelude Int.
+  Every transcendental kernel remains Q28.36 Int; Integer is used only for
   wide intermediates and endpoint-safe narrowing.
 -}
 
 {-
   The first Philox lane is uniform on [0,1); its centered form is uniform
   on [-1,1). Conversion to Int is exact for all 32-bit lane values.
-  Q32.32 maps a Philox lane directly to raw fixed-point:
-  w / 2^32 has raw representation w; 2w / 2^32 - 1 has raw 2w - 2^32.
+  Q28.36 maps each 32-bit Philox lane to raw fixed-point by multiplying
+  its 32-bit uniform-grid coordinate by 16: w/2^32 has raw 16w, and the
+  centered coordinate 2w/2^32 - 1 has raw 16(2w - 2^32).
 -}
 natToFixed : Nat -> Int
 natToFixed value =
@@ -1689,15 +1698,15 @@ natToFixed value =
 
 philoxWord32UnitFixed : Word -> Int
 philoxWord32UnitFixed value =
-  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
+  Haskell.Prelude.fromInteger (16 * toInteger (word32Nat value))
 
 philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
   Haskell.Prelude.fromInteger
-    (2 * toInteger (word32Nat value) - fixedScale)
+    (16 * (2 * toInteger (word32Nat value) - 4294967296))
 
 antitheticCenteredFixed : Int -> Int
-antitheticCenteredFixed value = fixedSub (fixedSub fixedZero value) 2
+antitheticCenteredFixed value = fixedSub (fixedSub fixedZero value) 32
 
 philoxFirstWord : Word × (Word × (Word × Word)) -> Word
 philoxFirstWord (first , _) = first
@@ -2620,7 +2629,7 @@ stoSignUpdateStream radius eta (p ∷ ps) (gradient ∷ gradients) (noise ∷ no
          stoSignUpdateStream radius eta ps gradients noises)
 
 antitheticUnitFixed : Int -> Int
-antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
+antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 16) raw
 
 uniformForPolicy :
   Int -> Int -> Nat -> Nat -> Nat -> Int
