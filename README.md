@@ -61,7 +61,7 @@ The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_
 
     delta_t = reward_t + gamma * V(s_(t+1)) - V(s_t)
 
-The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, or \(R>-1\) precondition in the actor-critic transition.
+The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, q-Munchausen shaping term, or \(R>-1\) precondition in the actor-critic transition.
 
 The actor uses the negative Fenchel–Young loss for the sparsemax distribution and a one-hot sampled target:
 
@@ -130,7 +130,7 @@ The order is significant: Algorithm 2 applies the previously available displacem
 
     η_t = sqrt(2) * D∞ / sqrt(((t - 1) mod N) + 1)
 
-The default block length is `N=128`. After each block, the learner accumulates the N trajectory weights in arbitrary-precision `Integer` sums and forms the block mean. Reservoir sampling selects uniformly among completed block means; `modelSelectedWeights` exposes that selected output separately from the live trajectory weights. The averages are outputs only; they are not fed back into the next trajectory point. The 32-bit Philox uniform grid makes the exponential and reservoir draws finite-grid approximations.
+The default block length is `N=128`. After each block, the learner accumulates the N trajectory weights in arbitrary-precision `Integer` sums and forms the block mean. Reservoir sampling selects uniformly among completed block means; `modelSelectedWeights` exposes that selected output separately from the live trajectory weights and remains empty until the first block completes. The averages are outputs only; they are not fed back into the next trajectory point. The 32-bit Philox uniform grid makes the exponential and reservoir draws finite-grid approximations.
 
 Decoupled weight decay remains a separate multiplicative retention factor. It is not added to the stochastic gradient or displacement. The Q32.32 update computes `ρ_t = 1 - η_t*l2Decay` in an arbitrary-precision `Integer` numerator, then combines `ρ_t*θ_t + s_(t+1)*Δ_(t+1)` and rounds once at the final quotient. The decoupled weight-decay default remains `l2Decay=0.0001`; it is distinct from the actor/critic trace decays `lambda_actor=lambda_critic=0.9`.
 
