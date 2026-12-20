@@ -399,7 +399,7 @@ fixedSqrtRatio numerator denominator =
 
 {-
   Lorentzian/Cayley hyperbolic kernels, Q32.32 throughout:
-    tanh(z) = z / (1 + z²/(3 + z²/(5 + 4z²/(7 + 9z²/(9 + ...))))).
+    tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + z²/(9 + ...))))).
   Here q = z² is the quadrance. The Cayley exponential is
     exp(x/512) = (1 + tanh(x/1024)) / (1 - tanh(x/1024)).
   Nine squarings recover exp(x). Integer products/divisions are widened
@@ -1691,7 +1691,8 @@ champHyper = MkHyper (fixedRatio 995 1000)
 {-
   Machine Int is used for signed keys/seeds. Nat carries nonnegative counters,
   lengths and action indices. Continuous model quantities use Q32.32 Prelude Int.
-  Q32.32 uses Integer intermediates and native wrapping Int results.
+  Every transcendental kernel remains Q32.32 Int; Integer is used only for
+  wide intermediates and endpoint-safe narrowing.
 -}
 
 {-
@@ -4194,7 +4195,7 @@ updateTrueOnlineActorCriticTransition :
   List Int -> List Int -> List ParamState -> List ParamState
 updateTrueOnlineActorCriticTransition
   (MkHyper gamma actorLambda criticLambda _ learningRate
-    displacementRadius l2Decay _ blockLength)
+    displacementRadius _ _ blockLength)
   optimizerStep key0 key1 episode stepIndex site
   reward actorValue actorOld criticValue criticOld nextValue
   actorGradient criticGradient params =
