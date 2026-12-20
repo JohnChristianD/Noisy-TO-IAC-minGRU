@@ -161,17 +161,17 @@ jobs:
           source = path.read_text()
           needle = "\\n  macro\\n    deriveBend : Term -> TC ⊤"
           probes = """\\n  hiddenDoubleProbe : Double
-          hiddenDoubleProbe = 0.0
+            hiddenDoubleProbe = 0.0
 
-          hiddenFloatingProbe : Floating Int
-          hiddenExpProbe : Int -> Int
-          hiddenExpProbe x = exp x
-          hiddenPrimitiveProbe : Int -> Int
-          hiddenPrimitiveProbe x = primFloatLog x
+            hiddenFloatingProbe : Floating Int
+            hiddenExpProbe : Int -> Int
+            hiddenExpProbe x = exp x
+            hiddenPrimitiveProbe : Int -> Int
+            hiddenPrimitiveProbe x = primFloatLog x
 
-          hiddenQualifiedDoubleProbe : Haskell.Prelude.Double
-          hiddenQualifiedPrimitiveProbe : Int -> Int
-          hiddenQualifiedPrimitiveProbe x = Haskell.Prelude.primFloatLog x
+            hiddenQualifiedDoubleProbe : Haskell.Prelude.Double
+            hiddenQualifiedPrimitiveProbe : Int -> Int
+            hiddenQualifiedPrimitiveProbe x = Haskell.Prelude.primFloatLog x
           """
           if source.count(needle) != 1:
               raise SystemExit("Expected unique deriveBend macro boundary; refusing API probe")
