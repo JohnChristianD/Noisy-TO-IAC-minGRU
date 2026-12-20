@@ -159,8 +159,8 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\\n  macro\\n    deriveBend : Term -> TC ⊤"
-          probes = """\\n  hiddenDoubleProbe : Double
+          needle = "\n  macro\n    deriveBend : Term -> TC ⊤"
+          probes = """\n  hiddenDoubleProbe : Double
             hiddenDoubleProbe = 0.0
 
             hiddenFloatingProbe : Floating Int
