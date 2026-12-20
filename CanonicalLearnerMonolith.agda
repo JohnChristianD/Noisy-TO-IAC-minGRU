@@ -592,10 +592,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedDiv #-}
 {-# COMPILE AGDA2HS fixedAdd #-}
 {-# COMPILE AGDA2HS fixedSub #-}
-{-# COMPILE AGDA2HS fixedSqrt #-}
-{-# COMPILE AGDA2HS fixedSqrtRatio #-}
-{-# COMPILE AGDA2HS fixedExp #-}
-{-# COMPILE AGDA2HS fixedLog1pFallback #-}
 {-# COMPILE AGDA2HS fixedLog #-}
 
 
@@ -2579,10 +2575,11 @@ optimizerNoiseStream key0 key1 episode stepIndex site count =
 -}
 
 {-
-  Algebraic decoupled-L2 fusion:
-    θ - η·sign - η·λ·θ = (1 - η·λ)·θ - η·sign.
-  Compute the shared retention coefficient once; each coordinate then
-  performs only the retention multiply and displacement subtraction.
+  Algorithm 2 uses a bounded displacement and a shared exponential scale.
+  Decoupled L2 remains a separate retention factor:
+    θ_next = (1 - η·λ)·θ + s·Δ_next.
+  Compute the retention numerator once per transition; coordinate updates
+  then use wide Integer arithmetic and one final quotient.
 -}
 {- Algorithm 2 schedule: eta_0 = 0, then sqrt(2) D∞ / sqrt(phase). -}
 stoSignEta : Int -> Nat -> Nat -> Int
