@@ -10,9 +10,8 @@ The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts
 
 - `Haskell.Prelude.Int`: native signed machine `Int`; Q32.32 learner values and raw signed Philox key words.
 - `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
-- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division and fused L₂ numerators.
+- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, endpoint checks, decoupled L₂ fusion, and optimizer block sums.
 - `Haskell.Prelude.Bool`: flags and masks.
-- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, endpoint checks, and block sums. All stored numeric values and all transcendental approximation steps remain Q32.32 `Int`.
 
 For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Square roots use bounded integer bisection on the appropriately scaled quadrance; negative inputs map to zero. The ratio form computes the scaled quotient before taking its integer root. No floating-point square-root adapter remains.
 
