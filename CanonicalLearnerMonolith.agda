@@ -562,7 +562,7 @@ fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
         retentionNumerator * toInteger weight - signedStep
   in PublicHaskellPrelude.fromInteger (quot numerator fixedScaleSquared)
 
-fixedL2DisplacementUpdate : Integer -> Int -> Int -> Int
+fixedL2DisplacementUpdate : Integer -> Int -> Int -> Int -> Int
 fixedL2DisplacementUpdate retentionNumerator scale displacement weight =
   let numerator =
         retentionNumerator * toInteger weight +
