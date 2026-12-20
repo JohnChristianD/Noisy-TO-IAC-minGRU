@@ -71,9 +71,9 @@ module Refl = Agda.Builtin.Reflection
 
 {-
   Directly used non-Prelude libraries retain explicit public module aliases.
-  Haskell.Prelude is the deliberate exception: its Double/Float, Fractional,
-  Floating, RealFrac and RealFloat surface is excluded by the import above,
-  and no unrestricted qualified alias is exported.
+  Haskell.Prelude is the deliberate exception: its non-integer scalar
+  representation, primitives, classes and class instances are excluded by
+  the import above, and no unrestricted qualified alias is exported.
 -}
 module PublicAgdaPrimitive = Agda.Primitive
 module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
