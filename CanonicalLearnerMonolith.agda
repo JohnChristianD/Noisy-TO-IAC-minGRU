@@ -234,9 +234,9 @@ natRange (suc count) =
 fixedScale : Integer
 fixedScale = 4294967296
 
--- Q48 ln(2) compensation for the quadrance-based logarithm.
-fixedLn2Scale48 : Integer
-fixedLn2Scale48 = 195103586505167
+-- ln(2), rounded once into the learner's Q32.32 Int format.
+fixedLn2 : Int
+fixedLn2 = 2977044472
 
 -- Agda's shift specifications use powers of two; extraction keeps the
 -- existing native Haskell shift definitions below.
@@ -307,9 +307,6 @@ shiftRightInt value amount =
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
 
-fixedScaleCubed : Integer
-fixedScaleCubed = fixedScaleSquared * fixedScale
-
 fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
@@ -341,6 +338,17 @@ fixedAdd left right = left + right
 
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
+
+fixedMulSaturating : Int -> Int -> Int
+fixedMulSaturating left right =
+  let result = quot (toInteger left * toInteger right) fixedScale
+  in if result > fixedMaxInteger
+     then Haskell.Prelude.fromInteger fixedMaxInteger
+     else if result < fixedMinInteger
+          then Haskell.Prelude.fromInteger fixedMinInteger
+          else Haskell.Prelude.fromInteger result
+
+{-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {- 
   Integer square root by bounded monotone bisection over a 64-step
@@ -389,47 +397,35 @@ fixedSqrtRatio numerator denominator =
         (quot (toInteger numerator * fixedScaleSquared)
           (toInteger denominator)))
 
-{- 
-  Hyperbolic continued fraction evaluated in Q96.96 intermediates:
-    tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + ...)))).
-  The argument is reduced by 128, then six Cayley double-angle steps
-  reconstruct tanh(x/2). The extra guard bits control cancellation in
-  1 - tanh(x/2) when reconstructing exp near the Int upper endpoint.
+{-
+  Lorentzian/Cayley hyperbolic kernels, Q32.32 throughout:
+    tanh(z) = z / (1 + z²/(3 + z²/(5 + 4z²/(7 + 9z²/(9 + ...))))).
+  Here q = z² is the quadrance. The Cayley exponential is
+    exp(x/512) = (1 + tanh(x/1024)) / (1 - tanh(x/1024)).
+  Nine squarings recover exp(x). Integer products/divisions are widened
+  to Integer by fixedMul/fixedDiv, then rounded back to Q32.32 Int.
 -}
-fixedTanhCayleyTwiceAngleQ96 : Integer -> Integer
-fixedTanhCayleyTwiceAngleQ96 value =
-  let quadrance = quot (value * value) fixedScaleCubed
-  in quot (2 * value * fixedScaleCubed)
-       (fixedScaleCubed + quadrance)
-
-fixedTanhQ96 : Int -> Integer
-fixedTanhQ96 value =
-  let z = quot (toInteger value * fixedScaleSquared) 128
-      q = quot (z * z) fixedScaleCubed
-      d17 = 17 * fixedScaleCubed
-      d15 = 15 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d17
-      d13 = 13 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d15
-      d11 = 11 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d13
-      d9 = 9 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d11
-      d7 = 7 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d9
-      d5 = 5 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d7
-      d3 = 3 * fixedScaleCubed +
-        quot (q * fixedScaleCubed) d5
-      d1 = fixedScaleCubed +
-        quot (q * fixedScaleCubed) d3
-      t0 = quot (z * fixedScaleCubed) d1
-      t1 = fixedTanhCayleyTwiceAngleQ96 t0
-      t2 = fixedTanhCayleyTwiceAngleQ96 t1
-      t3 = fixedTanhCayleyTwiceAngleQ96 t2
-      t4 = fixedTanhCayleyTwiceAngleQ96 t3
-      t5 = fixedTanhCayleyTwiceAngleQ96 t4
-  in fixedTanhCayleyTwiceAngleQ96 t5
+fixedTanhQ32 : Int -> Int
+fixedTanhQ32 value =
+  let z = fixedDiv value (fixedRatio 1024 1)
+      quadrance = fixedMul z z
+      d17 = fixedRatio 17 1
+      d15 = fixedAdd (fixedRatio 15 1)
+        (fixedDiv (fixedMul (fixedRatio 49 1) quadrance) d17)
+      d13 = fixedAdd (fixedRatio 13 1)
+        (fixedDiv (fixedMul (fixedRatio 36 1) quadrance) d15)
+      d11 = fixedAdd (fixedRatio 11 1)
+        (fixedDiv (fixedMul (fixedRatio 25 1) quadrance) d13)
+      d9 = fixedAdd (fixedRatio 9 1)
+        (fixedDiv (fixedMul (fixedRatio 16 1) quadrance) d11)
+      d7 = fixedAdd (fixedRatio 7 1)
+        (fixedDiv (fixedMul (fixedRatio 9 1) quadrance) d9)
+      d5 = fixedAdd (fixedRatio 5 1)
+        (fixedDiv (fixedMul (fixedRatio 4 1) quadrance) d7)
+      d3 = fixedAdd (fixedRatio 3 1)
+        (fixedDiv quadrance d5)
+      d1 = fixedAdd fixedOne (fixedDiv quadrance d3)
+  in fixedDiv z d1
 
 fixedExp : Int -> Int
 fixedExp value =
@@ -437,53 +433,53 @@ fixedExp value =
   else if value >= fixedRatio 22 1
        then Haskell.Prelude.fromInteger fixedMaxInteger
   else
-    let tangent = fixedTanhQ96 value
-        denominator = fixedScaleCubed - tangent
-        resultQ96 =
-          if denominator <= 0 then fixedMaxInteger * fixedScaleSquared
-          else quot ((fixedScaleCubed + tangent) * fixedScaleCubed)
-                 denominator
-        resultQ32 = quot resultQ96 fixedScaleSquared
-    in if resultQ32 > fixedMaxInteger
-       then Haskell.Prelude.fromInteger fixedMaxInteger
-       else Haskell.Prelude.fromInteger resultQ32
+    let tangent = fixedTanhQ32 value
+        cayley = fixedDiv
+          (fixedAdd fixedOne tangent)
+          (fixedSub fixedOne tangent)
+        square1 = fixedMulSaturating cayley cayley
+        square2 = fixedMulSaturating square1 square1
+        square3 = fixedMulSaturating square2 square2
+        square4 = fixedMulSaturating square3 square3
+        square5 = fixedMulSaturating square4 square4
+        square6 = fixedMulSaturating square5 square5
+        square7 = fixedMulSaturating square6 square6
+        square8 = fixedMulSaturating square7 square7
+    in fixedMulSaturating square8 square8
 
-{- 
-  Cayley-normalized logarithm kernel. For |y| <= 1/3, Gauss' continued
-  fraction for atanh converges rapidly. Eight levels leave analytic
-  truncation error below 0.00004 Q32.32 ulp before fixed-point rounding.
-  Q64.64 intermediates keep recurrence-rounding error negligible.
+{-
+  Cayley-normalized logarithm kernel. For |y| <= 1/3, Gauss' atanh
+  continued fraction has analytic truncation error below 0.00004 raw
+  Q32.32 units at eight levels. Every recurrence and result remains Q32.32;
+  fixedMul/fixedDiv use Integer intermediates, then round once per operation.
 -}
 fixedAtanhQ32 : Int -> Int
 fixedAtanhQ32 value =
-  let q = toInteger value * toInteger value
-      d17 = 17 * fixedScaleSquared
-      d15 = 15 * fixedScaleSquared -
-        quot (64 * q * fixedScaleSquared) d17
-      d13 = 13 * fixedScaleSquared -
-        quot (49 * q * fixedScaleSquared) d15
-      d11 = 11 * fixedScaleSquared -
-        quot (36 * q * fixedScaleSquared) d13
-      d9 = 9 * fixedScaleSquared -
-        quot (25 * q * fixedScaleSquared) d11
-      d7 = 7 * fixedScaleSquared -
-        quot (16 * q * fixedScaleSquared) d9
-      d5 = 5 * fixedScaleSquared -
-        quot (9 * q * fixedScaleSquared) d7
-      d3 = 3 * fixedScaleSquared -
-        quot (4 * q * fixedScaleSquared) d5
-      d1 = fixedScaleSquared -
-        quot (q * fixedScaleSquared) d3
-  in Haskell.Prelude.fromInteger
-       (quot (toInteger value * fixedScaleSquared) d1)
+  let quadrance = fixedMul value value
+      d17 = fixedRatio 17 1
+      d15 = fixedSub (fixedRatio 15 1)
+        (fixedDiv (fixedMul (fixedRatio 64 1) quadrance) d17)
+      d13 = fixedSub (fixedRatio 13 1)
+        (fixedDiv (fixedMul (fixedRatio 49 1) quadrance) d15)
+      d11 = fixedSub (fixedRatio 11 1)
+        (fixedDiv (fixedMul (fixedRatio 36 1) quadrance) d13)
+      d9 = fixedSub (fixedRatio 9 1)
+        (fixedDiv (fixedMul (fixedRatio 25 1) quadrance) d11)
+      d7 = fixedSub (fixedRatio 7 1)
+        (fixedDiv (fixedMul (fixedRatio 16 1) quadrance) d9)
+      d5 = fixedSub (fixedRatio 5 1)
+        (fixedDiv (fixedMul (fixedRatio 9 1) quadrance) d7)
+      d3 = fixedSub (fixedRatio 3 1)
+        (fixedDiv (fixedMul (fixedRatio 4 1) quadrance) d5)
+      d1 = fixedSub fixedOne (fixedDiv quadrance d3)
+  in fixedDiv value d1
 
 {-# COMPILE AGDA2HS fixedIntegerSqrtSearch #-}
 {-# COMPILE AGDA2HS fixedIntegerSqrt #-}
 {-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
-{-# COMPILE AGDA2HS fixedTanhCayleyTwiceAngleQ96 #-}
-{-# COMPILE AGDA2HS fixedTanhQ96 #-}
+{-# COMPILE AGDA2HS fixedTanhQ32 #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
 
@@ -500,7 +496,7 @@ fixedLogPositive value =
       atanhValue = fixedAtanhQ32 transformed
       logMantissa = fixedAdd atanhValue atanhValue
       logScale = Haskell.Prelude.fromInteger
-        (quot (toInteger exponent * fixedLn2Scale48) 65536)
+        (toInteger exponent * toInteger fixedLn2)
   in fixedAdd logMantissa logScale
 
 {-# COMPILE AGDA2HS fixedLogPositive #-}
@@ -580,9 +576,8 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
 
 {-# COMPILE AGDA2HS fixedScale #-}
-{-# COMPILE AGDA2HS fixedLn2Scale48 #-}
+{-# COMPILE AGDA2HS fixedLn2 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
-{-# COMPILE AGDA2HS fixedScaleCubed #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
 {-# COMPILE AGDA2HS fixedZero #-}
@@ -2125,7 +2120,7 @@ stoSignBlockAverage blockLength (sum ∷ sums) =
 
 stoSignReservoirReplace : Int -> Nat -> Bool
 stoSignReservoirReplace uniform completedBlocks =
-  fixedMul uniform (natToFixed completedBlocks) < fixedOne
+  toInteger uniform * toInteger completedBlocks < fixedScale
 
 stoSignAdvanceState :
   Nat -> Int -> List ParamState -> StoSignState -> StoSignState
@@ -2611,14 +2606,37 @@ stoSignReservoirUniform key0 key1 episode stepIndex site =
 
 {-# COMPILE AGDA2HS stoSignReservoirUniform #-}
 
+stoSignApplyTrajectory :
+  Integer -> Int -> List ParamState -> List ParamState
+stoSignApplyTrajectory _ _ [] = []
+stoSignApplyTrajectory retention scale (p ∷ ps) =
+  withParamOptimizer p
+    (λ weight actorTrace criticTrace envelope displacement ->
+      MkParam (fixedL2DisplacementUpdate retention scale displacement weight)
+        actorTrace criticTrace envelope displacement ∷
+      stoSignApplyTrajectory retention scale ps)
+
+{-# COMPILE AGDA2HS stoSignApplyTrajectory #-}
+
+stoSignTrajectoryWeights :
+  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
+  StoSignState -> List ParamState -> List ParamState
+stoSignTrajectoryWeights h key0 key1 episode stepIndex site state params =
+  withHyper h
+    (λ _ _ _ _ _ radius l2Decay _ blockLength ->
+      let eta = stoSignEta radius blockLength (stoSignStepCount state)
+          scale = stoSignExponentialScale key0 key1 episode stepIndex site
+      in stoSignApplyTrajectory
+           (fixedL2RetentionNumerator eta l2Decay) scale params)
+
+{-# COMPILE AGDA2HS stoSignTrajectoryWeights #-}
+
 stoSignUpdateStream :
-  Nat -> Int -> Int -> Int -> Integer ->
-  List ParamState -> List Int -> List Int -> List ParamState
-stoSignUpdateStream _ _ _ _ _ [] _ _ = []
-stoSignUpdateStream _ _ _ _ _ (_ ∷ _) [] _ = []
-stoSignUpdateStream _ _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-stoSignUpdateStream stepCount radius eta exponentialScale l2Retention
-  (p ∷ ps) (gradient ∷ gradients) (noise ∷ noises) =
+  Int -> Int -> List ParamState -> List Int -> List Int -> List ParamState
+stoSignUpdateStream _ _ [] _ _ = []
+stoSignUpdateStream _ _ (_ ∷ _) [] _ = []
+stoSignUpdateStream _ _ (_ ∷ _) (_ ∷ _) [] = []
+stoSignUpdateStream radius eta (p ∷ ps) (gradient ∷ gradients) (noise ∷ noises) =
   withParamOptimizer p
     (λ weight actorTrace criticTrace oldEnvelope oldDisplacement ->
       let envelope = maxFixed oldEnvelope (absAff gradient)
@@ -2631,12 +2649,8 @@ stoSignUpdateStream stepCount radius eta exponentialScale l2Retention
             (fixedMul eta stochasticSign)
           boundedDisplacement =
             maxFixed (fixedSub fixedZero radius) (minFixed radius displacement)
-          nextWeight = fixedL2DisplacementUpdate
-            l2Retention exponentialScale boundedDisplacement weight
-      in MkParam nextWeight actorTrace criticTrace envelope
-           boundedDisplacement ∷
-         stoSignUpdateStream stepCount radius eta exponentialScale
-           l2Retention ps gradients noises)
+      in MkParam weight actorTrace criticTrace envelope boundedDisplacement ∷
+         stoSignUpdateStream radius eta ps gradients noises)
 
 antitheticUnitFixed : Int -> Int
 antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
@@ -4211,14 +4225,10 @@ updateTrueOnlineActorCriticTransition
       lossGradient = trueOnlineActorCriticLossGradient
         delta actorDifference criticDifference
         tracesNext actorGradient criticGradient
-      eta = stoSignEta displacementRadius blockLength optimizerStep
-      exponentialScale =
-        stoSignExponentialScale key0 key1 episode stepIndex site
+      etaNext = stoSignEta displacementRadius blockLength (suc optimizerStep)
       optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
         (site + 17) (listLengthNat params)
-  in stoSignUpdateStream optimizerStep displacementRadius eta
-       exponentialScale
-       (fixedL2RetentionNumerator eta l2Decay)
+  in stoSignUpdateStream displacementRadius etaNext
        tracesNext lossGradient optimizerNoise
 
 {-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
@@ -4331,8 +4341,13 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
         then stoSignAdvanceState blockLength reservoirUniform paramsNext
                optimizerState
         else optimizerState
+      paramsAtNext =
+        if hasPending
+        then stoSignTrajectoryWeights h key0 key1 episode stepIndex
+               (noiseSite + 2) optimizerStateNext paramsNext
+        else paramsNext
       scores =
-        minGruSequenceQValues paramsNext shape historyNow zero
+        minGruSequenceQValues paramsAtNext shape historyNow zero
           (networkActionCount shape)
       probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
@@ -4340,11 +4355,14 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
   in withSparseAction sampled (λ action _ _ ->
        let actorOldNext =
              if hasPending
-             then fenchelYoungActorUtility tau scoresBefore probabilitiesBefore action
+             then fenchelYoungActorUtility tau scores probabilities action
              else fixedZero
-           criticOldNext = if hasPending then criticValueBefore else fixedZero
+           criticOldNext =
+             if hasPending
+             then minGruSequenceCriticValue paramsAtNext shape historyNow
+             else fixedZero
        in ModelStepReady
-            (MkModel shape paramsNext historyNow actorOldNext criticOldNext
+            (MkModel shape paramsAtNext historyNow actorOldNext criticOldNext
               True action optimizerStateNext))
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
@@ -4357,10 +4375,15 @@ stepModelNonterminalAfterModel :
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
   observation reward optimizerState shape params history actorOld criticOld
   hasPending previousAction =
-  withHyper h (λ _ _ _ tau _ _ _ _ blockLength ->
+  let paramsAtCurrent =
+        if hasPending
+        then params
+        else stoSignTrajectoryWeights h key0 key1 episode stepIndex noiseSite
+               optimizerState params
+  in withHyper h (λ _ _ _ tau _ _ _ _ blockLength ->
     stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward optimizerState shape params history actorOld criticOld
-      hasPending previousAction tau blockLength)
+      observation reward optimizerState shape paramsAtCurrent history
+      actorOld criticOld hasPending previousAction tau blockLength)
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
