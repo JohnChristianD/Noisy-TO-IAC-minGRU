@@ -16,38 +16,7 @@ open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
--- INTEGER_ONLY_PRELUDE_HIDING_BEGIN
-import Haskell.Prelude as PublicHaskellPrelude hiding
-    ( Double
-    ; iNumberDouble; iNegativeDouble
-    ; primFloatInequality; primFloatEquality; primFloatLess
-    ; primFloatIsInfinite; primFloatIsNaN; primFloatIsNegativeZero
-    ; primFloatIsSafeInteger; primFloatToWord64; primNatToFloat
-    ; primIntToFloat; primFloatRound; primFloatFloor; primFloatCeiling
-    ; primFloatToRatio; primRatioToFloat; primFloatDecode; primFloatEncode
-    ; primShowFloat; primFloatPlus; primFloatMinus; primFloatTimes
-    ; primFloatDiv; primFloatPow; primFloatNegate; primFloatSqrt
-    ; primFloatExp; primFloatLog; primFloatSin; primFloatCos
-    ; primFloatTan; primFloatASin; primFloatACos; primFloatATan
-    ; primFloatATan2; primFloatSinh; primFloatCosh; primFloatTanh
-    ; primFloatASinh; primFloatACosh; primFloatATanh
-    ; primFloatNumericalEquality; primFloatNumericalLess
-    ; primRound; primFloor; primCeiling; primExp; primLog; primSin
-    ; primCos; primTan; primASin; primACos; primATan; primATan2
-    ; iNumDouble; iEqDouble; iOrdFromLessThanDouble; iOrdDouble
-    ; iShow₂Double; iShowDouble
-    ; iFractionalDouble
-    ; Floating; pi; exp; log; sqrt; _**_; logBase; sin; cos; tan
-    ; asin; acos; atan; sinh; cosh; tanh; asinh; acosh; atanh
-    ; iFloatingDouble
-    ; iRealFracDouble
-    ; RealFloat; floatRadix; floatDigits; floatRange; decodeFloat
-    ; encodeFloat; exponent; significand; scaleFloat; isNaN
-    ; isInfinite; isDenormalized; isNegativeZero; isIEEE; atan2
-    ; iRealFloatDouble; iRealDouble
-    )
--- INTEGER_ONLY_PRELUDE_HIDING_END
-open PublicHaskellPrelude public
+open import Haskell.Prelude public hiding (Double)
 open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
 
@@ -70,12 +39,6 @@ open import Agda.Builtin.Reflection public
     )
 module Refl = Agda.Builtin.Reflection
 
-{-
-  Directly used non-Prelude libraries retain explicit public module aliases.
-  Haskell.Prelude is the deliberate exception: its non-integer scalar
-  representation, primitives, classes and class instances are excluded by
-  the import above, and no unrestricted qualified alias is exported.
--}
 module PublicAgdaPrimitive = Agda.Primitive
 module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
@@ -279,7 +242,7 @@ integerPowerOfTwo (suc exponent) =
 
 -- Exact bit length for positive signed Int. Each stage tests one power-of-two
 -- boundary and, when crossed, reduces by a constant power-of-two quotient.
--- PublicHaskellPrelude.Integral supplies the native Int quot operation.
+-- Haskell.Prelude.Integral supplies the native Int quot operation.
 intBitLength2 : Int -> Int
 intBitLength2 value =
   if value < 4
@@ -324,14 +287,14 @@ intBitLength value =
 -- Shift amounts at all learner call sites are nonnegative and below 64.
 shiftLeftInt : Int -> Int -> Int
 shiftLeftInt value amount =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
 
 {-# COMPILE AGDA2HS shiftLeftInt existing #-}
 
 shiftRightInt : Int -> Int -> Int
 shiftRightInt value amount =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
 
 {-# COMPILE AGDA2HS shiftRightInt existing #-}
@@ -353,7 +316,7 @@ fixedOne = 68719476736
 
 fixedDiv : Int -> Int -> Int
 fixedDiv numerator denominator =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (quot (toInteger numerator * fixedScale)
           (toInteger denominator))
 
@@ -362,7 +325,7 @@ fixedRatio = fixedDiv
 
 fixedMul : Int -> Int -> Int
 fixedMul left right =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (quot (toInteger left * toInteger right) fixedScale)
 
 fixedAdd : Int -> Int -> Int
@@ -375,10 +338,10 @@ fixedMulSaturating : Int -> Int -> Int
 fixedMulSaturating left right =
   let result = quot (toInteger left * toInteger right) fixedScale
   in if result > fixedMaxInteger
-     then PublicHaskellPrelude.fromInteger fixedMaxInteger
+     then Haskell.Prelude.fromInteger fixedMaxInteger
      else if result < fixedMinInteger
-          then PublicHaskellPrelude.fromInteger fixedMinInteger
-          else PublicHaskellPrelude.fromInteger result
+          then Haskell.Prelude.fromInteger fixedMinInteger
+          else Haskell.Prelude.fromInteger result
 
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
@@ -417,9 +380,9 @@ fixedCayleyExponentialBase tangent =
       raw = if quadrance <= 0 then fixedMaxInteger
             else quot (timeLike * timeLike * fixedScale) quadrance
   in if raw > fixedMaxInteger
-     then PublicHaskellPrelude.fromInteger fixedMaxInteger
+     then Haskell.Prelude.fromInteger fixedMaxInteger
      else if raw < 0 then fixedZero
-          else PublicHaskellPrelude.fromInteger raw
+          else Haskell.Prelude.fromInteger raw
 
 {-# COMPILE AGDA2HS fixedLorentzianQuadrance #-}
 {-# COMPILE AGDA2HS fixedCayleyExponentialBase #-}
@@ -428,7 +391,7 @@ fixedExp : Int -> Int
 fixedExp value =
   if value <= fixedRatio (0 - 26) 1 then fixedZero
   else if value >= fixedRatio 19 1
-       then PublicHaskellPrelude.fromInteger fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
   else
     let tangent = fixedTanhCayley value
         cayley = fixedCayleyExponentialBase tangent
@@ -492,7 +455,7 @@ fixedLogPositive value =
           (fixedAdd normalized fixedOne)
       atanhValue = fixedAtanhClenshaw transformed
       logMantissa = fixedAdd atanhValue atanhValue
-      logScale = PublicHaskellPrelude.fromInteger
+      logScale = Haskell.Prelude.fromInteger
         (toInteger exponent * toInteger fixedLn2)
   in fixedAdd logMantissa logScale
 
@@ -501,7 +464,7 @@ fixedLogPositive value =
 fixedLog : Int -> Int
 fixedLog value =
   if value <= fixedZero
-  then PublicHaskellPrelude.fromInteger fixedMinInteger
+  then Haskell.Prelude.fromInteger fixedMinInteger
   else fixedLogPositive value
 
 fixedSqrtRatio : Int -> Int -> Int
@@ -523,11 +486,11 @@ fixedLog1pCayley : Int -> Int
 fixedLog1pCayley value =
   let argument = fixedScale + toInteger value
   in if argument <= 0
-     then PublicHaskellPrelude.fromInteger fixedMinInteger
+     then Haskell.Prelude.fromInteger fixedMinInteger
      else if argument > fixedMaxInteger
           then fixedLogPositive
-                 (PublicHaskellPrelude.fromInteger fixedMaxInteger)
-          else fixedLogPositive (PublicHaskellPrelude.fromInteger argument)
+                 (Haskell.Prelude.fromInteger fixedMaxInteger)
+          else fixedLogPositive (Haskell.Prelude.fromInteger argument)
 
 fixedLog1pFallback : Int -> Int
 fixedLog1pFallback value = fixedLog1pCayley value
@@ -561,14 +524,14 @@ fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
         else 0
       numerator =
         retentionNumerator * toInteger weight - signedStep
-  in PublicHaskellPrelude.fromInteger (quot numerator fixedScaleSquared)
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
 
 fixedL2DisplacementUpdate : Integer -> Int -> Int -> Int -> Int
 fixedL2DisplacementUpdate retentionNumerator scale displacement weight =
   let numerator =
         retentionNumerator * toInteger weight +
         toInteger scale * toInteger displacement
-  in PublicHaskellPrelude.fromInteger (quot numerator fixedScaleSquared)
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
 
 {-# COMPILE AGDA2HS fixedL2DisplacementUpdate #-}
 
@@ -1518,8 +1481,8 @@ shiftRightInt value amount = value `shiftR` amount
 
 word32 : Nat -> Word
 word32 value =
-  PublicHaskellPrelude.integerToWord
-    (PublicHaskellPrelude.Integer.pos (mod value 4294967296))
+  Haskell.Prelude.integerToWord
+    (Haskell.Prelude.Integer.pos (mod value 4294967296))
 
 {-
   Every call site supplies a Philox 32-bit lane, so this conversion
@@ -1528,7 +1491,7 @@ word32 value =
 word32Nat : Word -> Nat
 word32Nat value =
   unsafeIntToNat
-    (PublicHaskellPrelude.fromInteger (PublicHaskellPrelude.wordToInteger value))
+    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
 {-# COMPILE AGDA2HS word32Nat existing #-}
 
@@ -1640,7 +1603,7 @@ intToWord32 value = word32 (unsafeIntToNat value)
 
 philoxWord32ToInt : Word -> Int
 philoxWord32ToInt value =
-  PublicHaskellPrelude.fromInteger (toInteger (word32Nat value))
+  Haskell.Prelude.fromInteger (toInteger (word32Nat value))
 
 philoxWordsToInt :
   Word × (Word × (Word × Word)) ->
@@ -1723,17 +1686,17 @@ champHyper = MkHyper (fixedRatio 995 1000)
 -}
 natToFixed : Nat -> Int
 natToFixed value =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (toInteger value * fixedScale)
 {-# COMPILE AGDA2HS natToFixed #-}
 
 philoxWord32UnitFixed : Word -> Int
 philoxWord32UnitFixed value =
-  PublicHaskellPrelude.fromInteger (16 * toInteger (word32Nat value))
+  Haskell.Prelude.fromInteger (16 * toInteger (word32Nat value))
 
 philoxWord32CenteredFixed : Word -> Int
 philoxWord32CenteredFixed value =
-  PublicHaskellPrelude.fromInteger
+  Haskell.Prelude.fromInteger
     (16 * (2 * toInteger (word32Nat value) - 4294967296))
 
 antitheticCenteredFixed : Int -> Int
@@ -2123,7 +2086,7 @@ stoSignBlockAverage : Nat -> List Integer -> List Int
 stoSignBlockAverage _ [] = []
 stoSignBlockAverage blockLength (sum ∷ sums) =
   let divisor = if blockLength == zero then 1 else toInteger blockLength
-  in PublicHaskellPrelude.fromInteger (quot sum divisor) ∷
+  in Haskell.Prelude.fromInteger (quot sum divisor) ∷
        stoSignBlockAverage blockLength sums
 
 stoSignReservoirReplace : Int -> Nat -> Bool
@@ -3817,7 +3780,7 @@ sparseMaskKeepResult SparseMaskUnavailable = SparseMaskUnavailable
 
 integerToFixed : Integer -> Int
 integerToFixed value =
-  PublicHaskellPrelude.fromInteger (value * fixedScale)
+  Haskell.Prelude.fromInteger (value * fixedScale)
 
 {-# COMPILE AGDA2HS integerToFixed #-}
 
@@ -4536,30 +4499,30 @@ learnerBendManifest = record
       ∷ quote pufferEncoderCotangents
       ∷ []
   ; trustedAxioms =
-      quote PublicHaskellPrelude.integerToWord
+      quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
       ∷ []
   ; trustedPrimitives =
-      quote PublicHaskellPrelude.Num._+_
-      ∷ quote PublicHaskellPrelude.Num._-_
-      ∷ quote PublicHaskellPrelude.Num._*_
-      ∷ quote PublicHaskellPrelude.Eq._==_
-      ∷ quote PublicHaskellPrelude.Ord._<_
-      ∷ quote PublicHaskellPrelude.Ord._>_
-      ∷ quote PublicHaskellPrelude.Ord._<=_
-       ∷ quote PublicHaskellPrelude.Integral.quot
-       ∷ quote PublicHaskellPrelude.Integral.div
-       ∷ quote PublicHaskellPrelude.Integral.mod
-       ∷ quote PublicHaskellPrelude.Integral.divMod
-       ∷ quote PublicHaskellPrelude.Integral.toInteger
+      quote Haskell.Prelude.Num._+_
+      ∷ quote Haskell.Prelude.Num._-_
+      ∷ quote Haskell.Prelude.Num._*_
+      ∷ quote Haskell.Prelude.Eq._==_
+      ∷ quote Haskell.Prelude.Ord._<_
+      ∷ quote Haskell.Prelude.Ord._>_
+      ∷ quote Haskell.Prelude.Ord._<=_
+       ∷ quote Haskell.Prelude.Integral.quot
+       ∷ quote Haskell.Prelude.Integral.div
+       ∷ quote Haskell.Prelude.Integral.mod
+       ∷ quote Haskell.Prelude.Integral.divMod
+       ∷ quote Haskell.Prelude.Integral.toInteger
        ∷ quote if_then_else_
-       ∷ quote PublicHaskellPrelude.Number.fromNat
-      ∷ quote PublicHaskellPrelude.Num.fromInteger
+       ∷ quote Haskell.Prelude.Number.fromNat
+      ∷ quote Haskell.Prelude.Num.fromInteger
        -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
       ∷ quote shiftLeftInt
       ∷ quote shiftRightInt
       ∷ quote xorWord32
-      ∷ quote PublicHaskellPrelude.wordToInteger
+      ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
@@ -4570,21 +4533,21 @@ learnerBendManifest = record
       -- Native Haskell numeric class interfaces: Type₁ dictionary
       -- metadata, not learner runtime records eligible for the Set₀ Data audit.
       quote Num
-      ∷ quote PublicHaskellPrelude.iNumNat
-      ∷ quote PublicHaskellPrelude.iNumberNat
-      ∷ quote PublicHaskellPrelude.iIntegralNat
-      ∷ quote PublicHaskellPrelude.iNumberInteger
-      ∷ quote PublicHaskellPrelude.iEqInteger
-      ∷ quote PublicHaskellPrelude.iEqNat
-      ∷ quote PublicHaskellPrelude.iOrdNat
-      ∷ quote PublicHaskellPrelude.iNumInt
-      ∷ quote PublicHaskellPrelude.iNumberInt
-      ∷ quote PublicHaskellPrelude.iEqInt
-      ∷ quote PublicHaskellPrelude.iOrdInt
-       ∷ quote PublicHaskellPrelude.iIntegralInt
-       ∷ quote PublicHaskellPrelude.iIntegralInteger
-       ∷ quote PublicHaskellPrelude.iNumInteger
-       ∷ quote PublicHaskellPrelude.iOrdInteger
+      ∷ quote Haskell.Prelude.iNumNat
+      ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iIntegralNat
+      ∷ quote Haskell.Prelude.iNumberInteger
+      ∷ quote Haskell.Prelude.iEqInteger
+      ∷ quote Haskell.Prelude.iEqNat
+      ∷ quote Haskell.Prelude.iOrdNat
+      ∷ quote Haskell.Prelude.iNumInt
+      ∷ quote Haskell.Prelude.iNumberInt
+      ∷ quote Haskell.Prelude.iEqInt
+      ∷ quote Haskell.Prelude.iOrdInt
+       ∷ quote Haskell.Prelude.iIntegralInt
+       ∷ quote Haskell.Prelude.iIntegralInteger
+       ∷ quote Haskell.Prelude.iNumInteger
+       ∷ quote Haskell.Prelude.iOrdInteger
        ∷ []
 
   ; trustedUniverses =
