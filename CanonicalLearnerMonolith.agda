@@ -477,8 +477,11 @@ fixedAtanhQ32 value =
 {-# COMPILE AGDA2HS fixedIntegerSqrtSearch #-}
 {-# COMPILE AGDA2HS fixedIntegerSqrt #-}
 {-# COMPILE AGDA2HS fixedIntegerRootToInt #-}
+{-# COMPILE AGDA2HS fixedSqrt #-}
+{-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedTanhDoubleQ64 #-}
 {-# COMPILE AGDA2HS fixedTanhQ64 #-}
+{-# COMPILE AGDA2HS fixedExp #-}
 {-# COMPILE AGDA2HS fixedAtanhQ32 #-}
 
 fixedLogPositive : Int -> Int
@@ -507,9 +510,15 @@ fixedLog value =
 
 fixedLog1pFallback : Int -> Int
 fixedLog1pFallback value =
-  if value <= fixedSub fixedZero fixedOne
-  then Haskell.Prelude.fromInteger fixedMinInteger
-  else fixedLog (fixedAdd fixedOne value)
+  let argument = fixedScale + toInteger value
+  in if argument <= 0
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else if argument > fixedMaxInteger
+          then fixedLogPositive
+                 (Haskell.Prelude.fromInteger fixedMaxInteger)
+          else fixedLogPositive (Haskell.Prelude.fromInteger argument)
+
+{-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 
 {-
@@ -538,6 +547,15 @@ fixedL2WeightUpdateWithStep retentionNumerator stepNumerator direction weight =
       numerator =
         retentionNumerator * toInteger weight - signedStep
   in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
+
+fixedL2DisplacementUpdate : Integer -> Int -> Int -> Int
+fixedL2DisplacementUpdate retentionNumerator scale displacement weight =
+  let numerator =
+        retentionNumerator * toInteger weight +
+        toInteger scale * toInteger displacement
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
+
+{-# COMPILE AGDA2HS fixedL2DisplacementUpdate #-}
 
 {-
   Convenience specification of the per-coordinate update; the runtime
@@ -1648,23 +1666,27 @@ record Hyper : Set where
   no-eta-equality; pattern
   constructor MkHyper
   field
-    gamma actorLambda criticLambda tau learningRate beta2 l2Decay noiseScale : Int
+    gamma actorLambda criticLambda tau learningRate
+      displacementRadius l2Decay noiseScale : Int
+    optimizerBlockLength : Nat
 open Hyper public
 
 withHyper :
   ∀ {a : Set} -> Hyper ->
-  (Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> a) -> a
-withHyper (MkHyper gm actorDecay criticDecay temperature lr b2 wd sigma) k =
-  k gm actorDecay criticDecay temperature lr b2 wd sigma
+  (Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Nat -> a) -> a
+withHyper
+  (MkHyper gm actorDecay criticDecay temperature lr radius wd sigma blockLength) k =
+  k gm actorDecay criticDecay temperature lr radius wd sigma blockLength
 
 {-# COMPILE AGDA2HS Hyper #-}
 {-# COMPILE AGDA2HS withHyper #-}
 
 champHyper : Hyper
 champHyper = MkHyper (fixedRatio 995 1000)
-  (fixedRatio 19 20) (fixedRatio 19 20) fixedOne
-  (fixedRatio 1 1000) (fixedRatio 19999 20000)
-  (fixedRatio 1 10000) (fixedRatio 1 2)
+  (fixedRatio 9 10) (fixedRatio 9 10) (fixedRatio 10 1)
+  (fixedRatio 1 1000) (fixedRatio 1 1000)
+  (fixedRatio 1 10000) (fixedRatio 2 100)
+  128
 
 {-# COMPILE AGDA2HS champHyper #-}
 
@@ -1793,16 +1815,23 @@ record ParamState : Set where
   no-eta-equality; pattern
   constructor MkParam
   field
-    pWeight pActorTrace pCriticTrace pEnvelope : Int
+    pWeight pActorTrace pCriticTrace pEnvelope pDisplacement : Int
 open ParamState public
 
 withParam :
   ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> Int -> a) -> a
-withParam (MkParam w actorTrace criticTrace envelope) k =
+withParam (MkParam w actorTrace criticTrace envelope _) k =
   k w actorTrace criticTrace envelope
+
+withParamOptimizer :
+  ∀ {a : Set} -> ParamState ->
+  (Int -> Int -> Int -> Int -> Int -> a) -> a
+withParamOptimizer (MkParam w actorTrace criticTrace envelope displacement) k =
+  k w actorTrace criticTrace envelope displacement
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
+{-# COMPILE AGDA2HS withParamOptimizer #-}
 
 record NetworkShape : Set where
   no-eta-equality; pattern
@@ -2041,10 +2070,29 @@ withMinGruFrame (MkMinGruFrame observation noise) k =
 
 {-# COMPILE AGDA2HS withMinGruFrame #-}
 
+data StoSignState : Set where
+  MkStoSignState : Nat -> List Integer -> Nat -> List Int -> StoSignState
+
+{-# COMPILE AGDA2HS StoSignState #-}
+
+withStoSignState :
+  ∀ {a : Set} -> StoSignState ->
+  (Nat -> List Integer -> Nat -> List Int -> a) -> a
+withStoSignState (MkStoSignState stepCount blockSum completedBlocks selectedWeights) k =
+  k stepCount blockSum completedBlocks selectedWeights
+
+{-# COMPILE AGDA2HS withStoSignState #-}
+
+stoSignStepCount : StoSignState -> Nat
+stoSignStepCount state =
+  withStoSignState state (λ count _ _ _ -> count)
+
+{-# COMPILE AGDA2HS stoSignStepCount #-}
+
 data Model : Set where
   MkModel :
     NetworkShape -> List ParamState -> List MinGruFrame ->
-    Int -> Int -> Bool -> Nat -> Model
+    Int -> Int -> Bool -> Nat -> StoSignState -> Model
 
 {-# COMPILE AGDA2HS Model #-}
 
@@ -2052,13 +2100,13 @@ withModel :
   ∀ {a : Set} -> Model ->
   (NetworkShape -> List ParamState -> List MinGruFrame ->
    Int -> Int -> Bool -> Nat -> a) -> a
-withModel (MkModel shape params frames actorOld criticOld hasPending action) k =
+withModel (MkModel shape params frames actorOld criticOld hasPending action _) k =
   k shape params frames actorOld criticOld hasPending action
 
 {-# COMPILE AGDA2HS withModel #-}
 
 modelAction : Model -> Nat
-modelAction (MkModel _ _ _ _ _ _ action) = action
+modelAction (MkModel _ _ _ _ _ _ action _) = action
 
 {-# COMPILE AGDA2HS modelAction #-}
 
@@ -2452,22 +2500,57 @@ optimizerNoiseStream key0 key1 episode stepIndex site count =
   Compute the shared retention coefficient once; each coordinate then
   performs only the retention multiply and displacement subtraction.
 -}
+{- Algorithm 2 schedule: eta_0 = 0, then sqrt(2) D∞ / sqrt(phase). -}
+stoSignEta : Int -> Nat -> Nat -> Int
+stoSignEta radius blockLength stepCount =
+  if stepCount == 0 then fixedZero
+  else
+    let safeBlockLength = if blockLength == 0 then 1 else blockLength
+        phase = snd (divMod (stepCount - 1) safeBlockLength)
+        denominator = fixedSqrt (natToFixed (suc phase))
+    in fixedDiv
+         (fixedMul radius (fixedSqrt (fixedRatio 2 1)))
+         denominator
+
+{-# COMPILE AGDA2HS stoSignEta #-}
+
+stoSignExponentialScale :
+  Int -> Int -> Nat -> Nat -> Nat -> Int
+stoSignExponentialScale key0 key1 episode stepIndex site =
+  let uniform = philoxFirstUnit key0 key1 episode stepIndex (site + 201) 0
+      positiveUniform = maxFixed 1 uniform
+  in fixedSub fixedZero (fixedLog positiveUniform)
+
+{-# COMPILE AGDA2HS stoSignExponentialScale #-}
+
 stoSignUpdateStream :
-  Int -> Integer -> Integer ->
+  Nat -> Int -> Int -> Int -> Integer ->
   List ParamState -> List Int -> List Int -> List ParamState
-stoSignUpdateStream _ _ _ [] _ _ = []
-stoSignUpdateStream _ _ _ (_ ∷ _) [] _ = []
-stoSignUpdateStream _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-stoSignUpdateStream beta2 l2Retention l2StepNumerator
-  (MkParam weight actorTrace criticTrace oldEnvelope ∷ ps)
-  (gradient ∷ gradients) (noise ∷ noises) =
-  let envelope = maxFixed (fixedMul beta2 oldEnvelope) (absAff gradient)
-      direction = fixedAdd gradient (fixedMul envelope noise)
-      nextWeight =
-        fixedL2WeightUpdateWithStep l2Retention l2StepNumerator direction weight
-  in MkParam nextWeight actorTrace criticTrace envelope ∷
-     stoSignUpdateStream beta2 l2Retention l2StepNumerator
-       ps gradients noises
+stoSignUpdateStream _ _ _ _ _ [] _ _ = []
+stoSignUpdateStream _ _ _ _ _ (_ ∷ _) [] _ = []
+stoSignUpdateStream _ _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
+stoSignUpdateStream stepCount radius eta exponentialScale l2Retention
+  (p ∷ ps) (gradient ∷ gradients) (noise ∷ noises) =
+  withParamOptimizer p
+    (λ weight actorTrace criticTrace oldEnvelope oldDisplacement ->
+      let envelope =
+            if stepCount == 0 then oldEnvelope
+            else maxFixed oldEnvelope (absAff gradient)
+          noisyGradient = fixedAdd gradient (fixedMul envelope noise)
+          stochasticSign =
+            if noisyGradient < fixedZero then fixedSub fixedZero fixedOne
+            else if noisyGradient > fixedZero then fixedOne
+            else fixedZero
+          displacement = fixedSub oldDisplacement
+            (fixedMul eta stochasticSign)
+          boundedDisplacement =
+            maxFixed (fixedSub fixedZero radius) (minFixed radius displacement)
+          nextWeight = fixedL2DisplacementUpdate
+            l2Retention exponentialScale boundedDisplacement weight
+      in MkParam nextWeight actorTrace criticTrace envelope
+           boundedDisplacement ∷
+         stoSignUpdateStream stepCount radius eta exponentialScale
+           l2Retention ps gradients noises)
 
 antitheticUnitFixed : Int -> Int
 antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 1) raw
@@ -3540,8 +3623,8 @@ fenchelYoungActorUtility tau scores probabilities action =
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
 initialParamStates (mean ∷ means) (sigma ∷ sigmas) =
-  MkParam mean fixedZero fixedZero fixedZero ∷
-  MkParam sigma fixedZero fixedZero fixedZero ∷
+  MkParam mean fixedZero fixedZero fixedZero fixedZero ∷
+  MkParam sigma fixedZero fixedZero fixedZero fixedZero ∷
   initialParamStates means sigmas
 initialParamStates _ _ = []
 
@@ -3958,13 +4041,13 @@ dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
 dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
   actorCorrection criticCorrection (p ∷ ps)
   (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
-  withParam p (λ weight actorTrace criticTrace envelope ->
+  withParamOptimizer p (λ weight actorTrace criticTrace envelope displacement ->
     MkParam weight
       (fixedAdd (fixedMul actorGammaLambda actorTrace)
         (fixedMul actorCorrection actorGradient))
       (fixedAdd (fixedMul criticGammaLambda criticTrace)
         (fixedMul criticCorrection criticGradient))
-      envelope ∷
+      envelope displacement ∷
     dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
       actorCorrection criticCorrection ps actorGradients criticGradients)
 
@@ -4004,18 +4087,20 @@ trueOnlineActorCriticLossGradient delta actorDifference criticDifference
 clearDutchTraces : List ParamState -> List ParamState
 clearDutchTraces [] = []
 clearDutchTraces (p ∷ ps) =
-  withParam p (λ weight _ _ envelope ->
-    MkParam weight fixedZero fixedZero envelope ∷ clearDutchTraces ps)
+  withParamOptimizer p (λ weight _ _ envelope displacement ->
+    MkParam weight fixedZero fixedZero envelope displacement ∷
+      clearDutchTraces ps)
 
 {-# COMPILE AGDA2HS clearDutchTraces #-}
 
 updateTrueOnlineActorCriticTransition :
-  Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
+  Hyper -> Nat -> Int -> Int -> Nat -> Nat -> Nat ->
   Int -> Int -> Int -> Int -> Int -> Int ->
   List Int -> List Int -> List ParamState -> List ParamState
 updateTrueOnlineActorCriticTransition
-  (MkHyper gamma actorLambda criticLambda _ learningRate beta2 l2Decay _)
-  key0 key1 episode stepIndex site
+  (MkHyper gamma actorLambda criticLambda _ learningRate
+    displacementRadius l2Decay _ blockLength)
+  optimizerStep key0 key1 episode stepIndex site
   reward actorValue actorOld criticValue criticOld nextValue
   actorGradient criticGradient params =
   let delta =
@@ -4038,11 +4123,14 @@ updateTrueOnlineActorCriticTransition
       lossGradient = trueOnlineActorCriticLossGradient
         delta actorDifference criticDifference
         tracesNext actorGradient criticGradient
+      eta = stoSignEta displacementRadius blockLength optimizerStep
+      exponentialScale =
+        stoSignExponentialScale key0 key1 episode stepIndex site
       optimizerNoise = optimizerNoiseStream key0 key1 episode stepIndex
         (site + 17) (listLengthNat params)
-  in stoSignUpdateStream beta2
-       (fixedL2RetentionNumerator learningRate l2Decay)
-       (fixedL2StepNumerator learningRate)
+  in stoSignUpdateStream optimizerStep displacementRadius eta
+       exponentialScale
+       (fixedL2RetentionNumerator eta l2Decay)
        tracesNext lossGradient optimizerNoise
 
 {-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
