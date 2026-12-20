@@ -35,7 +35,7 @@ open import Haskell.Prelude public hiding
     ; primRound; primFloor; primCeiling; primExp; primLog; primSin
     ; primCos; primTan; primASin; primACos; primATan; primATan2
     ; iNumDouble; iEqDouble; iOrdFromLessThanDouble; iOrdDouble
-    ; iShow₂Double
+    ; iShow₂Double; iShowDouble
     ; Fractional; _/_; recip; fromRational
     ; iFractionalDouble; iFractionalRational
     ; Floating; pi; exp; log; sqrt; _**_; logBase; sin; cos; tan
