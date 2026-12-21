@@ -395,42 +395,40 @@ fixedExp value =
     in fixedMulSaturating square8 square8
 
 {-
-  The Cayley logarithm keeps its quadrance coordinate q = y². On the
-  normalization interval 0 <= q <= 1/9, write
-    atanh(y) = y * F(q),  F(q) = atanh(sqrt(q))/sqrt(q).
-  F is evaluated by the backward Clenshaw recurrence used by
-  Hackage math-functions-0.3.4.4's Numeric.Polynomial.Chebyshev module.
-  The Chebyshev variable x = 18q - 1 maps q's interval onto [-1,1].
-  Coefficients are rounded Q28.36 Int constants; each recurrence step uses
-  fixedMul's Integer-wide product and truncates once. This polynomial is an
-  evaluator for the quadrance-dependent shape factor, not a replacement for
-  the Lorentzian quadrance or Cayley transform.
+  The Cayley logarithm keeps its quadrance coordinate q = y². On
+  0 <= q <= 1/9, let atanh(y) = y * F(q), with
+  F(q) = atanh(sqrt(q))/sqrt(q), and x = 18q - 1 in [-1,1].
+
+  Keep the degree-six Chebyshev approximation, convert its Chebyshev
+  coefficients exactly into the power basis, then evaluate by Estrin:
+    P(x) = (a0+a1*x) + x²(a2+a3*x) + x⁴(a4+a5*x+a6*x²).
+  The Q28.36 Int coefficients are the integer basis conversion of the
+  Chebyshev coefficients; every product uses fixedMul's Integer-wide
+  intermediate and truncates once. Quadrance and the Cayley transform remain
+  the geometric coordinates; Estrin changes only polynomial evaluation.
 -}
-fixedClenshawStep : Int -> Int -> Int -> Int -> Int
-fixedClenshawStep coefficient twiceX next nextNext =
-  fixedSub (fixedAdd coefficient (fixedMul twiceX next)) nextNext
+fixedChebyshevEstrin6 : Int -> Int
+fixedChebyshevEstrin6 x =
+  let x2 = fixedMul x x
+      x4 = fixedMul x2 x2
+      pair01 = fixedAdd 70036238584 (fixedMul 1362780157 x)
+      pair23 = fixedAdd 47941342 (fixedMul 2010704 x)
+      pair45 = fixedAdd 91880 (fixedMul 4432 x)
+      pair456 = fixedAdd pair45 (fixedMul 224 x2)
+  in fixedAdd pair01
+       (fixedAdd (fixedMul x2 pair23) (fixedMul x4 pair456))
 
-{-# COMPILE AGDA2HS fixedClenshawStep #-}
+{-# COMPILE AGDA2HS fixedChebyshevEstrin6 #-}
 
-fixedAtanhClenshaw : Int -> Int
-fixedAtanhClenshaw value =
+fixedAtanhEstrin : Int -> Int
+fixedAtanhEstrin value =
   let quadrance = fixedMul value value
-      chebyshevX = fixedSub
-        (fixedMul (fixedRatio 18 1) quadrance) fixedOne
-      twiceX = fixedAdd chebyshevX chebyshevX
-      b6 = 7
-      b5 = fixedClenshawStep 277 twiceX b6 fixedZero
-      b4 = fixedClenshawStep 11527 twiceX b5 b6
-      b3 = fixedClenshawStep 504061 twiceX b4 b5
-      b2 = fixedClenshawStep 24016716 twiceX b3 b4
-      b1 = fixedClenshawStep 1364290955 twiceX b2 b3
-      shape = fixedSub
-        (fixedAdd 70060243780 (fixedMul chebyshevX b1)) b2
+      chebyshevX =
+        fixedSub (fixedMul (fixedRatio 18 1) quadrance) fixedOne
+      shape = fixedChebyshevEstrin6 chebyshevX
   in fixedMul value shape
 
-{-# COMPILE AGDA2HS fixedTanhCayley #-}
-{-# COMPILE AGDA2HS fixedExp #-}
-{-# COMPILE AGDA2HS fixedAtanhClenshaw #-}
+{-# COMPILE AGDA2HS fixedAtanhEstrin #-}
 
 fixedLogPositive : Int -> Int
 fixedLogPositive value =
@@ -442,7 +440,7 @@ fixedLogPositive value =
       transformed =
         fixedDiv (fixedSub normalized fixedOne)
           (fixedAdd normalized fixedOne)
-      atanhValue = fixedAtanhClenshaw transformed
+      atanhValue = fixedAtanhEstrin transformed
       logMantissa = fixedAdd atanhValue atanhValue
       logScale = Haskell.Prelude.fromInteger
         (toInteger exponent * toInteger fixedLn2)
@@ -1624,7 +1622,7 @@ champHyper : Hyper
 champHyper = MkHyper (fixedRatio 1 1)
   (fixedRatio 9 10) (fixedRatio 9 10) (fixedRatio 10 1)
   (fixedRatio 1 1000) (fixedRatio 5 10000)
-  (fixedRatio 5 10000)
+  (fixedRatio 1 1000)
 
 {-# COMPILE AGDA2HS champHyper #-}
 
@@ -1936,6 +1934,15 @@ networkGruLayerSlots : NetworkShape -> Nat
 networkGruLayerSlots shape =
   3 * networkHiddenDim shape * networkHiddenDim shape
 
+networkCriticNoisePrefix : NetworkShape -> Nat
+networkCriticNoisePrefix shape =
+  networkEncoderSlots shape +
+  networkHiddenDim shape * networkActionCount shape
+
+networkCriticNoiseSuffix : NetworkShape -> Nat
+networkCriticNoiseSuffix shape =
+  networkRecurrentLayers shape * networkGruLayerSlots shape
+
 networkMatrixSlots : NetworkShape -> List Nat
 networkMatrixSlots shape =
   if networkPufferMinimalShape shape
@@ -2009,6 +2016,8 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkEncoderSlots #-}
 {-# COMPILE AGDA2HS networkDecoderSlots #-}
 {-# COMPILE AGDA2HS networkGruLayerSlots #-}
+{-# COMPILE AGDA2HS networkCriticNoisePrefix #-}
+{-# COMPILE AGDA2HS networkCriticNoiseSuffix #-}
 {-# COMPILE AGDA2HS networkMatrixSlots #-}
 {-# COMPILE AGDA2HS networkMaskSlots #-}
 {-# COMPILE AGDA2HS networkMatrixFanIns #-}
@@ -2245,54 +2254,24 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim =
           inputDim outputDim
   in factorizedNoiseRows outputFactors inputFactors
 
-modelNoiseLayersFromRange :
-  Int → Int → Nat → Nat → Nat → NetworkShape →
-  Nat → ∀ {@0 count : Nat} → NatRangeStream count → List Int
-modelNoiseLayersFromRange
-  key0 key1 episode stepIndex site shape layer NatRangeDone = []
-modelNoiseLayersFromRange
-  key0 key1 episode stepIndex site shape layer
-  (NatRangeYield remaining) =
-  appendList
-    (factorizedMatrixNoise key0 key1 episode stepIndex
-      (site + 2 + layer) (networkHiddenDim shape)
-      (3 * networkHiddenDim shape))
-    (modelNoiseLayersFromRange key0 key1 episode stepIndex
-      site shape (suc layer) (remaining .force))
-
-modelNoiseLayers :
-  Int → Int → Nat → Nat → Nat → NetworkShape →
-  Nat → Nat → List Int
-modelNoiseLayers key0 key1 episode stepIndex site shape layer count =
-  modelNoiseLayersFromRange key0 key1 episode stepIndex site shape
-    layer (natRange count)
-
+{-
+  Critic-only NoisyNet vector. The encoder, shared recurrent trunk and actor
+  rows receive zero perturbation. Only final decoder row A (the scalar value
+  head) receives factorized H-by-1 noise. Prefix/suffix lengths align this
+  vector with the flattened encoder, decoder and recurrent parameter blocks.
+-}
 modelNoiseVector :
   Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> List Int
 modelNoiseVector key0 key1 episode stepIndex site shape =
-  if networkPufferMinimalShape shape
-  then
-    appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex site 6 16)
-      (appendList
-        (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-          16 (networkHiddenDim shape))
-        (appendList
-          (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-            (networkHiddenDim shape) (networkActionCount shape))
-          (modelNoiseLayers key0 key1 episode stepIndex
-            (site + 1) shape zero (networkRecurrentLayers shape))))
-  else
-    appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex site
-        (networkObservationDim shape) (networkHiddenDim shape))
-      (appendList
-        (factorizedMatrixNoise key0 key1 episode stepIndex (site + 1)
-          (networkHiddenDim shape) (networkActionCount shape))
-        (modelNoiseLayers key0 key1 episode stepIndex site shape
-          zero (networkRecurrentLayers shape)))
+  appendList
+    (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
+    (appendList
+      (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
+        (networkHiddenDim shape) 1)
+      (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
-{-# COMPILE AGDA2HS factorizedNoisePairValue #-}
+{-# COMPILE AGDA2HS modelNoiseVector #-}
+
 {-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFromRange #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
@@ -2300,8 +2279,6 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 {-# COMPILE AGDA2HS factorizedNoiseRow #-}
 {-# COMPILE AGDA2HS factorizedNoiseRows #-}
 {-# COMPILE AGDA2HS factorizedMatrixNoise #-}
-{-# COMPILE AGDA2HS modelNoiseLayersFromRange #-}
-{-# COMPILE AGDA2HS modelNoiseLayers #-}
 
 
 
@@ -3730,63 +3707,19 @@ matrixSigmaValues noiseScale fanIn slots =
     (fixedDiv noiseScale
       (fixedSqrt (natToFixed (networkMaxNat 1 fanIn))))
 
-networkSigmaValuesFrom :
-  Int -> List Nat -> List Nat -> List Int
-networkSigmaValuesFrom _ [] [] = []
-networkSigmaValuesFrom noiseScale (slots ∷ slotGroups) (fanIn ∷ fanIns) =
-  split2 dupInt noiseScale (λ scaleForMatrix scaleForRest →
-    appendList (matrixSigmaValues scaleForMatrix fanIn slots)
-      (networkSigmaValuesFrom scaleForRest slotGroups fanIns))
-networkSigmaValuesFrom _ _ _ = []
-
+{-
+  Only the scalar critic output row has trainable NoisyNet scale parameters.
+  All shared-trunk and actor-row sigma slots are initialized to exact zero.
+-}
 networkSigmaValues : Int -> NetworkShape -> List Int
 networkSigmaValues noiseScale shape =
-  networkSigmaValuesFrom noiseScale
-    (networkMatrixSlots shape) (networkMatrixFanIns shape)
+  appendList
+    (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
+    (appendList
+      (matrixSigmaValues noiseScale (networkHiddenDim shape)
+        (networkHiddenDim shape))
+      (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
-data SparseInitResult : Set where
-  SparseInitReady : Model -> SparseInitResult
-  SparseInitInvalidShape : SparseInitResult
-  SparseInitMaskUnavailable : Nat -> Nat -> SparseInitResult
-
-{-# COMPILE AGDA2HS SparseInitResult #-}
-
-finishSparseInit :
-  NetworkShape -> Hyper -> Int -> (total retained : Nat) ->
-  SparseNetworkMaskResult -> SparseInitResult
-finishSparseInit _ _ _ total retained SparseNetworkMaskUnavailable =
-  SparseInitMaskUnavailable total retained
-finishSparseInit shape h seed total retained
-  (SparseNetworkMaskReady mask) =
-  if sparseNetworkSlots mask == total
-  then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ noiseScale ->
-         let meanMask = sparseNetworkParameterBits mask
-             sigmaMask = sparseNetworkSigmaParameterBits mask
-             means = applySparseMask meanMask (networkMeanValues seed shape)
-             sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
-             params = initialParamStates means sigmas
-         in SparseInitReady
-              (MkModel shape params [] fixedZero fixedZero False 0))
-       else SparseInitMaskUnavailable total retained
-  else SparseInitMaskUnavailable total retained
-
-{-# COMPILE AGDA2HS finishSparseInit #-}
-
-initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
-initModel shape h seed =
-  if networkShapeValid shape
-  then finishSparseInit shape h seed
-         (networkWeightCount shape)
-         (networkBudgetRetainedCount (networkMaskBudgets shape))
-         (sparseNetworkMaskBuild seed shape)
-  else SparseInitInvalidShape
-
-{-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
-{-# COMPILE AGDA2HS networkMeanValuesFrom #-}
-{-# COMPILE AGDA2HS networkMeanValues #-}
-{-# COMPILE AGDA2HS matrixSigmaValues #-}
-{-# COMPILE AGDA2HS networkSigmaValuesFrom #-}
 {-# COMPILE AGDA2HS networkSigmaValues #-}
 {-# COMPILE AGDA2HS initModel #-}
 
