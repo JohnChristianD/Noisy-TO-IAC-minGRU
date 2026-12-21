@@ -116,7 +116,7 @@ Only the final scalar value-head row receives factorized Gaussian parameter nois
 
 There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. The critic-head noise scale is initialized to `0.001 / sqrt(H)`; the other sigma slots are initialized to exact zero. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
 
-Sparse initialization still builds masks for the encoder, combined actor/critic output parameter block, and candidate/update/highway blocks in every recurrent layer. Only the scalar critic row is assigned nonzero NoisyNet scale; masked critic-row scale entries remain zero. Mean parameters remain trainable throughout the network.
+Sparse initialization gives the encoder matrices, actor output rows, scalar critic row, and candidate/update/highway blocks separate masks. This guarantees at least one retained critic-row connection independently of the actor rows. Only retained scalar-critic entries receive nonzero NoisyNet scale; masked critic-row scale entries remain zero. Mean parameters remain trainable throughout the network.
 
 ## Deterministic magnitude-Lion with decoupled L₂
 
