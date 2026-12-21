@@ -2,27 +2,32 @@
 
 Agda2HS implementation of a dimension-configurable, discrete-action actor-critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→(A+1)` output layer: the first A outputs are actor preferences and the final output is the scalar critic value. The optimizer, exploration, and regularization remain learner-specific.
 
-The update is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. The recurrent nonlinear function approximator and StoSignSGD displacement make this an adaptation, not a theorem-backed reproduction of the original Barto et al. architecture or the classical linear true-online TD(λ) algorithm.
+The learner is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. Its optimizer is deterministic magnitude-Lion: it uses the full momentum-blended gradient direction without the sign projection. Decoupled L₂ retention remains a separate multiplicative weight factor. No convergence theorem is claimed for this recurrent bootstrapped actor–critic adaptation.
 
 ## Numeric representation
 
-The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q32.32 carrier: Q32.32 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
+The Agda module imports the Prelude with `open import Haskell.Prelude public hiding (Double)`. Learner scalar state and numeric kernels use Q28.36 `Int` with `Integer` intermediates.
 
-- `Haskell.Prelude.Int`: native signed machine `Int`; Q32.32 learner values and raw signed Philox key words.
+The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts as native signed machine `Int`. Fractional learner values use this native `Int` as a Q28.36 carrier: Q28.36 is an application-level scale over `Int`, not a separate Agda2HS type or native fractional primitive. Model parameters, observations, activations, probabilities, traces, cotangents, gradients, optimizer noise and hyperparameters use that representation. Philox keys/seeds also use native `Int`, but remain raw key words rather than fixed-point values.
+
+- `Haskell.Prelude.Int`: native signed machine `Int`; Q28.36 learner values and raw signed Philox key words.
 - `Haskell.Prelude.Nat`: nonnegative episode/step/noise coordinates, sample and action indices, list lengths, and recurrent frame/layer/weight indices.
-- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division and fused L₂ numerators.
+- `Haskell.Prelude.Integer`: arbitrary-precision intermediates for fixed-point multiplication, division, endpoint checks, decoupled L₂ fusion, and optimizer block sums.
 - `Haskell.Prelude.Bool`: flags and masks.
-- `Haskell.Prelude.Double`: conversion-only representation around native `exp`, the Kelly `atanh` fallback, and `sqrt`; it is not learner state or the transition-reward representation.
 
-For Q32.32, the scale is S = 2³², so the represented real value is `raw / S`. The signed 64-bit range is [−2³¹, 2³¹−2⁻³²], with resolution 2⁻³². Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Fixed square root delegates to Haskell's native `Double` `sqrt` and converts back to Q32.32 `Int` by truncation; negative inputs map to zero. This is an approximate floating square root, not exact integer square root.
+For Q28.36, the scale is S = 2³⁶, so the represented real value is `raw / S`. The signed 64-bit range is [−2²⁷, 2²⁷−2⁻³⁶], with resolution 2⁻³⁶. Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Square roots use the same Cayley kernels: `sqrt(x)=exp(log(x)/2)` and `sqrt(a/b)=exp((log(a)-log(b))/2)`; nonpositive inputs map to zero. No root-specific iteration or floating-point square-root adapter remains.
 
-Native `Double` conversion is used for the sigmoid `exp`, the Kelly `atanh` fallback, and `sqrt`, through Agda2HS-supported `Haskell.Prelude.Floating` operations. `fixedLog` deliberately retains its integer spread/quadrance path: a pure Agda2HS `Int` quotient ladder determines the binary exponent by testing fixed power-of-two boundaries and applying native `quot` only when a boundary is crossed. The normalized mantissa lies in [1, 2); signed `y = (m - 1)/(m + 1)` and quadrance `y²` then feed a degree-17 odd `atanh` polynomial, with an ln(2) compensation term. Thus the expensive exponential Taylor kernels are gone, while the quadrance-based logarithm remains an explicit integer approximation. The retained Kelly helper still uses the existing `log(1 + x) = 2 atanh(x / (2 + x))` identity and rewrite rule; `sqrt` remains a native root adapter. None of these helpers transforms learner rewards. The transition reward remains the supplied Q32.32 `Int` and enters the critic TD error unchanged. Conversion back to Q32.32 truncates toward zero; explicit endpoint checks clamp values outside the representable Q32.32 interval before narrowing. The standalone logarithm helper requires a positive input; the standalone Kelly helper retains its R > −1 domain; exponential outputs beyond the representable Q32.32 range clamp to the endpoint or underflow to zero.
+`fixedLog` uses a radix-2 quotient ladder to normalize each positive input into [1, 2), then applies the Cayley coordinate `y=(m-1)/(m+1)`. Its quadrance is `q=y²`, and `log(m)=2 atanh(y)`. The `atanh` identity is factored as `atanh(y)=y F(q)`, where `F(q)=atanh(sqrt(q))/sqrt(q)`. On `0≤q≤1/9`, the shape factor `F` is evaluated by a degree-six Chebyshev series using Hackage `math-functions-0.3.4.4`'s backward Clenshaw recurrence: `b_k=c_k+2x b_(k+1)-b_(k+2)`, `F=c_0+x b_1-b_2`, with `x=18q-1`. This keeps quadrance as the geometric/numeric coordinate; Clenshaw is only the polynomial evaluator for the smooth shape factor. Its seven coefficients are static Q28.36 `Int` constants and the recurrence is unrolled, with `Integer` only inside fixed multiplication. A high-precision numerical sweep of the fixed-point recurrence found an `atanh` error below 3.6 raw Q28.36 units on the normalized interval; this is a numerical check, not a formal error proof.
 
-The `Hyper` record centralizes discount, actor trace decay, critic trace decay, policy temperature, learning rate, optimizer envelope decay, decoupled L₂ coefficient and noise scale. All eight fields use Q32.32 `Int`. The default discount is `gamma = 995/1000 = 0.995`; actor and critic trace decays default to `0.95`.
+The exponential uses `exp(x)=((1+tanh(x/1024))/(1-tanh(x/1024)))^512`: its `tanh` continued fraction has unit numerators and quadrance `z²`, then nine squarings recover the full argument. The split-Lorentzian quadrance `1-t²` remains explicit in the Cayley exponential. The Kelly `log1p` helper uses the same Cayley logarithm with an `Integer`-widened input sum. Square roots use the same Cayley log-exp identity described above. No lookup table, floating-point path, Taylor/Horner polynomial, Newton iteration, or root-specific iteration remains in these scalar kernels. The Q28.36 exponential returns zero below -26 and saturates at the positive representable endpoint at and above 19. The standalone logarithm requires a positive input; the standalone Kelly helper retains its `R>-1` domain. None of these helpers transforms learner rewards: the supplied Q28.36 reward enters the critic TD error unchanged.
 
-Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. `optimizerNoiseStream` consumes up to four output lanes per block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so each later block remains deferred until a consumer demands that tail. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
+The implementation takes its algebraic reference from Hackage `algebra-4.3.1`: `Numeric.Algebra.Hyperbolic` defines dual-hyperbolic multiplication and the involution `(a,b)↦(a,-b)`; `Numeric.Quadrance.Class` defines a computable squared norm, yielding split quadrance `a²-b²` for the dual-hyperbolic pair. Those are abstract algebra interfaces, not ready-made Q28.36 transcendental kernels. The scalar Cayley/continued-fraction kernels are implemented directly in Agda2HS. The Clenshaw recurrence is based on Hackage [`math-functions-0.3.4.4` Chebyshev documentation](https://hackage.haskell.org/package/math-functions-0.3.4.4/docs/Numeric-Polynomial-Chebyshev.html); its floating-point/vector API is reference material only. The runtime evaluator is a direct Q28.36 `Int` port, with `Integer` intermediates and no Hackage floating-point runtime dependency. Related quadrance–spread identities are documented in [Universal Hyperbolic Geometry](https://www.piware.de/docs/hyperbolic-geo-ebook.pdf).
 
-The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; the optimizer noise list is the ordinary lazy `List Int` container. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+The `Hyper` record centralizes discount, actor and critic trace decays, sparsemax temperature, learning rate, decoupled L₂ coefficient, and NoisyNet scale. Defaults are `gamma=1`, `lambda_actor=lambda_critic=0.9`, `tau=10`, learning rate `0.001`, decoupled L₂ decay `0.0005`, and NoisyNet scale `0.0005`. Magnitude-Lion uses `beta1=0.9` and `beta2=0.99`. `defaultHiddenDim=64`; `defaultNetworkShape observation layers actions` constructs a shape with that hidden width while preserving the dimension-configurable `NetworkShape` API.
+
+Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. Uniform and centered lane values are converted to Q28.36 by multiplying their 32-bit-grid raw coordinates by 16; antithetic complements use matching 16-raw-unit and 32-raw-unit offsets. The factorized NoisyNet sampler uses up to four output lanes per Philox block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so later blocks remain deferred until demanded. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. Philox sampling is used by policy selection and NoisyNet exploration, not by the deterministic optimizer. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
+
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; immutable list containers are reusable only when their element types pass the explicit Data whitelist. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
 
 The certificate invokes this audit on the learner's declared runtime and reverse-mode roots. Unlisted types default to affine. Reusability of named record types is an explicit manifest claim, not inferred automatically from every future field; changing a registered record's fields requires reviewing its Data eligibility.
 
@@ -52,15 +57,15 @@ For layer input x and previous carry h, Puffer's MinGRU projection yields candid
 
 The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner uses its own H→(A+1) actor/critic output layer rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
 
-`NetworkShape` makes D, H, L, and A explicit. `stepModelRaw` accepts `List Int` Q32.32 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
+`NetworkShape` makes D, H, L, and A explicit. Use `defaultNetworkShape D L A` for the default H=64 profile; explicit `MkNetworkShape` values remain configurable. `stepModelRaw` accepts `List Int` Q28.36 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
 
 ## Barto-style incremental actor-critic
 
-The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_t/\tau)\), where \(z_t\in\mathbb{R}^A\) are actor preferences. The final decoder output is an independent scalar critic estimate \(V_t=V(s_t)\). Each transition uses the untransformed Q32.32 reward:
+The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_t/\tau)\), where \(z_t\in\mathbb{R}^A\) are actor preferences. The final decoder output is an independent scalar critic estimate \(V_t=V(s_t)\). Each transition uses the untransformed Q28.36 reward:
 
     delta_t = reward_t + gamma * V(s_(t+1)) - V(s_t)
 
-The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, or \(R>-1\) precondition in the actor-critic transition.
+The terminal bootstrap is zero. The default discount is \(\gamma=1\). There is no Kelly transform, logarithm, q-Munchausen shaping term, or \(R>-1\) precondition in the actor-critic transition.
 
 The actor uses the negative Fenchel–Young loss for the sparsemax distribution and a one-hot sampled target:
 
@@ -85,7 +90,7 @@ The online correction for each channel uses its current and stored previous scal
     actorDirection  = (delta_t + dA_t) * eA_t - dA_t * gA_t
     criticDirection = (delta_t + dC_t) * eC_t - dC_t * gC_t
 
-Both directions are combined, negated for StoSignSGD's descent interface, and passed through the existing stochastic sign update. The trace corrections use the configured learning rate \(\eta\), while the final coordinate displacement retains StoSignSGD's sign/noise rule and decoupled L₂ update. This is a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network, the Fenchel–Young straight-through actor, or the StoSignSGD displacement.
+Both directions are combined and negated for the descent-facing optimizer. The configured learning rate is used in the Dutch-trace correction and in magnitude-Lion's direct update. The actor and critic trace equations remain a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network or the Fenchel–Young straight-through actor.
 
 ## Fenchel–Young sparsemax actor
 
@@ -99,7 +104,7 @@ References:
 
 ## Retained Kelly helpers
 
-The standalone `kellyGrossWealth`, `kellyReturnAdmissible`, and `kellyLogGrowth` helpers remain available as numeric utilities. The learner's actor-critic transition does not call them: rewards flow directly into the additive TD error as Q32.32 `Int` values. The retained `atanh` identity and reflection rewrite remain available independently of the actor-critic update.
+The standalone `kellyGrossWealth`, `kellyReturnAdmissible`, and `kellyLogGrowth` helpers remain available as numeric utilities. The learner's actor-critic transition does not call them: rewards flow directly into the additive TD error as Q28.36 `Int` values. The retained `atanh` identity and reflection rewrite remain available independently of the actor-critic update.
 
 ## Factorized NoisyNet parameters
 
@@ -113,24 +118,20 @@ There are no bias parameters or bias-noise terms in this PufferLib-compatible ne
 
 Sparse initialization builds one mask for the encoder, one for the combined actor/critic output layer, and one for each candidate, update-gate, and highway output block in every recurrent layer. Each mask targets \(\lfloor 0.05\,n\rfloor\) retained entries, with a one-entry minimum for each nonempty block. Small networks can therefore exceed 5% overall density. The mask is applied at initialization only; all retained mean and noise-scale parameters remain trainable.
 
-## StoSignSGD-v2 and decoupled L2
+## Deterministic magnitude-Lion with decoupled L₂
 
-The optimizer is the `beta1 = 0` specialization of StoSignSGD-v2. With (g_t) denoting the loss gradient:
+Let g_t be the combined actor–critic descent gradient and m_t the stored Lion momentum. This implementation deliberately removes Lion's sign projection and applies the full magnitude-bearing direction:
 
-    m_t = g_t
-    G_t = max(beta2 * G_(t-1), abs(m_t))
-    n_t ~ Uniform([-1, 1])
-    rho = 1 - lr * l2Decay
-    theta_(t+1) = rho * theta_t - lr * sign(m_t + G_t * n_t)
+    u_t = beta1 * m_t + (1 - beta1) * g_t
+    m_(t+1) = beta2 * m_t + (1 - beta2) * g_t
+    theta_(t+1) = (1 - learningRate * l2Decay) * theta_t
+                  - learningRate * u_t
 
-The algebraic L₂ factorization is performed once per transition. Its exact Q32.32 coefficients are held as arbitrary-precision `Integer` values: the retention numerator and the signed-step numerator. Each coordinate then computes one wide retention product, subtracts its selected signed step, divides once by S², and narrows through native `fromInteger` wraparound. The scalar identity is:
+The defaults are beta1=0.9, beta2=0.99, learningRate=0.001, and l2Decay=0.0005. The optimizer has no stochastic-sign projection, optimizer RNG, exponential trajectory scale, bounded displacement, block averaging, or reservoir selection. No Lion bias correction is applied.
 
-    θ − η·sign(d) − η·λ·θ = (1 − η·λ)·θ − η·sign(d)
+Decoupled L₂ remains independent of the gradient and momentum: the update computes the retention numerator S²−eta_raw·l2_raw, combines it with the full-magnitude update in widened Integer arithmetic, and rounds once at the final Q28.36 quotient. Retention applies to both mean and NoisyNet scale parameter slots. `modelSelectedWeights` remains as a compatibility accessor and now exposes current live weights; there are no completed-block averages.
 
-The Agda `fixedL2WeightsBishop` theorem proves by structural induction that the fused list traversal produces exactly the aligned parameter/step prefix length. The fixed-point implementation deliberately rounds once at the final quotient; it is algebraically factored, but it is not claimed bit-for-bit identical to an implementation that rounds each former intermediate multiplication separately.
-
-There is no first-moment state; `beta2` controls the damped coordinatewise envelope. This is not AdamW and not the general `beta1 > 0` StoSignSGD-v2 variant.
-
+The optimizer update is deterministic for a fixed gradient and state. That does not make the full learner deterministic: factorized NoisyNet parameter perturbations and sparsemax action sampling still use Philox streams. No convergence guarantee is claimed for this recurrent bootstrapped actor–critic, its straight-through sparsemax actor, or this magnitude-Lion adaptation.
 
 ## MinGRU reverse scan
 
@@ -147,7 +148,7 @@ Here (z=\sigma(v)), (s=\sigma(q)), and (\tilde h) is PufferCandidate. Its deriva
 
 For D=66, the encoder caches each entity's input, first-layer ReLU output, second-layer output, and feature-wise max-pool winner. Backpropagation routes each pooled feature's gradient only through its winning entity, then reverses the 16→H and 6→16 matrices. Strict-greater selection keeps the first entity on ties, matching PufferLib.
 
-This is the same explicit reverse-time recurrence and encoder gradient routing as PufferLib's MinGRU cell, represented here with pure Agda list recursions and Q32.32 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
+This is the same explicit reverse-time recurrence and encoder gradient routing as PufferLib's MinGRU cell, represented here with pure Agda list recursions and Q28.36 arithmetic. It is not a claim that the extracted Haskell has Puffer's CUDA execution layout or throughput: the cache vectors are immutable lists, and no mutable device-style scan buffer is introduced.
 
 
 
@@ -169,7 +170,7 @@ No universe-resizing axiom or resizing rewrite is present. The reflected univers
 
 ## Build and verification
 
-CI typechecks both live Agda modules with Agda2HS, extracts the canonical learner, and compiles/runs a temporary Haskell smoke-test module generated directly by `.github/workflows/agda2hs.yml`. The executable checks all five Random123 Philox4x32-10 known-answer vectors alongside fixed-point arithmetic, the optimizer, and recurrent-gradient regressions; it contains no second Philox implementation and adds no runtime package dependency. No generated `.hs` source is checked into the repository. Affine contraction and rewrite checks live in the canonical learner's Agda reflection audit and are checked by Agda itself rather than duplicated as shell text-match policies. TheoremsMonolith is limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
+The current `.github/workflows/agda2hs.yml` is a rewrite-checker boundary probe: it injects an intentionally undefined sentinel immediately before `deriveBend`, runs Agda2HS with the backend disabled, and succeeds only when the expected `NotInScope` diagnostic is reached. It does not execute the reflection macro, extract Haskell, compile generated Haskell, or run numeric/optimizer regressions. The source has no generated Haskell files or added runtime dependencies. TheoremsMonolith remains limited to rational relativity, momentum exchange, Wildberger geometry, finite cochains/Hodge structure, Maxwell dynamics, and finite stochastic electrodynamics.
 
 The pinned compiler wrapper uses -O2 -fasm and conditionally -mavx2 on x86-64. GHC's default lazy record-field semantics are preserved; no global strict-data extension is enabled. FMA remains disabled. -mavx2 is an ISA feature selection, not a cross-CPU floating-point determinism guarantee. The native GHC backend remains the default; LLVM is not enabled without benchmarks.
 
