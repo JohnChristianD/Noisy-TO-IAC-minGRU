@@ -2,7 +2,7 @@
 
 Agda2HS implementation of a dimension-configurable, discrete-action actor-critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→(A+1)` output layer: the first A outputs are actor preferences and the final output is the scalar critic value. The optimizer, exploration, and regularization remain learner-specific.
 
-The learner is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. Its optimizer is an online, anytime adaptation of StoSignSGD Algorithm 2: bounded stochastic-sign displacements, exponential random scaling, and uniform sampling among completed block averages. The original Algorithm 2 convergence theorem does not automatically apply: this learner uses bootstrapped actor–critic TD gradients, a nonlinear recurrent function approximator, a straight-through actor, and an added decoupled L₂ term. This is an implementation choice, not a convergence claim.
+The learner is a Barto-style incremental actor-critic adaptation with a sampled discrete policy, a state-value critic, independent actor and critic Dutch traces, and a Fenchel–Young sparsemax straight-through actor. Its optimizer is deterministic magnitude-Lion: it uses the full momentum-blended gradient direction without the sign projection. Decoupled L₂ retention remains a separate multiplicative weight factor. No convergence theorem is claimed for this recurrent bootstrapped actor–critic adaptation.
 
 ## Numeric representation
 
@@ -23,11 +23,11 @@ The exponential uses `exp(x)=((1+tanh(x/1024))/(1-tanh(x/1024)))^512`: its `tanh
 
 The implementation takes its algebraic reference from Hackage `algebra-4.3.1`: `Numeric.Algebra.Hyperbolic` defines dual-hyperbolic multiplication and the involution `(a,b)↦(a,-b)`; `Numeric.Quadrance.Class` defines a computable squared norm, yielding split quadrance `a²-b²` for the dual-hyperbolic pair. Those are abstract algebra interfaces, not ready-made Q28.36 transcendental kernels. The scalar Cayley/continued-fraction kernels are implemented directly in Agda2HS. The Clenshaw recurrence is based on Hackage [`math-functions-0.3.4.4` Chebyshev documentation](https://hackage.haskell.org/package/math-functions-0.3.4.4/docs/Numeric-Polynomial-Chebyshev.html); its floating-point/vector API is reference material only. The runtime evaluator is a direct Q28.36 `Int` port, with `Integer` intermediates and no Hackage floating-point runtime dependency. Related quadrance–spread identities are documented in [Universal Hyperbolic Geometry](https://www.piware.de/docs/hyperbolic-geo-ebook.pdf).
 
-The `Hyper` record centralizes discount, actor trace decay, critic trace decay, sparsemax temperature, Dutch-trace learning rate, Algorithm 2 displacement radius, decoupled L₂ coefficient, NoisyNet scale, and block length. The scalar fields use Q28.36 `Int`; block length is `Nat`. Defaults are `gamma=0.995`, `lambda_actor=lambda_critic=0.9`, `tau=10`, Dutch-trace learning rate `0.001`, displacement radius `D∞=0.001`, decoupled L₂ decay `0.0001`, NoisyNet scale `0.02`, and block length `N=128`. The requested `lambda=0.9` applies to both eligibility traces; weight decay remains independently configured.
+The `Hyper` record centralizes discount, actor and critic trace decays, sparsemax temperature, learning rate, decoupled L₂ coefficient, and NoisyNet scale. Defaults are `gamma=1`, `lambda_actor=lambda_critic=0.9`, `tau=10`, learning rate `0.001`, decoupled L₂ decay `0.0005`, and NoisyNet scale `0.0005`. Magnitude-Lion uses `beta1=0.9` and `beta2=0.99`. `defaultHiddenDim=64`; `defaultNetworkShape observation layers actions` constructs a shape with that hidden width while preserving the dimension-configurable `NetworkShape` API.
 
-Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. Uniform and centered lane values are converted to Q28.36 by multiplying their 32-bit-grid raw coordinates by 16; antithetic complements use matching 16-raw-unit and 32-raw-unit offsets. `optimizerNoiseStream` consumes up to four output lanes per block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so each later block remains deferred until a consumer demands that tail. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
+Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. Uniform and centered lane values are converted to Q28.36 by multiplying their 32-bit-grid raw coordinates by 16; antithetic complements use matching 16-raw-unit and 32-raw-unit offsets. The factorized NoisyNet sampler uses up to four output lanes per Philox block, in order, before advancing the block counter. It uses the ordinary lazy Haskell list spine, so later blocks remain deferred until demanded. The Marsaglia polar sampler tests both candidate pairs from each four-word block and preserves its 64-candidate rejection bound. Philox sampling is used by policy selection and NoisyNet exploration, not by the deterministic optimizer. The factorized-noise vector builder also shares both normal variates from each accepted pair across adjacent sample indices, avoiding repeated generation while preserving the scalar sampler's output order.
 
-The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; the optimizer noise list is the ordinary lazy `List Int` container. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
+The reflected policy separates reusable immutable `Data` values from affine runtime resources. Its closed, manually curated whitelist includes scalar values and selected learner, encoder-cache, MinGRU-cache and container records. Parameterized `List`, pair and `AffPair` values are reusable only when every type argument is itself whitelisted; unknown type variables remain affine. Function types and captured closures remain affine; immutable list containers are reusable only when their element types pass the explicit Data whitelist. The scalar adapters `dupBool`, `dupNat`, `dupInt` and `dupInteger` are accepted only at the audited `split2` boundary.
 
 The certificate invokes this audit on the learner's declared runtime and reverse-mode roots. Unlisted types default to affine. Reusability of named record types is an explicit manifest claim, not inferred automatically from every future field; changing a registered record's fields requires reviewing its Data eligibility.
 
@@ -57,7 +57,7 @@ For layer input x and previous carry h, Puffer's MinGRU projection yields candid
 
 The layer stores h' as its next carry and emits y. These are PufferLib's elementwise cell equations. PufferCandidate uses the sigmoid branch below zero and `x + 0.5` at and above zero; its chosen boundary slope is 1 at zero. ReLU has zero derivative at zero. Max-pool routes its cotangent only through the winning entity, retaining the first entity on ties. The entity stem's linear maps are bias-free, as in Puffer's `Linear` layer. This learner uses its own H→(A+1) actor/critic output layer rather than Puffer MinimalNet's multidiscrete policy decoder, and does not port Puffer's PPO training algorithm or Gaussian action head.
 
-`NetworkShape` makes D, H, L, and A explicit. `stepModelRaw` accepts `List Int` Q28.36 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
+`NetworkShape` makes D, H, L, and A explicit. Use `defaultNetworkShape D L A` for the default H=64 profile; explicit `MkNetworkShape` values remain configurable. `stepModelRaw` accepts `List Int` Q28.36 observations and returns `ModelStepObservationSizeMismatch expected actual` when a nonterminal observation has the wrong length. Structured observations still need an environment-specific feature encoder that produces D numeric features.
 
 ## Barto-style incremental actor-critic
 
@@ -65,7 +65,7 @@ The policy samples a hard discrete action from \(p_t=\operatorname{sparsemax}(z_
 
     delta_t = reward_t + gamma * V(s_(t+1)) - V(s_t)
 
-The terminal bootstrap is zero. The default discount is \(\gamma=0.995\). There is no Kelly transform, logarithm, q-Munchausen shaping term, or \(R>-1\) precondition in the actor-critic transition.
+The terminal bootstrap is zero. The default discount is \(\gamma=1\). There is no Kelly transform, logarithm, q-Munchausen shaping term, or \(R>-1\) precondition in the actor-critic transition.
 
 The actor uses the negative Fenchel–Young loss for the sparsemax distribution and a one-hot sampled target:
 
@@ -90,7 +90,7 @@ The online correction for each channel uses its current and stored previous scal
     actorDirection  = (delta_t + dA_t) * eA_t - dA_t * gA_t
     criticDirection = (delta_t + dC_t) * eC_t - dC_t * gC_t
 
-Both directions are combined and negated for the descent-facing optimizer. The configured learning rate is used in the Dutch-trace correction; Algorithm 2 has a separate anytime displacement schedule. Each transition uses the stochastic-sign operator to update bounded displacement `Δ_(t+1)`; the next trajectory point is then formed from an independent exponential scale times that displacement. Decoupled L₂ remains a separate retention factor during this trajectory update. This is a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network, the Fenchel–Young straight-through actor, or the stochastic displacement update.
+Both directions are combined and negated for the descent-facing optimizer. The configured learning rate is used in the Dutch-trace correction and in magnitude-Lion's direct update. The actor and critic trace equations remain a two-channel true-online/Dutch-trace adaptation; the classical exact forward-view equivalence result for true-online TD(λ) does not establish equivalence for this nonlinear recurrent network or the Fenchel–Young straight-through actor.
 
 ## Fenchel–Young sparsemax actor
 
@@ -118,27 +118,20 @@ There are no bias parameters or bias-noise terms in this PufferLib-compatible ne
 
 Sparse initialization builds one mask for the encoder, one for the combined actor/critic output layer, and one for each candidate, update-gate, and highway output block in every recurrent layer. Each mask targets \(\lfloor 0.05\,n\rfloor\) retained entries, with a one-entry minimum for each nonempty block. Small networks can therefore exceed 5% overall density. The mask is applied at initialization only; all retained mean and noise-scale parameters remain trainable.
 
-## StoSignSGD Algorithm 2 with decoupled L₂
+## Deterministic magnitude-Lion with decoupled L₂
 
-Let `g_t` be the combined actor–critic loss gradient, `G_t` the coordinatewise historical envelope, and `Δ_t` the bounded displacement:
+Let g_t be the combined actor–critic descent gradient and m_t the stored Lion momentum. This implementation deliberately removes Lion's sign projection and applies the full magnitude-bearing direction:
 
-    G_t = max(G_(t-1), abs(g_t))
-    n_t ~ Uniform([-1, 1]^d)
-    S_Gt(g_t) = sign(g_t + G_t * n_t)
-    Δ_(t+1) = clip_[-D∞,D∞](Δ_t - η_t * S_Gt(g_t))
-    s_(t+1) ~ Exponential(mean=1), sampled as -log(U_(t+1))
-    ρ_t = 1 - η_t * l2Decay
-    θ_(t+1) = ρ_t * θ_t + s_(t+1) * Δ_(t+1)
+    u_t = beta1 * m_t + (1 - beta1) * g_t
+    m_(t+1) = beta2 * m_t + (1 - beta2) * g_t
+    theta_(t+1) = (1 - learningRate * l2Decay) * theta_t
+                  - learningRate * u_t
 
-The order is significant: Algorithm 2 applies the previously available displacement to form the current iterate, queries its gradient, then computes the next displacement. The initial schedule entry is `η_0=0`; for `t≥1`,
+The defaults are beta1=0.9, beta2=0.99, learningRate=0.001, and l2Decay=0.0005. The optimizer has no stochastic-sign projection, optimizer RNG, exponential trajectory scale, bounded displacement, block averaging, or reservoir selection. No Lion bias correction is applied.
 
-    η_t = sqrt(2) * D∞ / sqrt(((t - 1) mod N) + 1)
+Decoupled L₂ remains independent of the gradient and momentum: the update computes the retention numerator S²−eta_raw·l2_raw, combines it with the full-magnitude update in widened Integer arithmetic, and rounds once at the final Q28.36 quotient. Retention applies to both mean and NoisyNet scale parameter slots. `modelSelectedWeights` remains as a compatibility accessor and now exposes current live weights; there are no completed-block averages.
 
-The default block length is `N=128`. After each block, the learner accumulates the N trajectory weights in arbitrary-precision `Integer` sums and forms the block mean. Reservoir sampling selects uniformly among completed block means; `modelSelectedWeights` exposes that selected output separately from the live trajectory weights and remains empty until the first block completes. The averages are outputs only; they are not fed back into the next trajectory point. The 32-bit Philox uniform grid makes the exponential and reservoir draws finite-grid approximations.
-
-Decoupled weight decay remains a separate multiplicative retention factor. It is not added to the stochastic gradient or displacement. The Q28.36 update computes `ρ_t = 1 - η_t*l2Decay` in an arbitrary-precision `Integer` numerator, then combines `ρ_t*θ_t + s_(t+1)*Δ_(t+1)` and rounds once at the final quotient. The decoupled weight-decay default remains `l2Decay=0.0001`; it is distinct from the actor/critic trace decays `lambda_actor=lambda_critic=0.9`.
-
-The defaults `D∞=0.001` and `N=128` are explicit engineering settings, not values derived from the paper's theorem for this RL task. Algorithm 2's guarantees assume a stochastic gradient oracle for a fixed non-convex objective with the paper's stated regularity conditions. This recurrent TD actor–critic, its bootstrapped target, straight-through actor, and added decoupled weight decay have not been shown to satisfy those assumptions. No convergence guarantee is claimed for this adaptation.
+The optimizer update is deterministic for a fixed gradient and state. That does not make the full learner deterministic: factorized NoisyNet parameter perturbations and sparsemax action sampling still use Philox streams. No convergence guarantee is claimed for this recurrent bootstrapped actor–critic, its straight-through sparsemax actor, or this magnitude-Lion adaptation.
 
 ## MinGRU reverse scan
 
