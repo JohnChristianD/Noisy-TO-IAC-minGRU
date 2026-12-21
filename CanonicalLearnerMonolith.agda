@@ -3871,6 +3871,22 @@ clearDutchTraces (p ∷ ps) =
 
 {-# COMPILE AGDA2HS clearDutchTraces #-}
 
+{-
+  Policy action sampling retains its antithetic Philox uniform. This stream
+  belongs to the policy, not to the deterministic optimizer.
+-}
+antitheticUnitFixed : Int -> Int
+antitheticUnitFixed raw = fixedSub (fixedSub fixedOne 16) raw
+
+{-# COMPILE AGDA2HS antitheticUnitFixed #-}
+
+uniformForPolicy : Int -> Int -> Nat -> Nat -> Nat -> Int
+uniformForPolicy key0 key1 episode stepIndex site =
+  antitheticUnitFixed
+    (philoxFirstUnit key0 key1 episode stepIndex (site + 99) 0)
+
+{-# COMPILE AGDA2HS uniformForPolicy #-}
+
 updateTrueOnlineActorCriticTransition :
   Hyper -> Int -> Int -> Int -> Int -> Int -> Int ->
   List Int -> List Int -> List ParamState -> List ParamState
