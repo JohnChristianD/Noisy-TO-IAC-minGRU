@@ -429,6 +429,8 @@ fixedAtanhEstrin value =
   in fixedMul value shape
 
 {-# COMPILE AGDA2HS fixedAtanhEstrin #-}
+{-# COMPILE AGDA2HS fixedTanhCayley #-}
+{-# COMPILE AGDA2HS fixedExp #-}
 
 fixedLogPositive : Int -> Int
 fixedLogPositive value =
@@ -2194,6 +2196,8 @@ factorizedNoisePairValue : Bool -> (Int × Int) -> Int
 factorizedNoisePairValue useSecond (first , second) =
   signedSqrtNormal (if useSecond then second else first)
 
+{-# COMPILE AGDA2HS factorizedNoisePairValue #-}
+
 factorizedNoisePairBoth : (Int × Int) -> List Int
 factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
@@ -3710,6 +3714,8 @@ matrixSigmaValues noiseScale fanIn slots =
   networkReplicate slots
     (fixedDiv noiseScale
       (fixedSqrt (natToFixed (networkMaxNat 1 fanIn))))
+
+{-# COMPILE AGDA2HS matrixSigmaValues #-}
 
 {-
   Only the scalar critic output row has trainable NoisyNet scale parameters.
