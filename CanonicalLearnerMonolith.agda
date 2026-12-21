@@ -1798,15 +1798,15 @@ withNetworkShape (MkNetworkShape observation hiddenWidth layers actions) k =
 {-# COMPILE AGDA2HS NetworkShape #-}
 {-# COMPILE AGDA2HS withNetworkShape #-}
 
-champHiddenDim : Nat
-champHiddenDim = 64
+defaultHiddenDim : Nat
+defaultHiddenDim = 64
 
-champNetworkShape : Nat -> Nat -> Nat -> NetworkShape
-champNetworkShape observation layers actions =
-  MkNetworkShape observation champHiddenDim layers actions
+defaultNetworkShape : Nat -> Nat -> Nat -> NetworkShape
+defaultNetworkShape observation layers actions =
+  MkNetworkShape observation defaultHiddenDim layers actions
 
-{-# COMPILE AGDA2HS champHiddenDim #-}
-{-# COMPILE AGDA2HS champNetworkShape #-}
+{-# COMPILE AGDA2HS defaultHiddenDim #-}
+{-# COMPILE AGDA2HS defaultNetworkShape #-}
 
 networkObservationDim : NetworkShape -> Nat
 networkObservationDim = observationDim
@@ -3836,7 +3836,7 @@ dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
     (delta + current - old) * DutchTrace - (current - old) * gradient.
   The actor scalar is negative sparsemax Fenchel-Young loss; the critic
   scalar is the independent state-value head. Negate the combined ascent
-  increment for StoSignSGD's descent interface.
+  increment for magnitude-Lion's descent interface.
 -}
 trueOnlineActorCriticLossGradient :
   Int -> Int -> Int -> List ParamState ->
