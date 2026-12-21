@@ -1958,20 +1958,24 @@ networkMatrixSlots shape =
       (networkGruLayerSlots shape)
 
 {-
-  SparseInit keeps at least one connection in each logical output block:
-  encoder, Q head, and candidate/update/highway block of every GRU layer.
+  SparseInit keeps one retained connection in each logical block:
+  encoder matrices, actor output rows, scalar critic row, and each candidate,
+  update-gate and highway block. Splitting the decoder mask ensures a sparse
+  actor mask cannot accidentally remove all critic-only noise parameters.
 -}
 networkMaskSlots : NetworkShape -> List Nat
 networkMaskSlots shape =
   if networkPufferMinimalShape shape
   then
     96 ∷ (16 * networkHiddenDim shape) ∷
-    networkDecoderSlots shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
+    networkHiddenDim shape ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
   else
     networkEncoderSlots shape ∷
-    networkDecoderSlots shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
+    networkHiddenDim shape ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
 
