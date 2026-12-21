@@ -3731,6 +3731,45 @@ networkSigmaValues noiseScale shape =
       (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
 {-# COMPILE AGDA2HS networkSigmaValues #-}
+
+data SparseInitResult : Set where
+  SparseInitReady : Model -> SparseInitResult
+  SparseInitInvalidShape : SparseInitResult
+  SparseInitMaskUnavailable : Nat -> Nat -> SparseInitResult
+
+{-# COMPILE AGDA2HS SparseInitResult #-}
+
+finishSparseInit :
+  NetworkShape -> Hyper -> Int -> (total retained : Nat) ->
+  SparseNetworkMaskResult -> SparseInitResult
+finishSparseInit _ _ _ total retained SparseNetworkMaskUnavailable =
+  SparseInitMaskUnavailable total retained
+finishSparseInit shape h seed total retained
+  (SparseNetworkMaskReady mask) =
+  if sparseNetworkSlots mask == total
+  then if sparseNetworkRetainedCount mask == retained
+       then withHyper h (λ _ _ _ _ _ _ noiseScale ->
+         let meanMask = sparseNetworkParameterBits mask
+             sigmaMask = sparseNetworkSigmaParameterBits mask
+             means = applySparseMask meanMask (networkMeanValues seed shape)
+             sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
+             params = initialParamStates means sigmas
+         in SparseInitReady
+              (MkModel shape params [] fixedZero fixedZero False 0))
+       else SparseInitMaskUnavailable total retained
+  else SparseInitMaskUnavailable total retained
+
+{-# COMPILE AGDA2HS finishSparseInit #-}
+
+initModel : NetworkShape -> Hyper -> Int -> SparseInitResult
+initModel shape h seed =
+  if networkShapeValid shape
+  then finishSparseInit shape h seed
+         (networkWeightCount shape)
+         (networkBudgetRetainedCount (networkMaskBudgets shape))
+         (sparseNetworkMaskBuild seed shape)
+  else SparseInitInvalidShape
+
 {-# COMPILE AGDA2HS initModel #-}
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
