@@ -3969,18 +3969,17 @@ stepModelTerminal h
     let scores =
           minGruSequenceQValues params shape history zero
             (networkActionCount shape)
-        probabilities = softmaxPolicyAff (scalePolicyScores tau scores)
+        probabilities = softmaxPolicyAff tau scores
         actorGradient =
           minGruSequenceCotangents params shape history
-            (appendList (policyLogGradient tau previousAction probabilities)
-              (fixedZero ∷ []))
+            (policyLogGradient tau previousAction probabilities)
         criticGradient =
           minGruSequenceCotangents params shape history
-            (basisCotangent (suc (networkActionCount shape))
-              (networkActionCount shape))
-        actorValue =
-          policyLogProbability tau scores probabilities previousAction
-        criticValue = minGruSequenceCriticValue params shape history
+            (tsallis2SoftValueCotangent tau probabilities)
+        actorValue = policyLogProbability previousAction probabilities
+        criticValue =
+          tsallis2SoftValue
+            (minGruSequenceCriticValue params shape history) probabilities
         paramsUpdated = updateTrueOnlineActorCriticTransition h reward
           actorValue actorOld criticValue criticOld fixedZero
           actorGradient criticGradient params
@@ -4004,21 +4003,19 @@ updatePendingActorCritic h reward shape params history actorOld criticOld
         minGruSequenceQValues params shape history zero
           (networkActionCount shape)
       previousProbabilities =
-        softmaxPolicyAff (scalePolicyScores tau previousScores)
+        softmaxPolicyAff tau previousScores
       previousActorValue =
-        policyLogProbability tau previousScores previousProbabilities
-          previousAction
+        policyLogProbability previousAction previousProbabilities
       previousCriticValue =
-        minGruSequenceCriticValue params shape history
+        tsallis2SoftValue
+          (minGruSequenceCriticValue params shape history)
+          previousProbabilities
       previousActorGradient =
         minGruSequenceCotangents params shape history
-          (appendList
-            (policyLogGradient previousAction previousProbabilities)
-            (fixedZero ∷ []))
+          (policyLogGradient tau previousAction previousProbabilities)
       previousCriticGradient =
         minGruSequenceCotangents params shape history
-          (basisCotangent (suc (networkActionCount shape))
-            (networkActionCount shape))
+          (tsallis2SoftValueCotangent tau previousProbabilities)
   in updateTrueOnlineActorCriticTransition h reward
        previousActorValue actorOld previousCriticValue criticOld
        nextValue previousActorGradient previousCriticGradient params
@@ -4037,8 +4034,15 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
         modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
+      criticScoresBefore =
+        minGruSequenceQValues params shape historyNow zero
+          (networkActionCount shape)
+      criticProbabilitiesBefore =
+        softmaxPolicyAff tau criticScoresBefore
       criticValueBefore =
-        minGruSequenceCriticValue params shape historyNow
+        tsallis2SoftValue
+          (minGruSequenceCriticValue params shape historyNow)
+          criticProbabilitiesBefore
       paramsNext =
         if hasPending
         then updatePendingActorCritic h reward shape params history
@@ -4047,17 +4051,19 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       scores =
         minGruSequenceQValues paramsNext shape historyNow zero
           (networkActionCount shape)
-      probabilities = softmaxPolicyAff (scalePolicyScores tau scores)
+      probabilities = softmaxPolicyAff tau scores
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = samplePolicyAff uniform scores probabilities
   in withPolicyAction sampled (λ action _ _ ->
        let actorOldNext =
              if hasPending
-             then policyLogProbability tau scores probabilities action
+             then policyLogProbability action probabilities
              else fixedZero
            criticOldNext =
              if hasPending
-             then minGruSequenceCriticValue paramsNext shape historyNow
+             then tsallis2SoftValue
+                    (minGruSequenceCriticValue paramsNext shape historyNow)
+                    probabilities
              else fixedZero
        in ModelStepReady
             (MkModel shape paramsNext historyNow actorOldNext criticOldNext
