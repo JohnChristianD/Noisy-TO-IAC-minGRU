@@ -223,12 +223,13 @@ twoPowNat (suc n) =
   in half + half
 
 word64ToNat : Word -> Nat
-word64ToNat value with Haskell.Prelude.wordToInteger value
-... | pos n = n
-... | negsuc _ = zero
+word64ToNat value =
+  unsafeIntToNat
+    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
 word64FromNat : Nat -> Word
-word64FromNat value = Haskell.Prelude.integerToWord (pos value)
+word64FromNat value =
+  Haskell.Prelude.integerToWord (Haskell.Prelude.Integer.pos value)
 
 {-# COMPILE AGDA2HS word64Modulus #-}
 {-# COMPILE AGDA2HS word64Mask #-}
