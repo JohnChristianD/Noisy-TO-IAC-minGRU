@@ -3318,41 +3318,7 @@ normalizePolicyProbs (first ∷ rest) =
 
 {-# COMPILE AGDA2HS normalizePolicyProbs #-}
 
-maximumFixed : List Int -> Int
-maximumFixed [] = fixedZero
-maximumFixed (x ∷ xs) = maxFixed x (maximumFixed xs)
 
-fixedDifferenceFromMaximum : Int -> Int -> Int
-fixedDifferenceFromMaximum score maximum =
-  let difference = toInteger score - toInteger maximum
-  in if difference < fixedMinInteger
-     then Haskell.Prelude.fromInteger fixedMinInteger
-     else Haskell.Prelude.fromInteger difference
-
-softmaxWeights : Int -> Int -> List Int -> List Int
-softmaxWeights _ _ [] = []
-softmaxWeights temperature maximum (score ∷ scores) =
-  let centered = fixedDifferenceFromMaximum score maximum
-      scaled = fixedDiv centered temperature
-  in fixedExp scaled ∷ softmaxWeights temperature maximum scores
-
-{-# COMPILE AGDA2HS softmaxWeights #-}
-
-{-
-  Barto's actor parameterization: action preferences induce a categorical
-  softmax policy. Subtracting the maximum score is exact shift invariance;
-  fixedExp therefore receives arguments in [-∞,0] and the denominator is
-  always positive for a nonempty action set.
--}
-softmaxPolicyAff : Int -> List Int -> List Int
-softmaxPolicyAff _ [] = []
-softmaxPolicyAff temperature scores =
-  if temperature <= fixedZero
-  then fixedOne ∷ listZerosFixed (listLengthNat scores - 1)
-  else normalizePolicyProbs
-    (softmaxWeights temperature (maximumFixed scores) scores)
-
-{-# COMPILE AGDA2HS softmaxPolicyAff #-}
 
 insertDescFixed : Int -> List Int -> List Int
 insertDescFixed value [] = value ∷ []
@@ -3398,6 +3364,23 @@ sparsemaxProbsAff scores =
 {-# COMPILE AGDA2HS sparseThresholdDesc #-}
 {-# COMPILE AGDA2HS sparseRawProbs #-}
 {-# COMPILE AGDA2HS sparsemaxProbsAff #-}
+
+-- Barto actor policy: sparsemax over preferences divided by temperature.
+scalePolicyScores : Int -> List Int -> List Int
+scalePolicyScores _ [] = []
+scalePolicyScores temperature (score ∷ scores) =
+  fixedDiv score temperature ∷ scalePolicyScores temperature scores
+
+{-# COMPILE AGDA2HS scalePolicyScores #-}
+
+sparsemaxPolicyAff : Int -> List Int -> List Int
+sparsemaxPolicyAff _ [] = []
+sparsemaxPolicyAff temperature scores =
+  if temperature <= fixedZero
+  then sparsemaxProbsAff scores
+  else sparsemaxProbsAff (scalePolicyScores temperature scores)
+
+{-# COMPILE AGDA2HS sparsemaxPolicyAff #-}
 
 samplePolicyGo :
   List Int -> List Int -> Nat -> Int -> Int ->
@@ -3484,33 +3467,70 @@ tsallis2SoftCotangent = tsallis2SoftProbabilities
 {-# COMPILE AGDA2HS tsallis2SoftCotangent #-}
 
 -- Score-function actor gradient: d log pi(a|s) / d preference_j.
-policyLogGradientFrom :
-  Int -> Nat -> Nat -> List Int -> List Int
-policyLogGradientFrom _ _ _ [] = []
-policyLogGradientFrom temperature selected index
+-- Piecewise score gradient for log(sparsemax(z / temperature)).
+-- On support S, p_i = z_i / temperature - threshold and
+-- d log p_a / dz_j = (1[a=j] - 1/|S|) / (temperature * p_a)
+-- for j in S, with zero derivative outside S.
+positiveSupportCount : List Int -> Nat
+positiveSupportCount [] = zero
+positiveSupportCount (probability ∷ probabilities) =
+  if probability > fixedZero
+  then suc (positiveSupportCount probabilities)
+  else positiveSupportCount probabilities
+
+{-# COMPILE AGDA2HS positiveSupportCount #-}
+
+sparsemaxLogGradientCoordinate :
+  Int -> Nat -> Nat -> Int -> Int -> Int
+sparsemaxLogGradientCoordinate temperature support selected
+  selectedProbability indexProbability =
+  if temperature <= fixedZero ||
+     selectedProbability <= fixedZero ||
+     indexProbability <= fixedZero ||
+     natLeBool 1 support == False
+  then fixedZero
+  else
+    let reciprocalSupport =
+          fixedDiv fixedOne (natToFixed support)
+        centered =
+          fixedSub
+            (if selected == indexProbability then fixedOne else fixedZero)
+            reciprocalSupport
+        denominator =
+          toInteger temperature * toInteger selectedProbability
+        numerator =
+          toInteger centered * fixedScaleSquared
+        rawGradient = quot numerator denominator
+    in if rawGradient > fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+       else if rawGradient < fixedMinInteger
+            then Haskell.Prelude.fromInteger fixedMinInteger
+            else Haskell.Prelude.fromInteger rawGradient
+
+{-# COMPILE AGDA2HS sparsemaxLogGradientCoordinate #-}
+
+sparsemaxLogGradientFrom :
+  Int -> Nat -> Nat -> Int -> Nat -> List Int -> List Int
+sparsemaxLogGradientFrom _ _ _ _ _ [] = []
+sparsemaxLogGradientFrom temperature support selected selectedProbability index
   (probability ∷ probabilities) =
-  let indicator = if selected == index then fixedOne else fixedZero
-      centered = fixedSub indicator probability
-      gradient =
-        if temperature <= fixedZero
-        then fixedZero
-        else fixedDiv centered temperature
-  in gradient ∷
-     policyLogGradientFrom temperature selected (suc index) probabilities
+  sparsemaxLogGradientCoordinate temperature support selected
+    selectedProbability index probability ∷
+  sparsemaxLogGradientFrom temperature support selected selectedProbability
+    (suc index) probabilities
+
+{-# COMPILE AGDA2HS sparsemaxLogGradientFrom #-}
 
 policyLogGradient : Int -> Nat -> Nat -> List Int -> List Int
-policyLogGradient temperature selected actionCount probabilities =
-  appendList
-    (policyLogGradientFrom temperature selected zero probabilities)
-    (listZerosFixed actionCount)
+policyLogGradient temperature selected criticActionCount probabilities =
+  let support = positiveSupportCount probabilities
+      selectedProbability = listAtFixed selected fixedZero probabilities
+      actorGradient =
+        sparsemaxLogGradientFrom temperature support selected
+          selectedProbability zero probabilities
+  in appendList actorGradient (listZerosFixed criticActionCount)
 
-policyLogProbability : Nat -> List Int -> Int
-policyLogProbability selected probabilities =
-  fixedLog (listAtFixed selected fixedZero probabilities)
-
-{-# COMPILE AGDA2HS policyLogGradientFrom #-}
 {-# COMPILE AGDA2HS policyLogGradient #-}
-{-# COMPILE AGDA2HS policyLogProbability #-}
 
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
@@ -3986,7 +4006,7 @@ stepModelTerminal h
   let actionCount = networkActionCount shape
       actorScores = minGruSequenceActorScores params shape history
       actorProbabilities =
-        softmaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
       criticActionValues = minGruSequenceActionValues params shape history
       currentSoftValue = tsallis2SoftValue criticActionValues
       actorGradient =
@@ -4017,7 +4037,7 @@ updatePendingActorCritic h reward shape params history previousAction nextSoftVa
   let actionCount = networkActionCount shape
       actorScores = minGruSequenceActorScores params shape history
       actorProbabilities =
-        softmaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
       criticActionValues = minGruSequenceActionValues params shape history
       currentSoftValue = tsallis2SoftValue criticActionValues
       actorGradient =
@@ -4055,7 +4075,7 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
         else params
       scores = minGruSequenceActorScores paramsNext shape historyNow
       probabilities =
-        softmaxPolicyAff
+        sparsemaxPolicyAff
           (withHyper h (λ _ _ _ tau _ _ _ → tau)) scores
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = samplePolicyAff uniform scores probabilities
