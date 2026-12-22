@@ -398,16 +398,16 @@ fixedExp value =
 
 {- 
   The normalized Cayley coordinate is y = (m - 1)/(m + 1), with
-  0 <= y <= 1/3. Hence log(m) = 2 atanh(y), and
+  0 <= y <= 1/3. Thus log(m) = 2 atanh(y), where
 
-    atanh(y) = y * (1 + q/3 + q²/5 + ...),  q = y².
+    atanh(y) = y / (1 - q/(3 - 4q/(5 - 9q/(7 - ...)))),
+    q = y².
 
   q is the one-dimensional quadrance from Linear.Metric's Num-only
   definition, retained exactly as yRaw² / fixedScaleSquared. Evaluate
-  eleven terms by a finite Horner recurrence in Integer at scale S².
-  This avoids Q28.36 intermediate rounding and Chebyshev approximation.
-  The remaining series tail on this interval is below 0.036 raw Q28.36
-  units; final conversion truncates toward zero.
+  seven levels of Gauss's atanh continued fraction in Integer at scale S².
+  This removes the Chebyshev approximation and Estrin polynomial evaluator;
+  only the final atanh value is narrowed to Q28.36 Int.
 -}
 fixedQuadranceNumerator : Int -> Integer
 fixedQuadranceNumerator value =
@@ -415,26 +415,26 @@ fixedQuadranceNumerator value =
 
 {-# COMPILE AGDA2HS fixedQuadranceNumerator #-}
 
-fixedAtanhFactorFromRange :
+fixedAtanhDenominatorFromRange :
   ∀ {@0 count : Nat} →
   NatRangeStream count -> Integer -> Integer -> Integer -> Integer
-fixedAtanhFactorFromRange NatRangeDone _ _ factor = factor
-fixedAtanhFactorFromRange (NatRangeYield remaining)
-  quadrance denominator factor =
-  fixedAtanhFactorFromRange (remaining .force)
-    quadrance (denominator - 2)
-    (quot fixedScaleSquared denominator +
-      quot (quadrance * factor) fixedScaleSquared)
+fixedAtanhDenominatorFromRange NatRangeDone _ _ denominator = denominator
+fixedAtanhDenominatorFromRange (NatRangeYield remaining)
+  quadrance index denominator =
+  fixedAtanhDenominatorFromRange (remaining .force)
+    quadrance (index - 1)
+    ((2 * index - 1) * fixedScaleSquared -
+      quot (index * index * quadrance * fixedScaleSquared) denominator)
 
-{-# COMPILE AGDA2HS fixedAtanhFactorFromRange #-}
+{-# COMPILE AGDA2HS fixedAtanhDenominatorFromRange #-}
 
 fixedAtanhQuadrance : Int -> Int
 fixedAtanhQuadrance value =
   let quadrance = fixedQuadranceNumerator value
-      factor = fixedAtanhFactorFromRange (natRange 10)
-        quadrance 19 (quot fixedScaleSquared 21)
+      denominator = fixedAtanhDenominatorFromRange (natRange 7)
+        quadrance 7 (15 * fixedScaleSquared)
   in Haskell.Prelude.fromInteger
-       (quot (toInteger value * factor) fixedScaleSquared)
+       (quot (toInteger value * fixedScaleSquared) denominator)
 
 {-# COMPILE AGDA2HS fixedAtanhQuadrance #-}
 {-# COMPILE AGDA2HS fixedTanhCayley #-}
