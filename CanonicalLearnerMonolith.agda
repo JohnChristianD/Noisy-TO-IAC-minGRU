@@ -454,17 +454,16 @@ shiftLInt64 value amount =
   word64BitsToInt (shiftLWord64 (intToWord64Bits value) amount)
 
 shiftRInt64 : Int -> Nat -> Int
-shiftRInt64 value amount =
-  if amount < 64
-  then
-    let bits = word64ToNat (intToWord64Bits value)
-        shifted = div bits (twoPowNat amount)
-        signFill =
-          if isNegativeInt value
-          then word64Modulus - (twoPowNat (64 - amount))
-          else zero
-    in word64BitsToInt (word64FromNat (shifted + signFill))
-  else if isNegativeInt value then -1 else 0
+shiftRInt64 value amount with amount < 64
+... | True =
+  let bits = word64ToNat (intToWord64Bits value)
+      shifted = div bits (twoPowNat amount)
+      signFill =
+        if isNegativeInt value
+        then word64Modulus - (twoPowNat (64 - amount))
+        else zero
+  in word64BitsToInt (word64FromNat (shifted + signFill))
+... | False = if isNegativeInt value then -1 else 0
 
 rotateLInt64 : Int -> Nat -> Int
 rotateLInt64 value amount =
