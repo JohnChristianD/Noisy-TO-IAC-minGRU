@@ -24,7 +24,7 @@
         let pkgs = pkgsFor system;
         in (pkgs.haskellPackages.ghcWithPackages.override {
           useLLVM = false;
-        }) (_ps: [ ]);
+        }) (ps: [ ps.integer-roots ]);
 
       # All interactive and CI invocations use the same native GHC flags.
       ghcCommandFor = system:
