@@ -253,13 +253,9 @@ intLog2 value =
 fixedScale : Integer
 fixedScale = 68719476736
 
--- Guard scale for logarithm interval refinement and exp2 root products.
+-- Q128 guard scale for the integer exp2 root product.
 fixedLogGuardScale : Integer
 fixedLogGuardScale = 340282366920938463463374607431768211456
-
--- floor(ln(2) * 2^128); the adjacent integer is a strict upper bound.
-fixedLn2Guard : Integer
-fixedLn2Guard = 235865763225513294137944142764154484399
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
