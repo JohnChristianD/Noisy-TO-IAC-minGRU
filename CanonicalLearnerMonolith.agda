@@ -3372,7 +3372,10 @@ probabilitySquares (p ∷ ps) =
 
 {-# COMPILE AGDA2HS probabilitySquares #-}
 
--- Tsallis entropy H₂(π) = (1 - sum_a π(a)^2), with alpha=0.05.
+-- Tsallis-2 entropy H₂(π) = (1 - sum_a π(a)^2).
+-- V_soft(s) = V(s) + alpha * H₂(π(.|s)); alpha = 0.05.
+-- The entropy cotangent flows through actor preferences and the scalar
+-- critic cotangent flows through the final value head.
 tsallis2Alpha : Int
 tsallis2Alpha = fixedRatio 1 20
 
@@ -3872,11 +3875,16 @@ dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
 {-# COMPILE AGDA2HS dutchActorCriticTraceParams #-}
 
 {-
-  Both channels use the true-online correction:
-    (delta + current - old) * DutchTrace - (current - old) * gradient.
-  The actor scalar is negative sparsemax Fenchel-Young loss; the critic
-  scalar is the independent state-value head. Negate the combined ascent
-  increment for magnitude-Lion's descent interface.
+  The underlying Barto actor-critic signals are:
+    actor:  ∇ log π(a_t | s_t)
+    critic: ∇ V_soft(s_t)
+    delta:  r_t + γ V_soft(s_(t+1)) - V_soft(s_t).
+
+  Independent actor and critic Dutch traces carry these signals. The
+  true-online correction retains each channel's current-minus-old prediction
+  correction; the combined ascent increment is negated for SGD's descent
+  interface. The policy itself is ordinary categorical softmax, not a
+  straight-through relaxation.
 -}
 trueOnlineActorCriticLossGradient :
   Int -> Int -> Int -> List ParamState ->
