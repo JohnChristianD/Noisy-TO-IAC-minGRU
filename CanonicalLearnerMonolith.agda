@@ -464,14 +464,52 @@ fixedLog value =
   then Haskell.Prelude.fromInteger fixedMinInteger
   else fixedLogPositive value
 
+{- 
+  Hackage integer-roots supplies the extracted arbitrary-precision integer
+  square root. This bounded Agda model establishes the same floor-root
+  computation over the full radicand range admitted by fixedSqrtRatio:
+  0 <= radicand <= fixedMaxInteger² < 2^126.
+-}
+integerSquareRootSearch : Nat -> Integer -> Integer -> Integer -> Integer
+integerSquareRootSearch zero lower _ _ = lower
+integerSquareRootSearch (suc fuel) lower upper value =
+  if upper - lower <= 1
+  then lower
+  else
+    let middle = quot (lower + upper) 2
+    in if middle * middle <= value
+       then integerSquareRootSearch fuel middle upper value
+       else integerSquareRootSearch fuel lower middle value
+
+{-# COMPILE AGDA2HS integerSquareRootSearch #-}
+
+{-# FOREIGN AGDA2HS
+import qualified Math.NumberTheory.Roots as IntegerRoots
+
+fixedIntegerSquareRoot :: Integer -> Integer
+fixedIntegerSquareRoot = IntegerRoots.integerSquareRoot
+#-}
+fixedIntegerSquareRoot : Integer -> Integer
+fixedIntegerSquareRoot value =
+  if value <= 0
+  then 0
+  else integerSquareRootSearch 63 0 (fixedMaxInteger + 1) value
+
+{-# COMPILE AGDA2HS fixedIntegerSquareRoot existing #-}
+
 fixedSqrtRatio : Int -> Int -> Int
 fixedSqrtRatio numerator denominator =
   if numerator <= fixedZero || denominator <= fixedZero
   then fixedZero
   else
-    let logRatio = fixedSub (fixedLog numerator) (fixedLog denominator)
-        halfLogRatio = fixedMul (fixedRatio 1 2) logRatio
-    in fixedExp halfLogRatio
+    let radicand =
+          quot (toInteger numerator * fixedScaleSquared)
+               (toInteger denominator)
+        maxRadicand = fixedMaxInteger * fixedMaxInteger
+        boundedRadicand =
+          if radicand > maxRadicand then maxRadicand else radicand
+    in Haskell.Prelude.fromInteger
+         (fixedIntegerSquareRoot boundedRadicand)
 
 fixedSqrt : Int -> Int
 fixedSqrt value = fixedSqrtRatio value fixedOne
