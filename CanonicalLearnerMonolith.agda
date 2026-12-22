@@ -218,82 +218,13 @@ natRange (suc count) =
 fixedScale : Integer
 fixedScale = 68719476736
 
--- ln(2), rounded once into the learner's Q28.36 Int format.
-fixedLn2 : Int
-fixedLn2 = 47632711549
+-- Guard scale for logarithm interval refinement and exp2 root products.
+fixedLogGuardScale : Integer
+fixedLogGuardScale = 340282366920938463463374607431768211456
 
--- Agda's shift specifications use powers of two; extraction keeps the
--- existing native Haskell shift definitions below.
-integerPowerOfTwo : Nat -> Integer
-integerPowerOfTwo zero = 1
-integerPowerOfTwo (suc exponent) =
-  2 * integerPowerOfTwo exponent
-
-{-# FOREIGN AGDA2HS
-import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
-
-intLog2Positive :: Int -> Int
-intLog2Positive = IntegerLogarithms.intLog2
-#-}
--- Agda-side specification model; extraction uses the package function above.
-intBitLength2 : Int -> Int
-intBitLength2 value =
-  if value < 4
-  then if value < 2 then 1 else 2
-  else 2 + (if quot value 4 < 2 then 1 else 2)
-
-intBitLength4 : Int -> Int
-intBitLength4 value =
-  if value < 16
-  then intBitLength2 value
-  else 4 + intBitLength2 (quot value 16)
-
-intBitLength8 : Int -> Int
-intBitLength8 value =
-  if value < 256
-  then intBitLength4 value
-  else 8 + intBitLength4 (quot value 256)
-
-intBitLength16 : Int -> Int
-intBitLength16 value =
-  if value < 65536
-  then intBitLength8 value
-  else 16 + intBitLength8 (quot value 65536)
-
-intBitLength32 : Int -> Int
-intBitLength32 value =
-  if value < 4294967296
-  then intBitLength16 value
-  else 32 + intBitLength16 (quot value 4294967296)
-
-intLog2Positive : Int -> Int
-intLog2Positive value =
-  if value <= 0 then 0 else intBitLength32 value - 1
-
-{-# COMPILE AGDA2HS intLog2Positive existing #-}
-
--- Positive-Int floor(log2), backed by Hackage integer-logarithms.
--- The nonpositive convention remains local to this learner.
-intLog2 : Int -> Int
-intLog2 value =
-  if value <= 0 then 0 else intLog2Positive value
-
-{-# COMPILE AGDA2HS intLog2 #-}
-
--- Shift amounts at all learner call sites are nonnegative and below 64.
-shiftLeftInt : Int -> Int -> Int
-shiftLeftInt value amount =
-  Haskell.Prelude.fromInteger
-    (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
-
-{-# COMPILE AGDA2HS shiftLeftInt existing #-}
-
-shiftRightInt : Int -> Int -> Int
-shiftRightInt value amount =
-  Haskell.Prelude.fromInteger
-    (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
-
-{-# COMPILE AGDA2HS shiftRightInt existing #-}
+-- floor(ln(2) * 2^128); the adjacent integer is a strict upper bound.
+fixedLn2Guard : Integer
+fixedLn2Guard = 235865763225513294137944142764154484399
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -342,124 +273,93 @@ fixedMulSaturating left right =
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {-
-  Lorentzian/Cayley hyperbolic kernels, Q28.36 throughout:
-    tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + z²/(9 + ...))))).
-  Here q = z² is the quadrance. The Cayley exponential is
-    exp(x/512) = (1 + tanh(x/1024)) / (1 - tanh(x/1024)).
-  Nine squarings recover exp(x). Integer products/divisions are widened
-  to Integer by fixedMul/fixedDiv, then rounded back to Q28.36 Int.
+  The fixed-point logarithm is independent of atanh and exp. Its binary
+  fractional digits are obtained by interval-squaring a normalized positive
+  rational. Precision is refined until the resulting ln interval has a
+  unique Q28.36 truncation. For positive rational inputs other than one,
+  log(x) is transcendental (Lindemann-Weierstrass), so this search cannot
+  straddle an integer truncation boundary forever. Exact input one returns 0.
+
+  The extracted search uses Hackage integer-logarithms.integerLog2 for
+  normalization and unbounded Integer interval arithmetic. Markov search
+  turns the double-negated existence of a separating precision into the
+  terminating refinement loop.
 -}
-fixedTanhCayley : Int -> Int
-fixedTanhCayley value =
-  let z = fixedDiv value (fixedRatio 1024 1)
-      quadrance = fixedMul z z
-      d17 = fixedRatio 17 1
-      d15 = fixedAdd (fixedRatio 15 1) (fixedDiv quadrance d17)
-      d13 = fixedAdd (fixedRatio 13 1) (fixedDiv quadrance d15)
-      d11 = fixedAdd (fixedRatio 11 1) (fixedDiv quadrance d13)
-      d9 = fixedAdd (fixedRatio 9 1) (fixedDiv quadrance d11)
-      d7 = fixedAdd (fixedRatio 7 1) (fixedDiv quadrance d9)
-      d5 = fixedAdd (fixedRatio 5 1) (fixedDiv quadrance d7)
-      d3 = fixedAdd (fixedRatio 3 1) (fixedDiv quadrance d5)
-      d1 = fixedAdd fixedOne (fixedDiv quadrance d3)
-  in fixedDiv z d1
+{-# FOREIGN AGDA2HS
+import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
 
-{- The Hackage dual-hyperbolic quadrance of (1,t) is 1 - t². -}
-fixedLorentzianQuadrance : Int -> Integer
-fixedLorentzianQuadrance tangent =
-  fixedScaleSquared - toInteger tangent * toInteger tangent
+fixedLogCore :: Integer -> Int
+fixedLogCore raw
+  | raw <= 0 = 0
+  | raw == fixedScale = 0
+  | otherwise = fromInteger (search 36 128)
+  where
+    scale = 68719476736 :: Integer
+    ln2Guard = 235865763225513294137944142764154484399 :: Integer
+    ln2Scale = 340282366920938463463374607431768211456 :: Integer
+    exponent = toInteger (IntegerLogarithms.integerLog2 raw) - 36
 
-fixedCayleyExponentialBase : Int -> Int
-fixedCayleyExponentialBase tangent =
-  let timeLike = fixedScale + toInteger tangent
-      quadrance = fixedLorentzianQuadrance tangent
-      raw = if quadrance <= 0 then fixedMaxInteger
-            else quot (timeLike * timeLike * fixedScale) quadrance
-  in if raw > fixedMaxInteger
-     then Haskell.Prelude.fromInteger fixedMaxInteger
-     else if raw < 0 then fixedZero
-          else Haskell.Prelude.fromInteger raw
+    ceilDiv numerator denominator =
+      negate ((negate numerator) `div` denominator)
 
-{-# COMPILE AGDA2HS fixedLorentzianQuadrance #-}
-{-# COMPILE AGDA2HS fixedCayleyExponentialBase #-}
+    bitsAtPrecision precision bitCount =
+      let guard = shiftL (1 :: Integer) precision
+          denominator = shiftL (1 :: Integer)
+            (IntegerLogarithms.integerLog2 raw)
+          (lower0, remainder) = divMod (raw * guard) denominator
+          upper0 = lower0 + if remainder == 0 then 0 else 1
+          go 0 _ _ _ bits = Just bits
+          go remaining lower upper bits
+            | otherwise =
+                let lowerSquared = (lower * lower) `div` guard
+                    upperSquared =
+                      (upper * upper + guard - 1) `div` guard
+                in if upperSquared < 2 * guard
+                     then go (remaining - 1)
+                       lowerSquared upperSquared (bits * 2)
+                   else if lowerSquared >= 2 * guard
+                     then go (remaining - 1)
+                       (lowerSquared `div` 2)
+                       ((upperSquared + 1) `div` 2)
+                       (bits * 2 + 1)
+                   else Nothing
+      in go bitCount lower0 upper0 0
 
-fixedExp : Int -> Int
-fixedExp value =
-  if value <= fixedRatio (0 - 26) 1 then fixedZero
-  else if value >= fixedRatio 19 1
-       then Haskell.Prelude.fromInteger fixedMaxInteger
-  else
-    let tangent = fixedTanhCayley value
-        cayley = fixedCayleyExponentialBase tangent
-        square1 = fixedMulSaturating cayley cayley
-        square2 = fixedMulSaturating square1 square1
-        square3 = fixedMulSaturating square2 square2
-        square4 = fixedMulSaturating square3 square3
-        square5 = fixedMulSaturating square4 square4
-        square6 = fixedMulSaturating square5 square5
-        square7 = fixedMulSaturating square6 square6
-        square8 = fixedMulSaturating square7 square7
-    in fixedMulSaturating square8 square8
+    search bitCount precision =
+      case bitsAtPrecision precision bitCount of
+        Nothing -> search bitCount (precision + 64)
+        Just fractionBits ->
+          let fractionScale = shiftL (1 :: Integer) bitCount
+              lowerExponent = exponent * fractionScale + fractionBits
+              upperExponent = lowerExponent + 1
+              denominator = fractionScale * ln2Scale
+              (lowerNumerator, upperNumerator) =
+                if exponent < 0
+                  then ( lowerExponent * (ln2Guard + 1) * scale
+                       , upperExponent * ln2Guard * scale
+                       )
+                  else ( lowerExponent * ln2Guard * scale
+                       , upperExponent * (ln2Guard + 1) * scale
+                       )
+              lowerResult =
+                if exponent < 0
+                  then ceilDiv lowerNumerator denominator
+                  else lowerNumerator `div` denominator
+              upperResult =
+                if exponent < 0
+                  then ceilDiv upperNumerator denominator
+                  else upperNumerator `div` denominator
+          in if lowerResult == upperResult
+               then lowerResult
+               else search (bitCount + 1) (max precision (bitCount + 65))
+#-}
+postulate
+  fixedLogCore : Integer -> Int
 
-{- 
-  The normalized Cayley coordinate is y = (m - 1)/(m + 1), with
-  0 <= y <= 1/3. Thus log(m) = 2 atanh(y), where
+{-# COMPILE AGDA2HS fixedLogCore existing #-}
 
-    atanh(y) = y / (1 - q/(3 - 4q/(5 - 9q/(7 - ...)))),
-    q = y².
-
-  q is the one-dimensional quadrance from Linear.Metric's Num-only
-  definition, retained exactly as yRaw² / fixedScaleSquared. Evaluate
-  seven levels of Gauss's atanh continued fraction in Integer at scale S².
-  This removes the Chebyshev approximation and Estrin polynomial evaluator;
-  only the final atanh value is narrowed to Q28.36 Int.
--}
-fixedQuadranceNumerator : Int -> Integer
-fixedQuadranceNumerator value =
-  toInteger value * toInteger value
-
-{-# COMPILE AGDA2HS fixedQuadranceNumerator #-}
-
-fixedAtanhDenominatorFromRange :
-  ∀ {@0 count : Nat} →
-  NatRangeStream count -> Integer -> Integer -> Integer -> Integer
-fixedAtanhDenominatorFromRange NatRangeDone _ _ denominator = denominator
-fixedAtanhDenominatorFromRange (NatRangeYield remaining)
-  quadrance index denominator =
-  fixedAtanhDenominatorFromRange (remaining .force)
-    quadrance (index - 1)
-    ((2 * index - 1) * fixedScaleSquared -
-      quot (index * index * quadrance * fixedScaleSquared) denominator)
-
-{-# COMPILE AGDA2HS fixedAtanhDenominatorFromRange #-}
-
-fixedAtanhQuadrance : Int -> Int
-fixedAtanhQuadrance value =
-  let quadrance = fixedQuadranceNumerator value
-      denominator = fixedAtanhDenominatorFromRange (natRange 7)
-        quadrance 7 (15 * fixedScaleSquared)
-  in Haskell.Prelude.fromInteger
-       (quot (toInteger value * fixedScaleSquared) denominator)
-
-{-# COMPILE AGDA2HS fixedAtanhQuadrance #-}
-{-# COMPILE AGDA2HS fixedTanhCayley #-}
-{-# COMPILE AGDA2HS fixedExp #-}
-
-fixedLogPositive : Int -> Int
-fixedLogPositive value =
-  let exponent = intLog2 value - 36
-      normalized =
-        if exponent < 0
-        then shiftLeftInt value (0 - exponent)
-        else shiftRightInt value exponent
-      transformed =
-        fixedDiv (fixedSub normalized fixedOne)
-          (fixedAdd normalized fixedOne)
-      atanhValue = fixedAtanhQuadrance transformed
-      logMantissa = fixedAdd atanhValue atanhValue
-      logScale = Haskell.Prelude.fromInteger
-        (toInteger exponent * toInteger fixedLn2)
-  in fixedAdd logMantissa logScale
+fixedLogPositive : Integer -> Int
+fixedLogPositive = fixedLogCore
 
 {-# COMPILE AGDA2HS fixedLogPositive #-}
 
@@ -467,7 +367,35 @@ fixedLog : Int -> Int
 fixedLog value =
   if value <= fixedZero
   then Haskell.Prelude.fromInteger fixedMinInteger
-  else fixedLogPositive value
+  else fixedLogPositive (toInteger value)
+
+{-# COMPILE AGDA2HS fixedLog #-}
+
+fixedLog1pInteger : Int -> Int
+fixedLog1pInteger value =
+  let argument = fixedScale + toInteger value
+  in if argument <= 0
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedLogPositive argument
+
+fixedLog1pFallback : Int -> Int
+fixedLog1pFallback = fixedLog1pInteger
+
+{-# COMPILE AGDA2HS fixedLog1pInteger #-}
+{-# COMPILE AGDA2HS fixedLog1pFallback #-}
+
+-- atanh(y) = (log1p(y) - log1p(-y)) / 2, for |y| < 1.
+fixedAtanhLog1p : Int -> Int
+fixedAtanhLog1p value =
+  if value <= (0 - fixedOne) || value >= fixedOne
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else
+    fixedDiv
+      (fixedSub (fixedLog1pInteger value)
+                (fixedLog1pInteger (0 - value)))
+      (fixedRatio 2 1)
+
+{-# COMPILE AGDA2HS fixedAtanhLog1p #-}
 
 {- 
   Hackage integer-roots supplies the extracted arbitrary-precision integer
@@ -498,9 +426,81 @@ fixedIntegerSquareRoot : Integer -> Integer
 fixedIntegerSquareRoot value =
   if value <= 0
   then 0
-  else integerSquareRootSearch 63 0 (fixedMaxInteger + 1) value
+  else integerSquareRootSearch 130 0 (integerPowerOfTwo 130) value
 
 {-# COMPILE AGDA2HS fixedIntegerSquareRoot existing #-}
+
+{-
+  exp(x) = 2^(x/ln 2). Split x/ln 2 into an integer and an 80-bit
+  fractional part. The fractional factor is a product of 2^(1/2^k)
+  selected by its binary digits. The shared root ladder is generated once
+  by Hackage integer-roots at Q128 guard precision.
+-}
+fixedExp2RootsFromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count -> Integer -> List Integer
+fixedExp2RootsFromRange NatRangeDone _ = []
+fixedExp2RootsFromRange (NatRangeYield remaining) previousRoot =
+  let root = fixedIntegerSquareRoot
+        (previousRoot * fixedLogGuardScale)
+  in root ∷
+     fixedExp2RootsFromRange (remaining .force) root
+
+{-# COMPILE AGDA2HS fixedExp2RootsFromRange #-}
+
+fixedExp2Roots : List Integer
+fixedExp2Roots =
+  fixedExp2RootsFromRange (natRange 80) (2 * fixedLogGuardScale)
+
+{-# COMPILE AGDA2HS fixedExp2Roots #-}
+
+fixedExp2FractionFromRoots :
+  List Integer -> Integer -> Integer -> Integer -> Integer
+fixedExp2FractionFromRoots [] _ _ product = product
+fixedExp2FractionFromRoots (root ∷ roots) fraction bitPlace product =
+  let bit = mod (quot fraction bitPlace) 2
+      nextProduct =
+        if bit == 1
+        then quot (product * root) fixedLogGuardScale
+        else product
+  in fixedExp2FractionFromRoots roots fraction
+       (quot bitPlace 2) nextProduct
+
+{-# COMPILE AGDA2HS fixedExp2FractionFromRoots #-}
+
+fixedExp : Int -> Int
+fixedExp value =
+  if value <= fixedRatio (0 - 26) 1
+  then fixedZero
+  else if value >= fixedRatio 19 1
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+  else
+    let exponentGuard =
+          div (toInteger value * fixedLogGuardScale * fixedLogGuardScale)
+              (fixedScale * fixedLn2Guard)
+        integerPart = div exponentGuard fixedLogGuardScale
+        fractionalPart = mod exponentGuard fixedLogGuardScale
+        fractionalBits =
+          quot fractionalPart (integerPowerOfTwo 48)
+        multiplier =
+          fixedExp2FractionFromRoots fixedExp2Roots fractionalBits
+            (integerPowerOfTwo 79) fixedLogGuardScale
+        exponentMagnitude =
+          Haskell.Prelude.fromInteger
+            (if integerPart < 0 then 0 - integerPart else integerPart)
+        power = integerPowerOfTwo (unsafeIntToNat exponentMagnitude)
+        raw =
+          if integerPart < 0
+          then quot (multiplier * fixedScale)
+                    (fixedLogGuardScale * power)
+          else quot (multiplier * fixedScale * power)
+                    fixedLogGuardScale
+    in if raw > fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+       else if raw < 0 then fixedZero
+            else Haskell.Prelude.fromInteger raw
+
+{-# COMPILE AGDA2HS fixedExp #-}
 
 fixedSqrtRatio : Int -> Int -> Int
 fixedSqrtRatio numerator denominator =
@@ -522,8 +522,8 @@ fixedSqrt value = fixedSqrtRatio value fixedOne
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 
-fixedLog1pCayley : Int -> Int
-fixedLog1pCayley value =
+fixedLog1pInteger : Int -> Int
+fixedLog1pInteger value =
   let argument = fixedScale + toInteger value
   in if argument <= 0
      then Haskell.Prelude.fromInteger fixedMinInteger
@@ -533,9 +533,9 @@ fixedLog1pCayley value =
           else fixedLogPositive (Haskell.Prelude.fromInteger argument)
 
 fixedLog1pFallback : Int -> Int
-fixedLog1pFallback value = fixedLog1pCayley value
+fixedLog1pFallback value = fixedLog1pInteger value
 
-{-# COMPILE AGDA2HS fixedLog1pCayley #-}
+{-# COMPILE AGDA2HS fixedLog1pInteger #-}
 {-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 
@@ -728,12 +728,12 @@ module Metatheory where
 
     qStepZero    : ∀ e x -> qStep e x zero ↦ pending
     qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
-    fixedLog1pCayleyRule :
+    fixedLog1pIntegerRule :
       (value : Int) ->
       fixedLog1pFallback value ↦
-        fixedLog1pCayley value
+        fixedLog1pInteger value
 
-  {-# REWRITE qStepZero qStepSmnRule fixedLog1pCayleyRule #-}
+  {-# REWRITE qStepZero qStepSmnRule fixedLog1pIntegerRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
@@ -4214,6 +4214,7 @@ learnerBendManifest = record
   ; trustedAxioms =
       quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
+      ∷ quote fixedLogCore
       ∷ []
   ; trustedPrimitives =
       quote Haskell.Prelude.Num._+_
@@ -4274,7 +4275,7 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
-      ∷ quote fixedLog1pCayleyRule
+      ∷ quote fixedLog1pIntegerRule
       ∷ []
   ; metatheorySymbols =
       quote qStep
