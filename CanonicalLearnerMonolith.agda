@@ -215,78 +215,47 @@ natRange (suc count) =
   Multiplication and division truncate toward zero. fixedDiv and fixedRatio
   require nonzero denominators. fixedSqrt maps nonpositive inputs to zero.
 -}
-fixedScale : Integer
-fixedScale = 68719476736
-
--- ln(2), rounded once into the learner's Q28.36 Int format.
-fixedLn2 : Int
-fixedLn2 = 47632711549
-
--- Agda's shift specifications use powers of two; extraction keeps the
--- existing native Haskell shift definitions below.
 integerPowerOfTwo : Nat -> Integer
 integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
--- Exact bit length for positive signed Int. Each stage tests one power-of-two
--- boundary and, when crossed, reduces by a constant power-of-two quotient.
--- Haskell.Prelude.Integral supplies the native Int quot operation.
-intBitLength2 : Int -> Int
-intBitLength2 value =
-  if value < 4
-  then if value < 2 then 1 else 2
-  else 2 + (if quot value 4 < 2 then 1 else 2)
+integerPower : Nat -> Integer -> Integer
+integerPower zero _ = 1
+integerPower (suc exponent) base =
+  base * integerPower exponent base
 
-intBitLength4 : Int -> Int
-intBitLength4 value =
-  if value < 16
-  then intBitLength2 value
-  else 4 + intBitLength2 (quot value 16)
+integerLog2FromFuel : Nat -> Nat -> Integer -> Nat
+integerLog2FromFuel zero bits _ = bits
+integerLog2FromFuel (suc fuel) bits value =
+  if value < 2
+  then bits
+  else integerLog2FromFuel fuel (suc bits) (quot value 2)
 
-intBitLength8 : Int -> Int
-intBitLength8 value =
-  if value < 256
-  then intBitLength4 value
-  else 8 + intBitLength4 (quot value 256)
+integerLog2 : Integer -> Nat
+integerLog2 value =
+  integerLog2FromFuel 130 zero value
 
-intBitLength16 : Int -> Int
-intBitLength16 value =
-  if value < 65536
-  then intBitLength8 value
-  else 16 + intBitLength8 (quot value 65536)
+{-# COMPILE AGDA2HS integerPowerOfTwo #-}
+{-# COMPILE AGDA2HS integerPower #-}
+{-# COMPILE AGDA2HS integerLog2FromFuel #-}
+{-# COMPILE AGDA2HS integerLog2 #-}
 
-intBitLength32 : Int -> Int
-intBitLength32 value =
-  if value < 4294967296
-  then intBitLength16 value
-  else 32 + intBitLength16 (quot value 4294967296)
+intLog2 : Int -> Int
+intLog2 value =
+  if value <= 0
+  then 0
+  else Haskell.Prelude.fromInteger
+    (toInteger (integerLog2 (toInteger value)))
 
-intBitLength : Int -> Int
-intBitLength value =
-  if value <= 0 then 0 else intBitLength32 value
+{-# COMPILE AGDA2HS intLog2 #-}
 
-{-# COMPILE AGDA2HS intBitLength2 #-}
-{-# COMPILE AGDA2HS intBitLength4 #-}
-{-# COMPILE AGDA2HS intBitLength8 #-}
-{-# COMPILE AGDA2HS intBitLength16 #-}
-{-# COMPILE AGDA2HS intBitLength32 #-}
-{-# COMPILE AGDA2HS intBitLength #-}
+fixedScale : Integer
+fixedScale = 68719476736
 
--- Shift amounts at all learner call sites are nonnegative and below 64.
-shiftLeftInt : Int -> Int -> Int
-shiftLeftInt value amount =
-  Haskell.Prelude.fromInteger
-    (toInteger value * integerPowerOfTwo (unsafeIntToNat amount))
-
-{-# COMPILE AGDA2HS shiftLeftInt existing #-}
-
-shiftRightInt : Int -> Int -> Int
-shiftRightInt value amount =
-  Haskell.Prelude.fromInteger
-    (quot (toInteger value) (integerPowerOfTwo (unsafeIntToNat amount)))
-
-{-# COMPILE AGDA2HS shiftRightInt existing #-}
+-- Q128 guard scale for the integer exp2 root product.
+fixedLogGuardScale : Integer
+fixedLogGuardScale = 340282366920938463463374607431768211456
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -335,118 +304,99 @@ fixedMulSaturating left right =
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {-
-  Lorentzian/Cayley hyperbolic kernels, Q28.36 throughout:
-    tanh(z) = z / (1 + z²/(3 + z²/(5 + z²/(7 + z²/(9 + ...))))).
-  Here q = z² is the quadrance. The Cayley exponential is
-    exp(x/512) = (1 + tanh(x/1024)) / (1 - tanh(x/1024)).
-  Nine squarings recover exp(x). Integer products/divisions are widened
-  to Integer by fixedMul/fixedDiv, then rounded back to Q28.36 Int.
+  Pure integer logarithm through the classical log1p series.
+
+  Binary normalization gives m in [1,2). Set z=(m-1)/m, so 0<=z<=1/2
+  and log(m)=-log(1-z)=sum_{k>=1} z^k/k. The 48-term rational sum is
+  accumulated at Q28.36 × 2^64 guard precision. The omitted tail satisfies
+  R_48 <= 1/(49*2^48), less than one Q28.36 raw unit; accumulated
+  per-term truncation is below 48/2^64 raw units.
+
+  The same series computes ln(2) at 2^256 precision with 300 terms.
+  Its tail is below one 2^256 unit and term truncation is below 300 units.
+  The two Q128 interval endpoints reduce to the same integer, checked by
+  definitional equality below. No Cayley transform or atanh approximation
+  occurs in the logarithm implementation.
 -}
-fixedTanhCayley : Int -> Int
-fixedTanhCayley value =
-  let z = fixedDiv value (fixedRatio 1024 1)
-      quadrance = fixedMul z z
-      d17 = fixedRatio 17 1
-      d15 = fixedAdd (fixedRatio 15 1) (fixedDiv quadrance d17)
-      d13 = fixedAdd (fixedRatio 13 1) (fixedDiv quadrance d15)
-      d11 = fixedAdd (fixedRatio 11 1) (fixedDiv quadrance d13)
-      d9 = fixedAdd (fixedRatio 9 1) (fixedDiv quadrance d11)
-      d7 = fixedAdd (fixedRatio 7 1) (fixedDiv quadrance d9)
-      d5 = fixedAdd (fixedRatio 5 1) (fixedDiv quadrance d7)
-      d3 = fixedAdd (fixedRatio 3 1) (fixedDiv quadrance d5)
-      d1 = fixedAdd fixedOne (fixedDiv quadrance d3)
-  in fixedDiv z d1
+fixedLogSeriesGuardScale : Integer
+fixedLogSeriesGuardScale = 18446744073709551616
 
-{- The Hackage dual-hyperbolic quadrance of (1,t) is 1 - t². -}
-fixedLorentzianQuadrance : Int -> Integer
-fixedLorentzianQuadrance tangent =
-  fixedScaleSquared - toInteger tangent * toInteger tangent
+fixedLog1pSeriesScaled :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count ->
+  Integer -> Integer -> Integer -> Integer -> Integer ->
+  Integer -> Integer -> Integer
+fixedLog1pSeriesScaled NatRangeDone _ _ _ _ _ _ total = total
+fixedLog1pSeriesScaled (NatRangeYield remaining)
+  numeratorPower denominatorPower numerator denominator
+  index outputScale total =
+  let term =
+        quot (outputScale * numeratorPower)
+             (denominatorPower * index)
+  in fixedLog1pSeriesScaled (remaining .force)
+       (numeratorPower * numerator)
+       (denominatorPower * denominator)
+       numerator denominator (index + 1)
+       outputScale (total + term)
 
-fixedCayleyExponentialBase : Int -> Int
-fixedCayleyExponentialBase tangent =
-  let timeLike = fixedScale + toInteger tangent
-      quadrance = fixedLorentzianQuadrance tangent
-      raw = if quadrance <= 0 then fixedMaxInteger
-            else quot (timeLike * timeLike * fixedScale) quadrance
-  in if raw > fixedMaxInteger
-     then Haskell.Prelude.fromInteger fixedMaxInteger
-     else if raw < 0 then fixedZero
-          else Haskell.Prelude.fromInteger raw
+{-# COMPILE AGDA2HS fixedLog1pSeriesScaled #-}
 
-{-# COMPILE AGDA2HS fixedLorentzianQuadrance #-}
-{-# COMPILE AGDA2HS fixedCayleyExponentialBase #-}
-
-fixedExp : Int -> Int
-fixedExp value =
-  if value <= fixedRatio (0 - 26) 1 then fixedZero
-  else if value >= fixedRatio 19 1
-       then Haskell.Prelude.fromInteger fixedMaxInteger
+fixedLogMantissaRaw : Integer -> Int
+fixedLogMantissaRaw raw =
+  if raw <= fixedScale
+  then fixedZero
   else
-    let tangent = fixedTanhCayley value
-        cayley = fixedCayleyExponentialBase tangent
-        square1 = fixedMulSaturating cayley cayley
-        square2 = fixedMulSaturating square1 square1
-        square3 = fixedMulSaturating square2 square2
-        square4 = fixedMulSaturating square3 square3
-        square5 = fixedMulSaturating square4 square4
-        square6 = fixedMulSaturating square5 square5
-        square7 = fixedMulSaturating square6 square6
-        square8 = fixedMulSaturating square7 square7
-    in fixedMulSaturating square8 square8
+    let numerator = raw - fixedScale
+        denominator = raw
+        series = fixedLog1pSeriesScaled (natRange 48)
+          numerator denominator numerator denominator
+          1 (fixedScale * fixedLogSeriesGuardScale) 0
+    in Haskell.Prelude.fromInteger
+         (quot series fixedLogSeriesGuardScale)
 
-{-
-  The Cayley logarithm keeps its quadrance coordinate q = y². On
-  0 <= q <= 1/9, let atanh(y) = y * F(q), with
-  F(q) = atanh(sqrt(q))/sqrt(q), and x = 18q - 1 in [-1,1].
+{-# COMPILE AGDA2HS fixedLogMantissaRaw #-}
 
-  Keep the degree-six Chebyshev approximation, convert its Chebyshev
-  coefficients exactly into the power basis, then evaluate by Estrin:
-    P(x) = (a0+a1*x) + x²(a2+a3*x) + x⁴(a4+a5*x+a6*x²).
-  The Q28.36 Int coefficients are the integer basis conversion of the
-  Chebyshev coefficients; every product uses fixedMul's Integer-wide
-  intermediate and truncates once. Quadrance and the Cayley transform remain
-  the geometric coordinates; Estrin changes only polynomial evaluation.
--}
-fixedChebyshevEstrin6 : Int -> Int
-fixedChebyshevEstrin6 x =
-  let x2 = fixedMul x x
-      x4 = fixedMul x2 x2
-      pair01 = fixedAdd 70036238584 (fixedMul 1362780157 x)
-      pair23 = fixedAdd 47941342 (fixedMul 2010704 x)
-      pair45 = fixedAdd 91880 (fixedMul 4432 x)
-      pair456 = fixedAdd pair45 (fixedMul 224 x2)
-  in fixedAdd pair01
-       (fixedAdd (fixedMul x2 pair23) (fixedMul x4 pair456))
+fixedLn2ComputeScale : Integer
+fixedLn2ComputeScale = integerPowerOfTwo 256
 
-{-# COMPILE AGDA2HS fixedChebyshevEstrin6 #-}
+fixedLn2SeriesLower : Integer
+fixedLn2SeriesLower =
+  fixedLog1pSeriesScaled (natRange 300)
+    1 2 1 2 1 fixedLn2ComputeScale 0
 
-fixedAtanhEstrin : Int -> Int
-fixedAtanhEstrin value =
-  let quadrance = fixedMul value value
-      chebyshevX =
-        fixedSub (fixedMul (fixedRatio 18 1) quadrance) fixedOne
-      shape = fixedChebyshevEstrin6 chebyshevX
-  in fixedMul value shape
+fixedLn2GuardLower : Integer
+fixedLn2GuardLower =
+  quot fixedLn2SeriesLower (integerPowerOfTwo 128)
 
-{-# COMPILE AGDA2HS fixedAtanhEstrin #-}
-{-# COMPILE AGDA2HS fixedTanhCayley #-}
-{-# COMPILE AGDA2HS fixedExp #-}
+fixedLn2GuardUpper : Integer
+fixedLn2GuardUpper =
+  quot (fixedLn2SeriesLower + 301) (integerPowerOfTwo 128)
 
-fixedLogPositive : Int -> Int
-fixedLogPositive value =
-  let exponent = intBitLength value - 37
-      normalized =
-        if exponent < 0
-        then shiftLeftInt value (0 - exponent)
-        else shiftRightInt value exponent
-      transformed =
-        fixedDiv (fixedSub normalized fixedOne)
-          (fixedAdd normalized fixedOne)
-      atanhValue = fixedAtanhEstrin transformed
-      logMantissa = fixedAdd atanhValue atanhValue
-      logScale = Haskell.Prelude.fromInteger
-        (toInteger exponent * toInteger fixedLn2)
-  in fixedAdd logMantissa logScale
+@0 fixedLn2GuardIntervalCollapses :
+  fixedLn2GuardLower ≡ fixedLn2GuardUpper
+fixedLn2GuardIntervalCollapses = refl
+
+fixedLn2Guard : Integer
+fixedLn2Guard = fixedLn2GuardLower
+
+{-# COMPILE AGDA2HS fixedLn2Guard #-}
+
+fixedLogPositive : Integer -> Int
+fixedLogPositive raw =
+  if raw <= 0
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else
+    let binaryExponent = integerLog2 raw
+        exponent = toInteger binaryExponent - 36
+        normalized =
+          if binaryExponent < 36
+          then raw * integerPowerOfTwo (36 - binaryExponent)
+          else quot raw (integerPowerOfTwo (binaryExponent - 36))
+        mantissaLog = toInteger (fixedLogMantissaRaw normalized)
+        exponentLog =
+          quot (exponent * fixedLn2Guard * fixedScale)
+               (integerPowerOfTwo 128)
+    in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
 
 {-# COMPILE AGDA2HS fixedLogPositive #-}
 
@@ -454,16 +404,147 @@ fixedLog : Int -> Int
 fixedLog value =
   if value <= fixedZero
   then Haskell.Prelude.fromInteger fixedMinInteger
-  else fixedLogPositive value
+  else fixedLogPositive (toInteger value)
+
+{-# COMPILE AGDA2HS fixedLog #-}
+
+fixedLog1pInteger : Int -> Int
+fixedLog1pInteger value =
+  let argument = fixedScale + toInteger value
+  in if argument <= 0
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedLogPositive argument
+
+fixedLog1pFallback : Int -> Int
+fixedLog1pFallback = fixedLog1pInteger
+
+{-# COMPILE AGDA2HS fixedLog1pInteger #-}
+{-# COMPILE AGDA2HS fixedLog1pFallback #-}
+
+-- atanh(y) = (log1p(y) - log1p(-y)) / 2, for |y| < 1.
+fixedAtanhLog1p : Int -> Int
+fixedAtanhLog1p value =
+  if value <= (0 - fixedOne) || value >= fixedOne
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else
+    fixedDiv
+      (fixedSub (fixedLog1pInteger value)
+                (fixedLog1pInteger (0 - value)))
+      (fixedRatio 2 1)
+
+{-# COMPILE AGDA2HS fixedAtanhLog1p #-}
+
+{- 
+  Pure Agda floor square root over Integer. The initial interval has width
+  2^130, hence 130 bisections suffice for every admitted radicand
+  (including the Q128 exp2 root ladder, whose radicands are below 2^260).
+-}
+integerSquareRootSearch : Nat -> Integer -> Integer -> Integer -> Integer
+integerSquareRootSearch zero lower _ _ = lower
+integerSquareRootSearch (suc fuel) lower upper value =
+  if upper - lower <= 1
+  then lower
+  else
+    let middle = quot (lower + upper) 2
+    in if middle * middle <= value
+       then integerSquareRootSearch fuel middle upper value
+       else integerSquareRootSearch fuel lower middle value
+
+{-# COMPILE AGDA2HS integerSquareRootSearch #-}
+
+fixedIntegerSquareRoot : Integer -> Integer
+fixedIntegerSquareRoot value =
+  if value <= 0
+  then 0
+  else integerSquareRootSearch 130 0 (integerPowerOfTwo 130) value
+
+{-# COMPILE AGDA2HS fixedIntegerSquareRoot #-}
+
+{-
+  exp(x) = 2^(x/ln 2). Split x/ln 2 into an integer and an 80-bit
+  fractional part. The fractional factor is a product of 2^(1/2^k)
+  selected by its binary digits. Each root is computed by the local exact
+  integerSquareRootSearch at Q128 guard precision.
+-}
+fixedExp2RootsFromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count -> Integer -> List Integer
+fixedExp2RootsFromRange NatRangeDone _ = []
+fixedExp2RootsFromRange (NatRangeYield remaining) previousRoot =
+  let root = fixedIntegerSquareRoot
+        (previousRoot * fixedLogGuardScale)
+  in root ∷
+     fixedExp2RootsFromRange (remaining .force) root
+
+{-# COMPILE AGDA2HS fixedExp2RootsFromRange #-}
+
+fixedExp2Roots : List Integer
+fixedExp2Roots =
+  fixedExp2RootsFromRange (natRange 80) (2 * fixedLogGuardScale)
+
+{-# COMPILE AGDA2HS fixedExp2Roots #-}
+
+fixedExp2FractionFromRoots :
+  List Integer -> Integer -> Integer -> Integer -> Integer
+fixedExp2FractionFromRoots [] _ _ product = product
+fixedExp2FractionFromRoots (root ∷ roots) fraction bitPlace product =
+  let bit = mod (quot fraction bitPlace) 2
+      nextProduct =
+        if bit == 1
+        then quot (product * root) fixedLogGuardScale
+        else product
+  in fixedExp2FractionFromRoots roots fraction
+       (quot bitPlace 2) nextProduct
+
+{-# COMPILE AGDA2HS fixedExp2FractionFromRoots #-}
+
+fixedExp : Int -> Int
+fixedExp value =
+  if value <= fixedRatio (0 - 26) 1
+  then fixedZero
+  else if value >= fixedRatio 19 1
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+  else
+    let exponentGuard =
+          div (toInteger value * fixedLogGuardScale * fixedLogGuardScale)
+              (fixedScale * fixedLn2Guard)
+        integerPart = div exponentGuard fixedLogGuardScale
+        fractionalPart = mod exponentGuard fixedLogGuardScale
+        fractionalBits =
+          quot fractionalPart (integerPowerOfTwo 48)
+        multiplier =
+          fixedExp2FractionFromRoots fixedExp2Roots fractionalBits
+            (integerPowerOfTwo 79) fixedLogGuardScale
+        exponentMagnitude =
+          Haskell.Prelude.fromInteger
+            (if integerPart < 0 then 0 - integerPart else integerPart)
+        power = integerPowerOfTwo (unsafeIntToNat exponentMagnitude)
+        raw =
+          if integerPart < 0
+          then quot (multiplier * fixedScale)
+                    (fixedLogGuardScale * power)
+          else quot (multiplier * fixedScale * power)
+                    fixedLogGuardScale
+    in if raw > fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+       else if raw < 0 then fixedZero
+            else Haskell.Prelude.fromInteger raw
+
+{-# COMPILE AGDA2HS fixedExp #-}
 
 fixedSqrtRatio : Int -> Int -> Int
 fixedSqrtRatio numerator denominator =
   if numerator <= fixedZero || denominator <= fixedZero
   then fixedZero
   else
-    let logRatio = fixedSub (fixedLog numerator) (fixedLog denominator)
-        halfLogRatio = fixedMul (fixedRatio 1 2) logRatio
-    in fixedExp halfLogRatio
+    let radicand =
+          quot (toInteger numerator * fixedScaleSquared)
+               (toInteger denominator)
+        maxRadicand = fixedMaxInteger * fixedMaxInteger
+        boundedRadicand =
+          if radicand > maxRadicand then maxRadicand else radicand
+    in Haskell.Prelude.fromInteger
+         (fixedIntegerSquareRoot boundedRadicand)
 
 fixedSqrt : Int -> Int
 fixedSqrt value = fixedSqrtRatio value fixedOne
@@ -471,21 +552,7 @@ fixedSqrt value = fixedSqrtRatio value fixedOne
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 
-fixedLog1pCayley : Int -> Int
-fixedLog1pCayley value =
-  let argument = fixedScale + toInteger value
-  in if argument <= 0
-     then Haskell.Prelude.fromInteger fixedMinInteger
-     else if argument > fixedMaxInteger
-          then fixedLogPositive
-                 (Haskell.Prelude.fromInteger fixedMaxInteger)
-          else fixedLogPositive (Haskell.Prelude.fromInteger argument)
 
-fixedLog1pFallback : Int -> Int
-fixedLog1pFallback value = fixedLog1pCayley value
-
-{-# COMPILE AGDA2HS fixedLog1pCayley #-}
-{-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 
 {-
@@ -519,8 +586,18 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedL2WeightUpdateWithStep #-}
 {-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
 
+fixedL2WeightAscentWithStep :
+  Integer -> Integer -> Int -> Int -> Int
+fixedL2WeightAscentWithStep retentionNumerator stepNumerator direction weight =
+  let numerator =
+        retentionNumerator * toInteger weight +
+        stepNumerator * toInteger direction
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
+
+{-# COMPILE AGDA2HS fixedL2WeightAscentWithStep #-}
+
+
 {-# COMPILE AGDA2HS fixedScale #-}
-{-# COMPILE AGDA2HS fixedLn2 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
@@ -677,12 +754,12 @@ module Metatheory where
 
     qStepZero    : ∀ e x -> qStep e x zero ↦ pending
     qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
-    fixedLog1pCayleyRule :
+    fixedLog1pIntegerRule :
       (value : Int) ->
       fixedLog1pFallback value ↦
-        fixedLog1pCayley value
+        fixedLog1pInteger value
 
-  {-# REWRITE qStepZero qStepSmnRule fixedLog1pCayleyRule #-}
+  {-# REWRITE qStepZero qStepSmnRule fixedLog1pIntegerRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
@@ -1628,14 +1705,6 @@ champHyper = MkHyper (fixedRatio 1 1)
 
 {-# COMPILE AGDA2HS champHyper #-}
 
-lionBeta1 : Int
-lionBeta1 = fixedRatio 9 10
-
-lionBeta2 : Int
-lionBeta2 = fixedRatio 99 100
-
-{-# COMPILE AGDA2HS lionBeta1 #-}
-{-# COMPILE AGDA2HS lionBeta2 #-}
 
 {-
   ============================================================================
@@ -1764,23 +1833,16 @@ record ParamState : Set where
   no-eta-equality; pattern
   constructor MkParam
   field
-    pWeight pActorTrace pCriticTrace pLionMomentum : Int
+    pWeight pActorTrace pCriticTrace : Int
 open ParamState public
 
 withParam :
-  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> Int -> a) -> a
-withParam (MkParam w actorTrace criticTrace lionMomentum) k =
-  k w actorTrace criticTrace lionMomentum
-
-withParamOptimizer :
-  ∀ {a : Set} -> ParamState ->
-  (Int -> Int -> Int -> Int -> a) -> a
-withParamOptimizer (MkParam w actorTrace criticTrace lionMomentum) k =
-  k w actorTrace criticTrace lionMomentum
+  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> a) -> a
+withParam (MkParam w actorTrace criticTrace) k =
+  k w actorTrace criticTrace
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
-{-# COMPILE AGDA2HS withParamOptimizer #-}
 
 record NetworkShape : Set where
   no-eta-equality; pattern
@@ -1930,7 +1992,7 @@ networkEncoderSlots shape =
 
 networkDecoderSlots : NetworkShape -> Nat
 networkDecoderSlots shape =
-  networkHiddenDim shape * (networkActionCount shape + 1)
+  networkHiddenDim shape * (2 * networkActionCount shape)
 
 networkGruLayerSlots : NetworkShape -> Nat
 networkGruLayerSlots shape =
@@ -1961,7 +2023,7 @@ networkMatrixSlots shape =
 
 {-
   SparseInit keeps one retained connection in each logical block:
-  encoder matrices, actor output rows, scalar critic row, and each candidate,
+  encoder matrices, actor output rows, critic action-value rows, and each candidate,
   update-gate and highway block. Splitting the decoder mask ensures a sparse
   actor mask cannot accidentally remove all critic-only noise parameters.
 -}
@@ -1971,13 +2033,13 @@ networkMaskSlots shape =
   then
     96 ∷ (16 * networkHiddenDim shape) ∷
     (networkHiddenDim shape * networkActionCount shape) ∷
-    networkHiddenDim shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
   else
     networkEncoderSlots shape ∷
     (networkHiddenDim shape * networkActionCount shape) ∷
-    networkHiddenDim shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
 
@@ -2048,16 +2110,16 @@ withMinGruFrame (MkMinGruFrame observation noise) k =
 data Model : Set where
   MkModel :
     NetworkShape -> List ParamState -> List MinGruFrame ->
-    Int -> Int -> Bool -> Nat -> Model
+    Bool -> Nat -> Model
 
 {-# COMPILE AGDA2HS Model #-}
 
 withModel :
   ∀ {a : Set} -> Model ->
   (NetworkShape -> List ParamState -> List MinGruFrame ->
-   Int -> Int -> Bool -> Nat -> a) -> a
-withModel (MkModel shape params frames actorOld criticOld hasPending action) k =
-  k shape params frames actorOld criticOld hasPending action
+   Bool -> Nat -> a) -> a
+withModel (MkModel shape params frames hasPending action) k =
+  k shape params frames hasPending action
 
 {-# COMPILE AGDA2HS withModel #-}
 
@@ -2264,8 +2326,8 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim =
 
 {-
   Critic-only NoisyNet vector. The encoder, shared recurrent trunk and actor
-  rows receive zero perturbation. Only final decoder row A (the scalar value
-  head) receives factorized H-by-1 noise. Prefix/suffix lengths align this
+  rows receive zero perturbation. The A critic action-value rows receive
+  factorized H-by-A noise. Prefix/suffix lengths align this
   vector with the flattened encoder, decoder and recurrent parameter blocks.
 -}
 modelNoiseVector :
@@ -2275,7 +2337,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
     (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
     (appendList
       (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-        (networkHiddenDim shape) 1)
+        (networkHiddenDim shape) (networkActionCount shape))
       (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
 {-# COMPILE AGDA2HS modelNoiseVector #-}
@@ -2291,43 +2353,27 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 
 
 {-
-  Magnitude-Lion has no sign projection:
-    u_t = beta1*m_t + (1-beta1)*g_t
-    m_(t+1) = beta2*m_t + (1-beta2)*g_t
-    w_(t+1) = (1-lr*lambda)*w_t - lr*u_t
-
-  Decoupled L2 remains a separate multiplicative retention factor.
+  Decoupled-weight-decay SGD ascent:
+    w_(t+1) = (1 - lr * lambda) * w_t + lr * delta * (e_actor + e_critic).
+  No momentum state, sign projection, true-online correction, or adaptive
+  preconditioner is used.
 -}
-lionUpdateStreamWithCoefficients :
-  Integer -> Integer -> List ParamState -> List Int -> List ParamState
-lionUpdateStreamWithCoefficients _ _ [] _ = []
-lionUpdateStreamWithCoefficients _ _ (_ ∷ _) [] = []
-lionUpdateStreamWithCoefficients retention stepNumerator
-  (p ∷ ps) (gradient ∷ gradients) =
-  withParamOptimizer p
-    (λ weight actorTrace criticTrace oldMomentum ->
-      let direction =
-            fixedAdd (fixedMul lionBeta1 oldMomentum)
-              (fixedMul (fixedSub fixedOne lionBeta1) gradient)
-          momentum =
-            fixedAdd (fixedMul lionBeta2 oldMomentum)
-              (fixedMul (fixedSub fixedOne lionBeta2) gradient)
-          weightNext =
-            fixedL2WeightUpdateWithStep retention stepNumerator
-              direction weight
-      in MkParam weightNext actorTrace criticTrace momentum ∷
-         lionUpdateStreamWithCoefficients retention stepNumerator ps gradients)
-
-{-# COMPILE AGDA2HS lionUpdateStreamWithCoefficients #-}
-
-magnitudeLionUpdateStream :
+sgdDecoupledWeightDecayStream :
   Int -> Int -> List ParamState -> List Int -> List ParamState
-magnitudeLionUpdateStream learningRate l2Decay params gradients =
-  lionUpdateStreamWithCoefficients
-    (fixedL2RetentionNumerator learningRate l2Decay)
-    (fixedL2StepNumerator learningRate) params gradients
+sgdDecoupledWeightDecayStream _ _ [] _ = []
+sgdDecoupledWeightDecayStream _ _ (_ ∷ _) [] = []
+sgdDecoupledWeightDecayStream learningRate l2Decay
+  (p ∷ ps) (gradient ∷ gradients) =
+  withParam p (λ weight actorTrace criticTrace →
+    let weightNext =
+          fixedL2WeightAscentWithStep
+            (fixedL2RetentionNumerator learningRate l2Decay)
+            (fixedL2StepNumerator learningRate)
+            gradient weight
+    in MkParam weightNext actorTrace criticTrace ∷
+       sgdDecoupledWeightDecayStream learningRate l2Decay ps gradients)
 
-{-# COMPILE AGDA2HS magnitudeLionUpdateStream #-}
+{-# COMPILE AGDA2HS sgdDecoupledWeightDecayStream #-}
 
 {-
   Puffer-style reverse scan. The forward pass stores each layer's input,
@@ -2950,17 +2996,21 @@ minGruSequenceQValues params shape frames firstAction actionCount =
         (_ , MkMinGruFrame _ noise) →
           minGruDecodeActions params shape noise output firstAction actionCount
 
+minGruSequenceActorScores :
+  List ParamState -> NetworkShape -> List MinGruFrame -> List Int
+minGruSequenceActorScores params shape frames =
+  minGruSequenceQValues params shape frames zero (networkActionCount shape)
+
+minGruSequenceActionValues :
+  List ParamState -> NetworkShape -> List MinGruFrame -> List Int
+minGruSequenceActionValues params shape frames =
+  minGruSequenceQValues params shape frames
+    (networkActionCount shape) (networkActionCount shape)
+
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
 minGruSequenceQValue params shape frames action =
-  listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames action 1)
-
-minGruSequenceCriticValue :
-  List ParamState -> NetworkShape -> List MinGruFrame -> Int
-minGruSequenceCriticValue params shape frames =
-  listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames (networkActionCount shape) 1)
+  listAtFixed action fixedZero (minGruSequenceActorScores params shape frames)
 
 minGruCellBackwardUnit :
   Int -> Int -> Int -> Int -> Int -> Int -> Int ->
@@ -3213,7 +3263,8 @@ minGruSequenceCotangents params shape frames outputGradient =
 {-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
-{-# COMPILE AGDA2HS minGruSequenceCriticValue #-}
+{-# COMPILE AGDA2HS minGruSequenceActorScores #-}
+{-# COMPILE AGDA2HS minGruSequenceActionValues #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnit #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
 {-# COMPILE AGDA2HS minGruLayerBackward #-}
@@ -3230,163 +3281,262 @@ minGruSequenceCotangents params shape frames outputGradient =
 {-# COMPILE AGDA2HS minGruSequenceCotangentsAfterForward #-}
 {-# COMPILE AGDA2HS minGruSequenceCotangents #-}
 
-data SparseAction : Set where
-  MkSparseAction : Nat -> Int -> Int -> SparseAction
+data PolicyAction : Set where
+  MkPolicyAction : Nat -> Int -> Int -> PolicyAction
 
-{-# COMPILE AGDA2HS SparseAction #-}
+{-# COMPILE AGDA2HS PolicyAction #-}
 
-withSparseAction :
-  ∀ {a : Set} -> SparseAction -> (Nat -> Int -> Int -> a) -> a
-withSparseAction (MkSparseAction action score probability) k =
+withPolicyAction :
+  ∀ {a : Set} -> PolicyAction -> (Nat -> Int -> Int -> a) -> a
+withPolicyAction (MkPolicyAction action score probability) k =
   k action score probability
 
-{-# COMPILE AGDA2HS withSparseAction #-}
+{-# COMPILE AGDA2HS withPolicyAction #-}
 
-sortInsertDesc : Int -> List Int -> List Int
-sortInsertDesc value [] = value ∷ []
-sortInsertDesc value (x ∷ xs) =
-  if x < value then value ∷ x ∷ xs else x ∷ sortInsertDesc value xs
+scalePolicyProbabilities : Int -> List Int -> List Int
+scalePolicyProbabilities _ [] = []
+scalePolicyProbabilities total (p ∷ ps) =
+  fixedDiv p total ∷ scalePolicyProbabilities total ps
+
+addPolicyResidual : Int -> List Int -> List Int
+addPolicyResidual _ [] = []
+addPolicyResidual residual (p ∷ ps) =
+  if p > fixedZero then fixedAdd p residual ∷ ps
+  else p ∷ addPolicyResidual residual ps
+
+normalizePolicyProbs : List Int -> List Int
+normalizePolicyProbs [] = []
+normalizePolicyProbs (first ∷ rest) =
+  let raw = first ∷ rest
+      total = fixedAdd first (listSumFixed rest)
+  in if total <= fixedZero
+     then fixedOne ∷ listZerosFixed (listLengthNat rest)
+     else
+       let scaled = scalePolicyProbabilities total raw
+           residual = fixedSub fixedOne (listSumFixed scaled)
+       in addPolicyResidual residual scaled
+
+{-# COMPILE AGDA2HS normalizePolicyProbs #-}
+
+
+
+insertDescFixed : Int -> List Int -> List Int
+insertDescFixed value [] = value ∷ []
+insertDescFixed value (first ∷ rest) =
+  if value > first
+  then value ∷ first ∷ rest
+  else first ∷ insertDescFixed value rest
 
 sortDescFixed : List Int -> List Int
 sortDescFixed [] = []
-sortDescFixed (x ∷ xs) = sortInsertDesc x (sortDescFixed xs)
+sortDescFixed (value ∷ values) =
+  insertDescFixed value (sortDescFixed values)
 
 sparseThresholdDesc : Int -> Nat -> List Int -> Int
 sparseThresholdDesc total support [] =
-  if natLeBool 1 support then
-    fixedDiv (fixedSub total fixedOne) (natToFixed support)
+  if natLeBool 1 support
+  then fixedDiv (fixedSub total fixedOne) (natToFixed support)
   else fixedZero
-sparseThresholdDesc total support (x ∷ xs) =
+sparseThresholdDesc total support (value ∷ values) =
   let candidate =
-        fixedDiv (fixedSub (fixedAdd total x) fixedOne) (natToFixed (suc support))
-  in if x > candidate
-       then sparseThresholdDesc (fixedAdd total x) (suc support) xs
-       else if natLeBool 1 support then
-              fixedDiv (fixedSub total fixedOne) (natToFixed support)
-            else fixedZero
-
-{-# COMPILE AGDA2HS sparseThresholdDesc #-}
+        fixedDiv (fixedSub (fixedAdd total value) fixedOne)
+          (natToFixed (suc support))
+  in if value > candidate
+     then sparseThresholdDesc (fixedAdd total value) (suc support) values
+     else if natLeBool 1 support
+          then fixedDiv (fixedSub total fixedOne) (natToFixed support)
+          else fixedZero
 
 sparseRawProbs : Int -> List Int -> List Int
 sparseRawProbs _ [] = []
-sparseRawProbs tau (q ∷ qs) =
-  maxFixed fixedZero (fixedSub q tau) ∷ sparseRawProbs tau qs
-
-{-# COMPILE AGDA2HS sparseRawProbs #-}
-
-scaleSparseProbs : Int -> List Int -> List Int
-scaleSparseProbs _ [] = []
-scaleSparseProbs total (p ∷ ps) =
-  fixedDiv p total ∷ scaleSparseProbs total ps
-
-{-# COMPILE AGDA2HS scaleSparseProbs #-}
-
-addSparseResidual : Int -> List Int -> List Int
-addSparseResidual _ [] = []
-addSparseResidual residual (p ∷ ps) =
-  if p > fixedZero then fixedAdd p residual ∷ ps
-  else p ∷ addSparseResidual residual ps
-
-{-# COMPILE AGDA2HS addSparseResidual #-}
-
-normalizeSparseProbs : List Int -> List Int
-normalizeSparseProbs [] = []
-normalizeSparseProbs (first ∷ rest) =
-  let raw = first ∷ rest
-      total = fixedAdd first (listSumFixed rest)
-  in if total <= fixedZero then fixedOne ∷ listZerosFixed (listLengthNat rest)
-     else
-       let scaled = scaleSparseProbs total raw
-           residual = fixedSub fixedOne (listSumFixed scaled)
-       in addSparseResidual residual scaled
-
-{-# COMPILE AGDA2HS normalizeSparseProbs #-}
+sparseRawProbs threshold (value ∷ values) =
+  maxFixed fixedZero (fixedSub value threshold) ∷
+  sparseRawProbs threshold values
 
 sparsemaxProbsAff : List Int -> List Int
 sparsemaxProbsAff [] = []
 sparsemaxProbsAff scores =
-  let sorted = sortDescFixed scores
-      threshold = sparseThresholdDesc fixedZero 0 sorted
-  in normalizeSparseProbs (sparseRawProbs threshold scores)
+  let threshold = sparseThresholdDesc fixedZero 0 (sortDescFixed scores)
+  in normalizePolicyProbs (sparseRawProbs threshold scores)
 
-{-# COMPILE AGDA2HS sortInsertDesc #-}
+{-# COMPILE AGDA2HS insertDescFixed #-}
 {-# COMPILE AGDA2HS sortDescFixed #-}
+{-# COMPILE AGDA2HS sparseThresholdDesc #-}
+{-# COMPILE AGDA2HS sparseRawProbs #-}
 {-# COMPILE AGDA2HS sparsemaxProbsAff #-}
 
-sampleSparseGo :
+-- Barto actor policy: sparsemax over preferences divided by temperature.
+scalePolicyScores : Int -> List Int -> List Int
+scalePolicyScores _ [] = []
+scalePolicyScores temperature (score ∷ scores) =
+  fixedDiv score temperature ∷ scalePolicyScores temperature scores
+
+{-# COMPILE AGDA2HS scalePolicyScores #-}
+
+sparsemaxPolicyAff : Int -> List Int -> List Int
+sparsemaxPolicyAff _ [] = []
+sparsemaxPolicyAff temperature scores =
+  if temperature <= fixedZero
+  then sparsemaxProbsAff scores
+  else sparsemaxProbsAff (scalePolicyScores temperature scores)
+
+{-# COMPILE AGDA2HS sparsemaxPolicyAff #-}
+
+samplePolicyGo :
   List Int -> List Int -> Nat -> Int -> Int ->
-  Int -> Int -> SparseAction
-sampleSparseGo [] [] action _ _ lastScore lastProb =
-  MkSparseAction action lastScore lastProb
-sampleSparseGo (score ∷ scores) (prob ∷ probs)
+  Int -> Int -> PolicyAction
+samplePolicyGo [] [] action _ _ lastScore lastProb =
+  MkPolicyAction action lastScore lastProb
+samplePolicyGo (score ∷ scores) (prob ∷ probs)
   action uniform cumulative lastScore lastProb =
   let nextCumulative = fixedAdd cumulative prob
-  in if uniform < nextCumulative then MkSparseAction action score prob
-     else sampleSparseGo scores probs (action + 1)
+  in if uniform < nextCumulative
+     then MkPolicyAction action score prob
+     else samplePolicyGo scores probs (action + 1)
             uniform nextCumulative score prob
-sampleSparseGo _ _ action _ _ lastScore lastProb =
-  MkSparseAction action lastScore lastProb
+samplePolicyGo _ _ action _ _ lastScore lastProb =
+  MkPolicyAction action lastScore lastProb
 
-{-# COMPILE AGDA2HS sampleSparseGo #-}
+{-# COMPILE AGDA2HS samplePolicyGo #-}
 
-sampleSparsemaxAff :
-  Int -> List Int -> List Int -> SparseAction
-sampleSparsemaxAff uniform scores probabilities =
-  sampleSparseGo scores probabilities 0 uniform fixedZero fixedZero fixedZero
+samplePolicyAff : Int -> List Int -> List Int -> PolicyAction
+samplePolicyAff uniform scores probabilities =
+  samplePolicyGo scores probabilities 0 uniform
+    fixedZero fixedZero fixedZero
 
-{-# COMPILE AGDA2HS sampleSparsemaxAff #-}
+{-# COMPILE AGDA2HS samplePolicyAff #-}
 
-scaleSparseScores : Int -> List Int -> List Int
-scaleSparseScores _ [] = []
-scaleSparseScores tau (q ∷ qs) =
-  fixedDiv q tau ∷ scaleSparseScores tau qs
+probabilitySquares : List Int -> Int
+probabilitySquares [] = fixedZero
+probabilitySquares (probability ∷ probabilities) =
+  fixedAdd (fixedMul probability probability)
+    (probabilitySquares probabilities)
 
-{-# COMPILE AGDA2HS scaleSparseScores #-}
+{-# COMPILE AGDA2HS probabilitySquares #-}
 
-sparseExpectedActionValue : List Int -> List Int -> Int
-sparseExpectedActionValue [] _ = fixedZero
-sparseExpectedActionValue _ [] = fixedZero
-sparseExpectedActionValue (q ∷ qs) (probability ∷ probabilities) =
-  fixedAdd (fixedMul q probability) (sparseExpectedActionValue qs probabilities)
+-- Tsallis-2 regularized state value:
+--   V_α(s) = max_p <p,Q(s,.)> + α (1 - ||p||²)
+--   p*     = sparsemax(Q(s,.) / (2 α)).
+-- With α=0.05, 2α=0.1 exactly in Q28.36.
+tsallis2Alpha : Int
+tsallis2Alpha = fixedRatio 1 20
 
-{-# COMPILE AGDA2HS sparseExpectedActionValue #-}
+tsallis2DoubleAlpha : Int
+tsallis2DoubleAlpha = fixedRatio 1 10
 
-sparsemaxActorResidualFrom : Nat -> Nat -> List Int -> List Int
-sparsemaxActorResidualFrom _ _ [] = []
-sparsemaxActorResidualFrom selected index (probability ∷ probabilities) =
-  fixedSub (if selected == index then fixedOne else fixedZero) probability ∷
-  sparsemaxActorResidualFrom selected (suc index) probabilities
+tsallis2SoftProbabilities : List Int -> List Int
+tsallis2SoftProbabilities [] = []
+tsallis2SoftProbabilities actionValues =
+  sparsemaxProbsAff
+    (scaleTsallis2Scores tsallis2DoubleAlpha actionValues)
+  where
+    scaleTsallis2Scores : Int -> List Int -> List Int
+    scaleTsallis2Scores _ [] = []
+    scaleTsallis2Scores denominator (value ∷ values) =
+      fixedDiv value denominator ∷ scaleTsallis2Scores denominator values
 
-sparsemaxActorResidual : Nat -> List Int -> List Int
-sparsemaxActorResidual selected probabilities =
-  appendList (sparsemaxActorResidualFrom selected zero probabilities)
-    (fixedZero ∷ [])
+tsallis2Entropy : List Int -> Int
+tsallis2Entropy probabilities =
+  fixedSub fixedOne (probabilitySquares probabilities)
 
-{-
-  Negative sparsemax Fenchel-Young loss for sampled action:
-    z_a - <p,z> - tau/2 * (1 - ||p||²).
-  Its exact logit gradient is oneHot(a) - p. The environment receives
-  the sampled discrete action; this residual supplies the straight-through
-  backward relaxation.
--}
-fenchelYoungActorUtility : Int -> List Int -> List Int -> Nat -> Int
-fenchelYoungActorUtility tau scores probabilities action =
-  fixedSub (listAtFixed action fixedZero scores)
-    (fixedAdd
-      (sparseExpectedActionValue scores probabilities)
-      (fixedMul (fixedMul tau (fixedRatio 1 2))
-        (fixedSub fixedOne
-          (sparseExpectedActionValue probabilities probabilities))))
+tsallis2ExpectedValue : List Int -> List Int -> Int
+tsallis2ExpectedValue [] _ = fixedZero
+tsallis2ExpectedValue _ [] = fixedZero
+tsallis2ExpectedValue (probability ∷ probabilities)
+  (actionValue ∷ actionValues) =
+  fixedAdd (fixedMul probability actionValue)
+    (tsallis2ExpectedValue probabilities actionValues)
 
-{-# COMPILE AGDA2HS sparsemaxActorResidualFrom #-}
-{-# COMPILE AGDA2HS sparsemaxActorResidual #-}
-{-# COMPILE AGDA2HS fenchelYoungActorUtility #-}
+tsallis2SoftValue : List Int -> Int
+tsallis2SoftValue actionValues =
+  let probabilities = tsallis2SoftProbabilities actionValues
+  in fixedAdd
+       (tsallis2ExpectedValue probabilities actionValues)
+       (fixedMul tsallis2Alpha (tsallis2Entropy probabilities))
+
+-- Envelope theorem: the Q-gradient of the optimized soft value is p*.
+tsallis2SoftCotangent : List Int -> List Int
+tsallis2SoftCotangent = tsallis2SoftProbabilities
+
+{-# COMPILE AGDA2HS tsallis2Alpha #-}
+{-# COMPILE AGDA2HS tsallis2DoubleAlpha #-}
+{-# COMPILE AGDA2HS tsallis2SoftProbabilities #-}
+{-# COMPILE AGDA2HS tsallis2Entropy #-}
+{-# COMPILE AGDA2HS tsallis2ExpectedValue #-}
+{-# COMPILE AGDA2HS tsallis2SoftValue #-}
+{-# COMPILE AGDA2HS tsallis2SoftCotangent #-}
+
+-- Barto score-function actor gradient for the sparsemax policy.
+-- Piecewise derivative of log(sparsemax(z / temperature)).
+-- On support S, p_i = z_i / temperature - threshold and
+-- d log p_a / dz_j = (1[a=j] - 1/|S|) / (temperature * p_a)
+-- for j in S, with zero derivative outside S.
+positiveSupportCount : List Int -> Nat
+positiveSupportCount [] = zero
+positiveSupportCount (probability ∷ probabilities) =
+  if probability > fixedZero
+  then suc (positiveSupportCount probabilities)
+  else positiveSupportCount probabilities
+
+{-# COMPILE AGDA2HS positiveSupportCount #-}
+
+sparsemaxLogGradientCoordinate :
+  Int -> Nat -> Nat -> Int -> Nat -> Int -> Int
+sparsemaxLogGradientCoordinate temperature support selected
+  selectedProbability index probability =
+  if temperature <= fixedZero ||
+     selectedProbability <= fixedZero ||
+     probability <= fixedZero ||
+     natLeBool 1 support == False
+  then fixedZero
+  else
+    let reciprocalSupport =
+          fixedDiv fixedOne (natToFixed support)
+        centered =
+          fixedSub
+            (if selected == index then fixedOne else fixedZero)
+            reciprocalSupport
+        denominator =
+          toInteger temperature * toInteger selectedProbability
+        numerator =
+          toInteger centered * fixedScaleSquared
+        rawGradient = quot numerator denominator
+    in if rawGradient > fixedMaxInteger
+       then Haskell.Prelude.fromInteger fixedMaxInteger
+       else if rawGradient < fixedMinInteger
+            then Haskell.Prelude.fromInteger fixedMinInteger
+            else Haskell.Prelude.fromInteger rawGradient
+
+{-# COMPILE AGDA2HS sparsemaxLogGradientCoordinate #-}
+
+sparsemaxLogGradientFrom :
+  Int -> Nat -> Nat -> Int -> Nat -> List Int -> List Int
+sparsemaxLogGradientFrom _ _ _ _ _ [] = []
+sparsemaxLogGradientFrom temperature support selected selectedProbability index
+  (probability ∷ probabilities) =
+  sparsemaxLogGradientCoordinate temperature support selected
+    selectedProbability index probability ∷
+  sparsemaxLogGradientFrom temperature support selected selectedProbability
+    (suc index) probabilities
+
+{-# COMPILE AGDA2HS sparsemaxLogGradientFrom #-}
+
+policyLogGradient : Int -> Nat -> Nat -> List Int -> List Int
+policyLogGradient temperature selected criticActionCount probabilities =
+  let support = positiveSupportCount probabilities
+      selectedProbability = listAtFixed selected fixedZero probabilities
+      actorGradient =
+        sparsemaxLogGradientFrom temperature support selected
+          selectedProbability zero probabilities
+  in appendList actorGradient (listZerosFixed criticActionCount)
+
+{-# COMPILE AGDA2HS policyLogGradient #-}
 
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
 initialParamStates (mean ∷ means) (sigma ∷ sigmas) =
-  MkParam mean fixedZero fixedZero fixedZero ∷
-  MkParam sigma fixedZero fixedZero fixedZero ∷
+  MkParam mean fixedZero fixedZero ∷
+  MkParam sigma fixedZero fixedZero ∷
   initialParamStates means sigmas
 initialParamStates _ _ = []
 
@@ -3718,8 +3868,8 @@ matrixSigmaValues noiseScale fanIn slots =
 {-# COMPILE AGDA2HS matrixSigmaValues #-}
 
 {-
-  Only the scalar critic output row has trainable NoisyNet scale parameters.
-  All shared-trunk and actor-row sigma slots are initialized to exact zero.
+  Only the critic action-value rows have trainable NoisyNet scale parameters.
+  The encoder, recurrent trunk, and actor-preference rows have exact zero noise.
 -}
 networkSigmaValues : Int -> NetworkShape -> List Int
 networkSigmaValues noiseScale shape =
@@ -3727,7 +3877,7 @@ networkSigmaValues noiseScale shape =
     (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
     (appendList
       (matrixSigmaValues noiseScale (networkHiddenDim shape)
-        (networkHiddenDim shape))
+        (networkActionCount shape))
       (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
 {-# COMPILE AGDA2HS networkSigmaValues #-}
@@ -3755,7 +3905,7 @@ finishSparseInit shape h seed total retained
              sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
              params = initialParamStates means sigmas
          in SparseInitReady
-              (MkModel shape params [] fixedZero fixedZero False 0))
+              (MkModel shape params [] False 0))
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
@@ -3774,84 +3924,42 @@ initModel shape h seed =
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
 
-sumActorTraceDot : List ParamState -> List Int -> Int
-sumActorTraceDot [] _ = fixedZero
-sumActorTraceDot (_ ∷ _) [] = fixedZero
-sumActorTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ actorTrace _ _ ->
-    fixedAdd (fixedMul actorTrace g) (sumActorTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumActorTraceDot #-}
-
-sumCriticTraceDot : List ParamState -> List Int -> Int
-sumCriticTraceDot [] _ = fixedZero
-sumCriticTraceDot (_ ∷ _) [] = fixedZero
-sumCriticTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ _ criticTrace _ ->
-    fixedAdd (fixedMul criticTrace g) (sumCriticTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumCriticTraceDot #-}
-
-dutchActorCriticTraceParams :
-  Int -> Int -> Int -> Int -> List ParamState ->
+bartoActorCriticTraceParams :
+  Int -> Int -> List ParamState ->
   List Int -> List Int -> List ParamState
-dutchActorCriticTraceParams _ _ _ _ [] _ _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) [] _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-  actorCorrection criticCorrection (p ∷ ps)
-  (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
-  withParamOptimizer p (λ weight actorTrace criticTrace lionMomentum ->
-    MkParam weight
-      (fixedAdd (fixedMul actorGammaLambda actorTrace)
-        (fixedMul actorCorrection actorGradient))
-      (fixedAdd (fixedMul criticGammaLambda criticTrace)
-        (fixedMul criticCorrection criticGradient))
-      lionMomentum ∷
-    dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-      actorCorrection criticCorrection ps actorGradients criticGradients)
-
-{-# COMPILE AGDA2HS dutchActorCriticTraceParams #-}
-
-{-
-  Both channels use the true-online correction:
-    (delta + current - old) * DutchTrace - (current - old) * gradient.
-  The actor scalar is negative sparsemax Fenchel-Young loss; the critic
-  scalar is the independent state-value head. Negate the combined ascent
-  increment for magnitude-Lion's descent interface.
--}
-trueOnlineActorCriticLossGradient :
-  Int -> Int -> Int -> List ParamState ->
-  List Int -> List Int -> List Int
-trueOnlineActorCriticLossGradient _ _ _ [] _ _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) [] _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-trueOnlineActorCriticLossGradient delta actorDifference criticDifference
-  (p ∷ ps) (actorGradient ∷ actorGradients)
+bartoActorCriticTraceParams _ _ [] _ _ = []
+bartoActorCriticTraceParams _ _ (_ ∷ _) [] _ = []
+bartoActorCriticTraceParams _ _ (_ ∷ _) (_ ∷ _) [] = []
+bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
+  (parameter ∷ parameters)
+  (actorGradient ∷ actorGradients)
   (criticGradient ∷ criticGradients) =
-  withParam p (λ _ actorTrace criticTrace _ ->
-    let actorUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta actorDifference) actorTrace)
-            (fixedMul actorDifference actorGradient)
-        criticUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta criticDifference) criticTrace)
-            (fixedMul criticDifference criticGradient)
-    in fixedSub fixedZero (fixedAdd actorUpdate criticUpdate) ∷
-       trueOnlineActorCriticLossGradient delta actorDifference
-         criticDifference ps actorGradients criticGradients)
+  withParam parameter (λ weight actorTrace criticTrace →
+    MkParam weight
+      (fixedAdd (fixedMul actorGammaLambda actorTrace) actorGradient)
+      (fixedAdd (fixedMul criticGammaLambda criticTrace) criticGradient) ∷
+    bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
+      parameters actorGradients criticGradients)
 
-{-# COMPILE AGDA2HS trueOnlineActorCriticLossGradient #-}
+{-# COMPILE AGDA2HS bartoActorCriticTraceParams #-}
 
-clearDutchTraces : List ParamState -> List ParamState
-clearDutchTraces [] = []
-clearDutchTraces (p ∷ ps) =
-  withParamOptimizer p (λ weight _ _ lionMomentum ->
-    MkParam weight fixedZero fixedZero lionMomentum ∷
-      clearDutchTraces ps)
+bartoActorCriticDirection : Int -> List ParamState -> List Int
+bartoActorCriticDirection _ [] = []
+bartoActorCriticDirection delta (parameter ∷ parameters) =
+  withParam parameter (λ _ actorTrace criticTrace →
+    fixedMul delta (fixedAdd actorTrace criticTrace) ∷
+    bartoActorCriticDirection delta parameters)
 
-{-# COMPILE AGDA2HS clearDutchTraces #-}
+{-# COMPILE AGDA2HS bartoActorCriticDirection #-}
+
+clearActorCriticTraces : List ParamState -> List ParamState
+clearActorCriticTraces [] = []
+clearActorCriticTraces (parameter ∷ parameters) =
+  withParam parameter (λ weight _ _ →
+    MkParam weight fixedZero fixedZero ∷
+      clearActorCriticTraces parameters)
+
+{-# COMPILE AGDA2HS clearActorCriticTraces #-}
 
 {-
   Policy action sampling retains its antithetic Philox uniform. This stream
@@ -3869,100 +3977,80 @@ uniformForPolicy key0 key1 episode stepIndex site =
 
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
-updateTrueOnlineActorCriticTransition :
-  Hyper -> Int -> Int -> Int -> Int -> Int -> Int ->
+updateBartoActorCriticTransition :
+  Hyper -> Int -> Int -> Int ->
   List Int -> List Int -> List ParamState -> List ParamState
-updateTrueOnlineActorCriticTransition h reward actorValue actorOld
-  criticValue criticOld nextValue actorGradient criticGradient params =
+updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
+  actorGradient criticGradient parameters =
   withHyper h
-    (λ gamma actorLambda criticLambda _ learningRate l2Decay _ ->
+    (λ gamma actorLambda criticLambda _ learningRate l2Decay _ →
       let delta =
-            fixedSub (fixedAdd reward (fixedMul gamma nextValue)) criticValue
-          actorDifference = fixedSub actorValue actorOld
-          criticDifference = fixedSub criticValue criticOld
+            fixedSub
+              (fixedAdd reward (fixedMul gamma nextSoftValue))
+              currentSoftValue
           actorGammaLambda = fixedMul gamma actorLambda
           criticGammaLambda = fixedMul gamma criticLambda
-          actorCorrection =
-            fixedSub fixedOne
-              (fixedMul (fixedMul learningRate actorGammaLambda)
-                (sumActorTraceDot params actorGradient))
-          criticCorrection =
-            fixedSub fixedOne
-              (fixedMul (fixedMul learningRate criticGammaLambda)
-                (sumCriticTraceDot params criticGradient))
-          tracesNext = dutchActorCriticTraceParams
-            actorGammaLambda criticGammaLambda actorCorrection criticCorrection
-            params actorGradient criticGradient
-          lossGradient = trueOnlineActorCriticLossGradient
-            delta actorDifference criticDifference
-            tracesNext actorGradient criticGradient
-      in magnitudeLionUpdateStream learningRate l2Decay
-           tracesNext lossGradient)
+          tracesNext = bartoActorCriticTraceParams
+            actorGammaLambda criticGammaLambda
+            parameters actorGradient criticGradient
+          direction = bartoActorCriticDirection delta tracesNext
+      in sgdDecoupledWeightDecayStream learningRate l2Decay
+           tracesNext direction)
 
-{-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
+{-# COMPILE AGDA2HS updateBartoActorCriticTransition #-}
 
 stepModelTerminal :
   Hyper -> Model -> Int -> ModelStepResult
 stepModelTerminal h
-  (MkModel shape params history actorOld criticOld True previousAction)
-  reward =
-  withHyper h (λ _ _ _ tau _ _ _ ->
-    let scores =
-          minGruSequenceQValues params shape history zero
-            (networkActionCount shape)
-        probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
-        actorGradient =
-          minGruSequenceCotangents params shape history
-            (appendList (sparsemaxActorResidual previousAction probabilities)
-              (fixedZero ∷ []))
-        criticGradient =
-          minGruSequenceCotangents params shape history
-            (basisCotangent (suc (networkActionCount shape))
-              (networkActionCount shape))
-        actorValue =
-          fenchelYoungActorUtility tau scores probabilities previousAction
-        criticValue = minGruSequenceCriticValue params shape history
-        paramsUpdated = updateTrueOnlineActorCriticTransition h reward
-          actorValue actorOld criticValue criticOld fixedZero
+  (MkModel shape params history True previousAction) reward =
+  let actionCount = networkActionCount shape
+      actorScores = minGruSequenceActorScores params shape history
+      actorProbabilities =
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+      criticActionValues = minGruSequenceActionValues params shape history
+      currentSoftValue = tsallis2SoftValue criticActionValues
+      actorGradient =
+        minGruSequenceCotangents params shape history
+          (policyLogGradient
+            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            previousAction actionCount actorProbabilities)
+      criticGradient =
+        minGruSequenceCotangents params shape history
+          (appendList (listZerosFixed actionCount)
+            (tsallis2SoftCotangent criticActionValues))
+      paramsUpdated =
+        updateBartoActorCriticTransition h reward currentSoftValue fixedZero
           actorGradient criticGradient params
-    in ModelStepReady
-         (MkModel shape (clearDutchTraces paramsUpdated) []
-           fixedZero fixedZero False 0))
+  in ModelStepReady
+       (MkModel shape (clearActorCriticTraces paramsUpdated) [] False 0)
 stepModelTerminal _
-  (MkModel shape params _ _ _ False _) _ =
+  (MkModel shape params _ False _) _ =
   ModelStepReady
-    (MkModel shape (clearDutchTraces params) []
-      fixedZero fixedZero False 0)
+    (MkModel shape (clearActorCriticTraces params) [] False 0)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
 updatePendingActorCritic :
   Hyper -> Int -> NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Nat -> Int -> Int -> List ParamState -> List ParamState
-updatePendingActorCritic h reward shape params history actorOld criticOld
-  previousAction nextValue tau =
-  let previousScores =
-        minGruSequenceQValues params shape history zero
-          (networkActionCount shape)
-      previousProbabilities =
-        sparsemaxProbsAff (scaleSparseScores tau previousScores)
-      previousActorValue =
-        fenchelYoungActorUtility tau previousScores previousProbabilities
-          previousAction
-      previousCriticValue =
-        minGruSequenceCriticValue params shape history
-      previousActorGradient =
+  Nat -> Int -> List ParamState -> List ParamState
+updatePendingActorCritic h reward shape params history previousAction nextSoftValue =
+  let actionCount = networkActionCount shape
+      actorScores = minGruSequenceActorScores params shape history
+      actorProbabilities =
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+      criticActionValues = minGruSequenceActionValues params shape history
+      currentSoftValue = tsallis2SoftValue criticActionValues
+      actorGradient =
         minGruSequenceCotangents params shape history
-          (appendList
-            (sparsemaxActorResidual previousAction previousProbabilities)
-            (fixedZero ∷ []))
-      previousCriticGradient =
+          (policyLogGradient
+            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            previousAction actionCount actorProbabilities)
+      criticGradient =
         minGruSequenceCotangents params shape history
-          (basisCotangent (suc (networkActionCount shape))
-            (networkActionCount shape))
-  in updateTrueOnlineActorCriticTransition h reward
-       previousActorValue actorOld previousCriticValue criticOld
-       nextValue previousActorGradient previousCriticGradient params
+          (appendList (listZerosFixed actionCount)
+            (tsallis2SoftCotangent criticActionValues))
+  in updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
+       actorGradient criticGradient params
 
 {-# COMPILE AGDA2HS updatePendingActorCritic #-}
 
@@ -3970,39 +4058,30 @@ stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+  Bool -> Nat -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction tau =
+  observation reward shape params history hasPending previousAction =
   let noiseVector =
         modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
-      criticValueBefore =
-        minGruSequenceCriticValue params shape historyNow
+      nextSoftValue =
+        tsallis2SoftValue
+          (minGruSequenceActionValues params shape historyNow)
       paramsNext =
         if hasPending
         then updatePendingActorCritic h reward shape params history
-               actorOld criticOld previousAction criticValueBefore tau
+               previousAction nextSoftValue
         else params
-      scores =
-        minGruSequenceQValues paramsNext shape historyNow zero
-          (networkActionCount shape)
-      probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
+      scores = minGruSequenceActorScores paramsNext shape historyNow
+      probabilities =
+        sparsemaxPolicyAff
+          (withHyper h (λ _ _ _ tau _ _ _ → tau)) scores
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
-      sampled = sampleSparsemaxAff uniform scores probabilities
-  in withSparseAction sampled (λ action _ _ ->
-       let actorOldNext =
-             if hasPending
-             then fenchelYoungActorUtility tau scores probabilities action
-             else fixedZero
-           criticOldNext =
-             if hasPending
-             then minGruSequenceCriticValue paramsNext shape historyNow
-             else fixedZero
-       in ModelStepReady
-            (MkModel shape paramsNext historyNow actorOldNext criticOldNext
-              True action))
+      sampled = samplePolicyAff uniform scores probabilities
+  in withPolicyAction sampled (λ action _ _ →
+       ModelStepReady
+         (MkModel shape paramsNext historyNow True action))
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
 
@@ -4010,14 +4089,11 @@ stepModelNonterminalAfterModel :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> ModelStepResult
+  Bool -> Nat -> ModelStepResult
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction =
-  withHyper h (λ _ _ _ tau _ _ _ ->
-    stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward shape params history actorOld criticOld
-      hasPending previousAction tau)
+  observation reward shape params history hasPending previousAction =
+  stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+    observation reward shape params history hasPending previousAction
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
@@ -4025,14 +4101,14 @@ stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> ModelStepResult
 stepModelNonterminal h
-  (MkModel shape params history actorOld criticOld hasPending previousAction)
+  (MkModel shape params history hasPending previousAction)
   key0 key1 episode stepIndex noiseSite observation reward =
   let expected = networkObservationDim shape
       actual = listLengthNat observation
   in if actual == expected then
        stepModelNonterminalAfterModel h key0 key1 episode stepIndex
          noiseSite observation reward shape params history
-         actorOld criticOld hasPending previousAction
+         hasPending previousAction
      else ModelStepObservationSizeMismatch expected actual
 
 {-# COMPILE AGDA2HS stepModelNonterminal #-}
@@ -4145,7 +4221,7 @@ learnerBendManifest = record
       ∷ quote Model
       ∷ quote ModelStepResult
       ∷ quote MinGruFrame
-      ∷ quote SparseAction
+      ∷ quote PolicyAction
       ∷ quote SparseMask
       ∷ quote SparseMaskResult
       ∷ quote SparseNetworkMask
@@ -4180,9 +4256,7 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.Num.fromInteger
-       -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
-      ∷ quote shiftLeftInt
-      ∷ quote shiftRightInt
+       -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
@@ -4223,7 +4297,7 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
-      ∷ quote fixedLog1pCayleyRule
+      ∷ quote fixedLog1pIntegerRule
       ∷ []
   ; metatheorySymbols =
       quote qStep
