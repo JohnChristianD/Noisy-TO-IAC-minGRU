@@ -3481,12 +3481,12 @@ positiveSupportCount (probability ∷ probabilities) =
 {-# COMPILE AGDA2HS positiveSupportCount #-}
 
 sparsemaxLogGradientCoordinate :
-  Int -> Nat -> Nat -> Int -> Int -> Int
+  Int -> Nat -> Nat -> Int -> Nat -> Int -> Int
 sparsemaxLogGradientCoordinate temperature support selected
-  selectedProbability indexProbability =
+  selectedProbability index probability =
   if temperature <= fixedZero ||
      selectedProbability <= fixedZero ||
-     indexProbability <= fixedZero ||
+     probability <= fixedZero ||
      natLeBool 1 support == False
   then fixedZero
   else
@@ -3494,7 +3494,7 @@ sparsemaxLogGradientCoordinate temperature support selected
           fixedDiv fixedOne (natToFixed support)
         centered =
           fixedSub
-            (if selected == indexProbability then fixedOne else fixedZero)
+            (if selected == index then fixedOne else fixedZero)
             reciprocalSupport
         denominator =
           toInteger temperature * toInteger selectedProbability
