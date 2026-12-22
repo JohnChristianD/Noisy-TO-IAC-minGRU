@@ -461,7 +461,7 @@ shiftRInt64 value amount =
         shifted = div bits (twoPowNat amount)
         signFill =
           if isNegativeInt value
-          then word64Modulus - twoPowNat (64 - amount)
+          then word64Modulus - (twoPowNat (64 - amount))
           else zero
     in word64BitsToInt (word64FromNat (shifted + signFill))
   else if isNegativeInt value then -1 else 0
