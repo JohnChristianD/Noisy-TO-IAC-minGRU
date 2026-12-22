@@ -281,9 +281,13 @@ fixedMulSaturating left right =
   straddle an integer truncation boundary forever. Exact input one returns 0.
 
   The extracted search uses Hackage integer-logarithms.integerLog2 for
-  normalization and unbounded Integer interval arithmetic. Markov search
-  turns the double-negated existence of a separating precision into the
-  terminating refinement loop.
+  normalization and exact Integer interval arithmetic. Its search is
+  mathematically terminating because log(r) cannot equal a rational Q28.36
+  boundary for positive rational r /= 1 (Lindemann-Weierstrass). The Haskell
+  foreign binding is trusted by Agda: this termination argument is not yet
+  encoded as a kernel-checked proof. Markov's Principle can support a
+  constructive existence argument for a separating precision, but it does
+  not itself provide the executable interval-refinement code.
 -}
 {-# FOREIGN AGDA2HS
 import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
@@ -291,23 +295,26 @@ import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
 fixedLogCore :: Integer -> Int
 fixedLogCore raw
   | raw <= 0 = 0
-  | raw == fixedScale = 0
+  | raw == scale = 0
   | otherwise = fromInteger (search 36 128)
   where
     scale = 68719476736 :: Integer
     ln2Guard = 235865763225513294137944142764154484399 :: Integer
     ln2Scale = 340282366920938463463374607431768211456 :: Integer
-    exponent = toInteger (IntegerLogarithms.integerLog2 raw) - 36
+    binaryExponent = IntegerLogarithms.integerLog2 raw
+    exponent = toInteger binaryExponent - 36
 
+    ceilDiv :: Integer -> Integer -> Integer
     ceilDiv numerator denominator =
       negate ((negate numerator) `div` denominator)
 
+    bitsAtPrecision :: Int -> Int -> Maybe Integer
     bitsAtPrecision precision bitCount =
       let guard = shiftL (1 :: Integer) precision
-          denominator = shiftL (1 :: Integer)
-            (IntegerLogarithms.integerLog2 raw)
+          denominator = shiftL (1 :: Integer) binaryExponent
           (lower0, remainder) = divMod (raw * guard) denominator
           upper0 = lower0 + if remainder == 0 then 0 else 1
+          go :: Int -> Integer -> Integer -> Integer -> Maybe Integer
           go 0 _ _ bits = Just bits
           go remaining lower upper bits
             | otherwise =
@@ -325,6 +332,7 @@ fixedLogCore raw
                    else Nothing
       in go bitCount lower0 upper0 0
 
+    search :: Int -> Int -> Integer
     search bitCount precision =
       case bitsAtPrecision precision bitCount of
         Nothing -> search bitCount (precision + 64)
