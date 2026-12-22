@@ -1700,14 +1700,6 @@ champHyper = MkHyper (fixedRatio 1 1)
 
 {-# COMPILE AGDA2HS champHyper #-}
 
-lionBeta1 : Int
-lionBeta1 = fixedRatio 9 10
-
-lionBeta2 : Int
-lionBeta2 = fixedRatio 99 100
-
-{-# COMPILE AGDA2HS lionBeta1 #-}
-{-# COMPILE AGDA2HS lionBeta2 #-}
 
 {-
   ============================================================================
@@ -1836,23 +1828,16 @@ record ParamState : Set where
   no-eta-equality; pattern
   constructor MkParam
   field
-    pWeight pActorTrace pCriticTrace pLionMomentum : Int
+    pWeight pActorTrace pCriticTrace : Int
 open ParamState public
 
 withParam :
-  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> Int -> a) -> a
-withParam (MkParam w actorTrace criticTrace lionMomentum) k =
-  k w actorTrace criticTrace lionMomentum
-
-withParamOptimizer :
-  ∀ {a : Set} -> ParamState ->
-  (Int -> Int -> Int -> Int -> a) -> a
-withParamOptimizer (MkParam w actorTrace criticTrace lionMomentum) k =
-  k w actorTrace criticTrace lionMomentum
+  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> a) -> a
+withParam (MkParam w actorTrace criticTrace) k =
+  k w actorTrace criticTrace
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
-{-# COMPILE AGDA2HS withParamOptimizer #-}
 
 record NetworkShape : Set where
   no-eta-equality; pattern
@@ -2363,43 +2348,25 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 
 
 {-
-  Magnitude-Lion has no sign projection:
-    u_t = beta1*m_t + (1-beta1)*g_t
-    m_(t+1) = beta2*m_t + (1-beta2)*g_t
-    w_(t+1) = (1-lr*lambda)*w_t - lr*u_t
-
-  Decoupled L2 remains a separate multiplicative retention factor.
+  Decoupled-weight-decay SGD:
+    w_(t+1) = (1 - lr * lambda) * w_t - lr * g_t.
+  No momentum state, sign projection or adaptive preconditioner is used.
 -}
-lionUpdateStreamWithCoefficients :
-  Integer -> Integer -> List ParamState -> List Int -> List ParamState
-lionUpdateStreamWithCoefficients _ _ [] _ = []
-lionUpdateStreamWithCoefficients _ _ (_ ∷ _) [] = []
-lionUpdateStreamWithCoefficients retention stepNumerator
-  (p ∷ ps) (gradient ∷ gradients) =
-  withParamOptimizer p
-    (λ weight actorTrace criticTrace oldMomentum ->
-      let direction =
-            fixedAdd (fixedMul lionBeta1 oldMomentum)
-              (fixedMul (fixedSub fixedOne lionBeta1) gradient)
-          momentum =
-            fixedAdd (fixedMul lionBeta2 oldMomentum)
-              (fixedMul (fixedSub fixedOne lionBeta2) gradient)
-          weightNext =
-            fixedL2WeightUpdateWithStep retention stepNumerator
-              direction weight
-      in MkParam weightNext actorTrace criticTrace momentum ∷
-         lionUpdateStreamWithCoefficients retention stepNumerator ps gradients)
-
-{-# COMPILE AGDA2HS lionUpdateStreamWithCoefficients #-}
-
-magnitudeLionUpdateStream :
+sgdDecoupledWeightDecayStream :
   Int -> Int -> List ParamState -> List Int -> List ParamState
-magnitudeLionUpdateStream learningRate l2Decay params gradients =
-  lionUpdateStreamWithCoefficients
-    (fixedL2RetentionNumerator learningRate l2Decay)
-    (fixedL2StepNumerator learningRate) params gradients
+sgdDecoupledWeightDecayStream _ _ [] _ = []
+sgdDecoupledWeightDecayStream _ _ (_ ∷ _) [] = []
+sgdDecoupledWeightDecayStream learningRate l2Decay
+  (p ∷ ps) (gradient ∷ gradients) =
+  withParam p (λ weight actorTrace criticTrace →
+    let weightNext =
+          fixedL2WeightUpdate
+            (fixedL2RetentionNumerator learningRate l2Decay)
+            learningRate gradient weight
+    in MkParam weightNext actorTrace criticTrace ∷
+       sgdDecoupledWeightDecayStream learningRate l2Decay ps gradients)
 
-{-# COMPILE AGDA2HS magnitudeLionUpdateStream #-}
+{-# COMPILE AGDA2HS sgdDecoupledWeightDecayStream #-}
 
 {-
   Puffer-style reverse scan. The forward pass stores each layer's input,
@@ -3457,8 +3424,8 @@ fenchelYoungActorUtility tau scores probabilities action =
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
 initialParamStates (mean ∷ means) (sigma ∷ sigmas) =
-  MkParam mean fixedZero fixedZero fixedZero ∷
-  MkParam sigma fixedZero fixedZero fixedZero ∷
+  MkParam mean fixedZero fixedZero ∷
+  MkParam sigma fixedZero fixedZero ∷
   initialParamStates means sigmas
 initialParamStates _ _ = []
 
@@ -3850,7 +3817,7 @@ sumActorTraceDot : List ParamState -> List Int -> Int
 sumActorTraceDot [] _ = fixedZero
 sumActorTraceDot (_ ∷ _) [] = fixedZero
 sumActorTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ actorTrace _ _ ->
+  withParam p (λ _ actorTrace _ ->
     fixedAdd (fixedMul actorTrace g) (sumActorTraceDot ps gs))
 
 {-# COMPILE AGDA2HS sumActorTraceDot #-}
@@ -3859,7 +3826,7 @@ sumCriticTraceDot : List ParamState -> List Int -> Int
 sumCriticTraceDot [] _ = fixedZero
 sumCriticTraceDot (_ ∷ _) [] = fixedZero
 sumCriticTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ _ criticTrace _ ->
+  withParam p (λ _ _ criticTrace ->
     fixedAdd (fixedMul criticTrace g) (sumCriticTraceDot ps gs))
 
 {-# COMPILE AGDA2HS sumCriticTraceDot #-}
@@ -3873,14 +3840,12 @@ dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
 dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
   actorCorrection criticCorrection (p ∷ ps)
   (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
-  withParamOptimizer p (λ weight actorTrace criticTrace lionMomentum ->
+  withParam p (λ weight actorTrace criticTrace ->
     MkParam weight
       (fixedAdd (fixedMul actorGammaLambda actorTrace)
         (fixedMul actorCorrection actorGradient))
       (fixedAdd (fixedMul criticGammaLambda criticTrace)
-        (fixedMul criticCorrection criticGradient))
-      lionMomentum ∷
-    dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
+        (fixedMul criticCorrection criticGradient)) ∷ dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
       actorCorrection criticCorrection ps actorGradients criticGradients)
 
 {-# COMPILE AGDA2HS dutchActorCriticTraceParams #-}
@@ -3901,7 +3866,7 @@ trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) (_ ∷ _) [] = []
 trueOnlineActorCriticLossGradient delta actorDifference criticDifference
   (p ∷ ps) (actorGradient ∷ actorGradients)
   (criticGradient ∷ criticGradients) =
-  withParam p (λ _ actorTrace criticTrace _ ->
+  withParam p (λ _ actorTrace criticTrace ->
     let actorUpdate =
           fixedSub
             (fixedMul (fixedAdd delta actorDifference) actorTrace)
@@ -3919,8 +3884,8 @@ trueOnlineActorCriticLossGradient delta actorDifference criticDifference
 clearDutchTraces : List ParamState -> List ParamState
 clearDutchTraces [] = []
 clearDutchTraces (p ∷ ps) =
-  withParamOptimizer p (λ weight _ _ lionMomentum ->
-    MkParam weight fixedZero fixedZero lionMomentum ∷
+  withParam p (λ weight _ _ ->
+    MkParam weight fixedZero fixedZero ∷
       clearDutchTraces ps)
 
 {-# COMPILE AGDA2HS clearDutchTraces #-}
@@ -3968,7 +3933,7 @@ updateTrueOnlineActorCriticTransition h reward actorValue actorOld
           lossGradient = trueOnlineActorCriticLossGradient
             delta actorDifference criticDifference
             tracesNext actorGradient criticGradient
-      in magnitudeLionUpdateStream learningRate l2Decay
+      in sgdDecoupledWeightDecayStream learningRate l2Decay
            tracesNext lossGradient)
 
 {-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
