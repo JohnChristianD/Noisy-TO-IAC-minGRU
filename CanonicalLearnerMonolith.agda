@@ -592,7 +592,6 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
 
 {-# COMPILE AGDA2HS fixedScale #-}
-{-# COMPILE AGDA2HS fixedLn2 #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
 {-# COMPILE AGDA2HS fixedMinInteger #-}
@@ -4245,9 +4244,7 @@ learnerBendManifest = record
        ∷ quote if_then_else_
        ∷ quote Haskell.Prelude.Number.fromNat
       ∷ quote Haskell.Prelude.Num.fromInteger
-       -- Integer-log scaling shifts and Philox retain native Data.Bits operations.
-      ∷ quote shiftLeftInt
-      ∷ quote shiftRightInt
+       -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
       ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
