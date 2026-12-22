@@ -3269,157 +3269,179 @@ minGruSequenceCotangents params shape frames outputGradient =
 {-# COMPILE AGDA2HS minGruSequenceCotangentsAfterForward #-}
 {-# COMPILE AGDA2HS minGruSequenceCotangents #-}
 
-data SparseAction : Set where
-  MkSparseAction : Nat -> Int -> Int -> SparseAction
+data PolicyAction : Set where
+  MkPolicyAction : Nat -> Int -> Int -> PolicyAction
 
-{-# COMPILE AGDA2HS SparseAction #-}
+{-# COMPILE AGDA2HS PolicyAction #-}
 
-withSparseAction :
-  ∀ {a : Set} -> SparseAction -> (Nat -> Int -> Int -> a) -> a
-withSparseAction (MkSparseAction action score probability) k =
+withPolicyAction :
+  ∀ {a : Set} -> PolicyAction -> (Nat -> Int -> Int -> a) -> a
+withPolicyAction (MkPolicyAction action score probability) k =
   k action score probability
 
-{-# COMPILE AGDA2HS withSparseAction #-}
+{-# COMPILE AGDA2HS withPolicyAction #-}
 
-sortInsertDesc : Int -> List Int -> List Int
-sortInsertDesc value [] = value ∷ []
-sortInsertDesc value (x ∷ xs) =
-  if x < value then value ∷ x ∷ xs else x ∷ sortInsertDesc value xs
+scalePolicyProbabilities : Int -> List Int -> List Int
+scalePolicyProbabilities _ [] = []
+scalePolicyProbabilities total (p ∷ ps) =
+  fixedDiv p total ∷ scalePolicyProbabilities total ps
 
-sortDescFixed : List Int -> List Int
-sortDescFixed [] = []
-sortDescFixed (x ∷ xs) = sortInsertDesc x (sortDescFixed xs)
-
-sparseThresholdDesc : Int -> Nat -> List Int -> Int
-sparseThresholdDesc total support [] =
-  if natLeBool 1 support then
-    fixedDiv (fixedSub total fixedOne) (natToFixed support)
-  else fixedZero
-sparseThresholdDesc total support (x ∷ xs) =
-  let candidate =
-        fixedDiv (fixedSub (fixedAdd total x) fixedOne) (natToFixed (suc support))
-  in if x > candidate
-       then sparseThresholdDesc (fixedAdd total x) (suc support) xs
-       else if natLeBool 1 support then
-              fixedDiv (fixedSub total fixedOne) (natToFixed support)
-            else fixedZero
-
-{-# COMPILE AGDA2HS sparseThresholdDesc #-}
-
-sparseRawProbs : Int -> List Int -> List Int
-sparseRawProbs _ [] = []
-sparseRawProbs tau (q ∷ qs) =
-  maxFixed fixedZero (fixedSub q tau) ∷ sparseRawProbs tau qs
-
-{-# COMPILE AGDA2HS sparseRawProbs #-}
-
-scaleSparseProbs : Int -> List Int -> List Int
-scaleSparseProbs _ [] = []
-scaleSparseProbs total (p ∷ ps) =
-  fixedDiv p total ∷ scaleSparseProbs total ps
-
-{-# COMPILE AGDA2HS scaleSparseProbs #-}
-
-addSparseResidual : Int -> List Int -> List Int
-addSparseResidual _ [] = []
-addSparseResidual residual (p ∷ ps) =
+addPolicyResidual : Int -> List Int -> List Int
+addPolicyResidual _ [] = []
+addPolicyResidual residual (p ∷ ps) =
   if p > fixedZero then fixedAdd p residual ∷ ps
-  else p ∷ addSparseResidual residual ps
+  else p ∷ addPolicyResidual residual ps
 
-{-# COMPILE AGDA2HS addSparseResidual #-}
-
-normalizeSparseProbs : List Int -> List Int
-normalizeSparseProbs [] = []
-normalizeSparseProbs (first ∷ rest) =
+normalizePolicyProbs : List Int -> List Int
+normalizePolicyProbs [] = []
+normalizePolicyProbs (first ∷ rest) =
   let raw = first ∷ rest
       total = fixedAdd first (listSumFixed rest)
-  in if total <= fixedZero then fixedOne ∷ listZerosFixed (listLengthNat rest)
+  in if total <= fixedZero
+     then fixedOne ∷ listZerosFixed (listLengthNat rest)
      else
-       let scaled = scaleSparseProbs total raw
+       let scaled = scalePolicyProbabilities total raw
            residual = fixedSub fixedOne (listSumFixed scaled)
-       in addSparseResidual residual scaled
+       in addPolicyResidual residual scaled
 
-{-# COMPILE AGDA2HS normalizeSparseProbs #-}
+{-# COMPILE AGDA2HS normalizePolicyProbs #-}
 
-sparsemaxProbsAff : List Int -> List Int
-sparsemaxProbsAff [] = []
-sparsemaxProbsAff scores =
-  let sorted = sortDescFixed scores
-      threshold = sparseThresholdDesc fixedZero 0 sorted
-  in normalizeSparseProbs (sparseRawProbs threshold scores)
+maximumFixed : List Int -> Int
+maximumFixed [] = fixedZero
+maximumFixed (x ∷ xs) = maxFixed x (maximumFixed xs)
 
-{-# COMPILE AGDA2HS sortInsertDesc #-}
-{-# COMPILE AGDA2HS sortDescFixed #-}
-{-# COMPILE AGDA2HS sparsemaxProbsAff #-}
+fixedDifferenceFromMaximum : Int -> Int -> Int
+fixedDifferenceFromMaximum score maximum =
+  let difference = toInteger score - toInteger maximum
+  in if difference < fixedMinInteger
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else Haskell.Prelude.fromInteger difference
 
-sampleSparseGo :
-  List Int -> List Int -> Nat -> Int -> Int ->
-  Int -> Int -> SparseAction
-sampleSparseGo [] [] action _ _ lastScore lastProb =
-  MkSparseAction action lastScore lastProb
-sampleSparseGo (score ∷ scores) (prob ∷ probs)
-  action uniform cumulative lastScore lastProb =
-  let nextCumulative = fixedAdd cumulative prob
-  in if uniform < nextCumulative then MkSparseAction action score prob
-     else sampleSparseGo scores probs (action + 1)
-            uniform nextCumulative score prob
-sampleSparseGo _ _ action _ _ lastScore lastProb =
-  MkSparseAction action lastScore lastProb
+softmaxWeights : Int -> Int -> List Int -> List Int
+softmaxWeights _ _ [] = []
+softmaxWeights temperature maximum (score ∷ scores) =
+  let centered = fixedDifferenceFromMaximum score maximum
+      scaled = fixedDiv centered temperature
+  in fixedExp scaled ∷ softmaxWeights temperature maximum scores
 
-{-# COMPILE AGDA2HS sampleSparseGo #-}
-
-sampleSparsemaxAff :
-  Int -> List Int -> List Int -> SparseAction
-sampleSparsemaxAff uniform scores probabilities =
-  sampleSparseGo scores probabilities 0 uniform fixedZero fixedZero fixedZero
-
-{-# COMPILE AGDA2HS sampleSparsemaxAff #-}
-
-scaleSparseScores : Int -> List Int -> List Int
-scaleSparseScores _ [] = []
-scaleSparseScores tau (q ∷ qs) =
-  fixedDiv q tau ∷ scaleSparseScores tau qs
-
-{-# COMPILE AGDA2HS scaleSparseScores #-}
-
-sparseExpectedActionValue : List Int -> List Int -> Int
-sparseExpectedActionValue [] _ = fixedZero
-sparseExpectedActionValue _ [] = fixedZero
-sparseExpectedActionValue (q ∷ qs) (probability ∷ probabilities) =
-  fixedAdd (fixedMul q probability) (sparseExpectedActionValue qs probabilities)
-
-{-# COMPILE AGDA2HS sparseExpectedActionValue #-}
-
-sparsemaxActorResidualFrom : Nat -> Nat -> List Int -> List Int
-sparsemaxActorResidualFrom _ _ [] = []
-sparsemaxActorResidualFrom selected index (probability ∷ probabilities) =
-  fixedSub (if selected == index then fixedOne else fixedZero) probability ∷
-  sparsemaxActorResidualFrom selected (suc index) probabilities
-
-sparsemaxActorResidual : Nat -> List Int -> List Int
-sparsemaxActorResidual selected probabilities =
-  appendList (sparsemaxActorResidualFrom selected zero probabilities)
-    (fixedZero ∷ [])
+{-# COMPILE AGDA2HS softmaxWeights #-}
 
 {-
-  Negative sparsemax Fenchel-Young loss for sampled action:
-    z_a - <p,z> - tau/2 * (1 - ||p||²).
-  Its exact logit gradient is oneHot(a) - p. The environment receives
-  the sampled discrete action; this residual supplies the straight-through
-  backward relaxation.
+  Barto's actor parameterization: action preferences induce a categorical
+  softmax policy. Subtracting the maximum score is exact shift invariance;
+  fixedExp therefore receives arguments in [-∞,0] and the denominator is
+  always positive for a nonempty action set.
 -}
-fenchelYoungActorUtility : Int -> List Int -> List Int -> Nat -> Int
-fenchelYoungActorUtility tau scores probabilities action =
-  fixedSub (listAtFixed action fixedZero scores)
-    (fixedAdd
-      (sparseExpectedActionValue scores probabilities)
-      (fixedMul (fixedMul tau (fixedRatio 1 2))
-        (fixedSub fixedOne
-          (sparseExpectedActionValue probabilities probabilities))))
+softmaxPolicyAff : Int -> List Int -> List Int
+softmaxPolicyAff _ [] = []
+softmaxPolicyAff temperature scores =
+  if temperature <= fixedZero
+  then fixedOne ∷ listZerosFixed (listLengthNat scores - 1)
+  else normalizePolicyProbs
+    (softmaxWeights temperature (maximumFixed scores) scores)
 
-{-# COMPILE AGDA2HS sparsemaxActorResidualFrom #-}
-{-# COMPILE AGDA2HS sparsemaxActorResidual #-}
-{-# COMPILE AGDA2HS fenchelYoungActorUtility #-}
+{-# COMPILE AGDA2HS softmaxPolicyAff #-}
+
+samplePolicyGo :
+  List Int -> List Int -> Nat -> Int -> Int ->
+  Int -> Int -> PolicyAction
+samplePolicyGo [] [] action _ _ lastScore lastProb =
+  MkPolicyAction action lastScore lastProb
+samplePolicyGo (score ∷ scores) (prob ∷ probs)
+  action uniform cumulative lastScore lastProb =
+  let nextCumulative = fixedAdd cumulative prob
+  in if uniform < nextCumulative
+     then MkPolicyAction action score prob
+     else samplePolicyGo scores probs (action + 1)
+            uniform nextCumulative score prob
+samplePolicyGo _ _ action _ _ lastScore lastProb =
+  MkPolicyAction action lastScore lastProb
+
+{-# COMPILE AGDA2HS samplePolicyGo #-}
+
+samplePolicyAff : Int -> List Int -> List Int -> PolicyAction
+samplePolicyAff uniform scores probabilities =
+  samplePolicyGo scores probabilities 0 uniform
+    fixedZero fixedZero fixedZero
+
+{-# COMPILE AGDA2HS samplePolicyAff #-}
+
+probabilitySquares : List Int -> Int
+probabilitySquares [] = fixedZero
+probabilitySquares (p ∷ ps) =
+  fixedAdd (fixedMul p p) (probabilitySquares ps)
+
+{-# COMPILE AGDA2HS probabilitySquares #-}
+
+-- Tsallis entropy H₂(π) = (1 - sum_a π(a)^2), with alpha=0.05.
+tsallis2Alpha : Int
+tsallis2Alpha = fixedRatio 1 20
+
+tsallis2Entropy : List Int -> Int
+tsallis2Entropy probabilities =
+  fixedSub fixedOne (probabilitySquares probabilities)
+
+tsallis2SoftValue : Int -> List Int -> Int
+tsallis2SoftValue stateValue probabilities =
+  fixedAdd stateValue
+    (fixedMul tsallis2Alpha (tsallis2Entropy probabilities))
+
+{-# COMPILE AGDA2HS tsallis2Alpha #-}
+{-# COMPILE AGDA2HS tsallis2Entropy #-}
+{-# COMPILE AGDA2HS tsallis2SoftValue #-}
+
+-- Score-function actor gradient: d log pi(a|s) / d preference_j.
+policyLogGradientFrom :
+  Int -> Nat -> Nat -> List Int -> List Int
+policyLogGradientFrom _ _ _ [] = []
+policyLogGradientFrom temperature selected index
+  (probability ∷ probabilities) =
+  let indicator = if selected == index then fixedOne else fixedZero
+      centered = fixedSub indicator probability
+      gradient =
+        if temperature <= fixedZero
+        then fixedZero
+        else fixedDiv centered temperature
+  in gradient ∷
+     policyLogGradientFrom temperature selected (suc index) probabilities
+
+policyLogGradient : Int -> Nat -> List Int -> List Int
+policyLogGradient temperature selected probabilities =
+  appendList
+    (policyLogGradientFrom temperature selected zero probabilities)
+    (fixedZero ∷ [])
+
+policyLogProbability : Nat -> List Int -> Int
+policyLogProbability selected probabilities =
+  fixedLog (listAtFixed selected fixedZero probabilities)
+
+{-# COMPILE AGDA2HS policyLogGradientFrom #-}
+{-# COMPILE AGDA2HS policyLogGradient #-}
+{-# COMPILE AGDA2HS policyLogProbability #-}
+
+-- d H₂(softmax(scores / temperature)) / d scores_j.
+tsallis2EntropyGradientFrom :
+  Int -> Int -> List Int -> List Int
+tsallis2EntropyGradientFrom _ _ [] = []
+tsallis2EntropyGradientFrom temperature squareSum
+  (probability ∷ probabilities) =
+  let scoreGradient =
+        if temperature <= fixedZero
+        then fixedZero
+        else fixedMul (fixedRatio 2 temperature)
+          (fixedMul probability (fixedSub squareSum probability))
+  in fixedMul tsallis2Alpha scoreGradient ∷
+     tsallis2EntropyGradientFrom temperature squareSum probabilities
+
+tsallis2SoftValueCotangent : Int -> List Int -> List Int
+tsallis2SoftValueCotangent temperature probabilities =
+  appendList
+    (tsallis2EntropyGradientFrom temperature
+      (probabilitySquares probabilities) probabilities)
+    (fixedOne ∷ [])
+
+{-# COMPILE AGDA2HS tsallis2EntropyGradientFrom #-}
+{-# COMPILE AGDA2HS tsallis2SoftValueCotangent #-}
 
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
@@ -3947,17 +3969,17 @@ stepModelTerminal h
     let scores =
           minGruSequenceQValues params shape history zero
             (networkActionCount shape)
-        probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
+        probabilities = softmaxPolicyAff (scalePolicyScores tau scores)
         actorGradient =
           minGruSequenceCotangents params shape history
-            (appendList (sparsemaxActorResidual previousAction probabilities)
+            (appendList (policyLogGradient tau previousAction probabilities)
               (fixedZero ∷ []))
         criticGradient =
           minGruSequenceCotangents params shape history
             (basisCotangent (suc (networkActionCount shape))
               (networkActionCount shape))
         actorValue =
-          fenchelYoungActorUtility tau scores probabilities previousAction
+          policyLogProbability tau scores probabilities previousAction
         criticValue = minGruSequenceCriticValue params shape history
         paramsUpdated = updateTrueOnlineActorCriticTransition h reward
           actorValue actorOld criticValue criticOld fixedZero
@@ -3982,16 +4004,16 @@ updatePendingActorCritic h reward shape params history actorOld criticOld
         minGruSequenceQValues params shape history zero
           (networkActionCount shape)
       previousProbabilities =
-        sparsemaxProbsAff (scaleSparseScores tau previousScores)
+        softmaxPolicyAff (scalePolicyScores tau previousScores)
       previousActorValue =
-        fenchelYoungActorUtility tau previousScores previousProbabilities
+        policyLogProbability tau previousScores previousProbabilities
           previousAction
       previousCriticValue =
         minGruSequenceCriticValue params shape history
       previousActorGradient =
         minGruSequenceCotangents params shape history
           (appendList
-            (sparsemaxActorResidual previousAction previousProbabilities)
+            (policyLogGradient previousAction previousProbabilities)
             (fixedZero ∷ []))
       previousCriticGradient =
         minGruSequenceCotangents params shape history
@@ -4025,13 +4047,13 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       scores =
         minGruSequenceQValues paramsNext shape historyNow zero
           (networkActionCount shape)
-      probabilities = sparsemaxProbsAff (scaleSparseScores tau scores)
+      probabilities = softmaxPolicyAff (scalePolicyScores tau scores)
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
-      sampled = sampleSparsemaxAff uniform scores probabilities
-  in withSparseAction sampled (λ action _ _ ->
+      sampled = samplePolicyAff uniform scores probabilities
+  in withPolicyAction sampled (λ action _ _ ->
        let actorOldNext =
              if hasPending
-             then fenchelYoungActorUtility tau scores probabilities action
+             then policyLogProbability tau scores probabilities action
              else fixedZero
            criticOldNext =
              if hasPending
@@ -4182,7 +4204,7 @@ learnerBendManifest = record
       ∷ quote Model
       ∷ quote ModelStepResult
       ∷ quote MinGruFrame
-      ∷ quote SparseAction
+      ∷ quote PolicyAction
       ∷ quote SparseMask
       ∷ quote SparseMaskResult
       ∷ quote SparseNetworkMask
