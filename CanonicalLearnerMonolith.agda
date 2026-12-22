@@ -47,9 +47,6 @@ module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
-{-# FOREIGN AGDA2HS
-import Data.Bits (xor, shiftL, shiftR, (.&.))
-#-}
 
 {-
   ============================================================================
@@ -205,6 +202,335 @@ natRange zero = NatRangeDone
 natRange (suc count) =
   NatRangeYield
     (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
+
+
+
+{-
+  Finite-width bit operations, defined in Agda over Agda2HS Word and Int.
+  Word operations use the full 64-bit representation. The Philox kernel uses
+  the same fold at width 32, preserving its four-lane invariant.
+-}
+word64Modulus : Nat
+word64Modulus = 18446744073709551616
+
+word64Mask : Nat
+word64Mask = word64Modulus - 1
+
+twoPowNat : Nat -> Nat
+twoPowNat zero = 1
+twoPowNat (suc n) =
+  let half = twoPowNat n
+  in half + half
+
+word64ToNat : Word -> Nat
+word64ToNat value with Haskell.Prelude.wordToInteger value
+... | pos n = n
+... | negsuc _ = zero
+
+word64FromNat : Nat -> Word
+word64FromNat value = Haskell.Prelude.integerToWord (pos value)
+
+{-# COMPILE AGDA2HS word64Modulus #-}
+{-# COMPILE AGDA2HS word64Mask #-}
+{-# COMPILE AGDA2HS twoPowNat #-}
+{-# COMPILE AGDA2HS word64ToNat #-}
+{-# COMPILE AGDA2HS word64FromNat #-}
+
+applyWordBitOp : Nat -> Bool -> Bool -> Bool
+applyWordBitOp zero left right =
+  if left then right else False
+applyWordBitOp (suc zero) left right =
+  if left then True else right
+applyWordBitOp _ left right =
+  if left then not right else right
+
+{-# COMPILE AGDA2HS applyWordBitOp #-}
+
+wordBitStep :
+  Nat ->
+  Nat × (Nat × (Nat × Nat)) ->
+  Nat ->
+  Nat × (Nat × (Nat × Nat))
+wordBitStep operation (acc , (left , (right , place))) _ =
+  let (leftQuotient , leftBit) = divMod left 2
+      (rightQuotient , rightBit) = divMod right 2
+      resultBit = applyWordBitOp operation
+        (leftBit == 1) (rightBit == 1)
+      contribution = if resultBit then place else zero
+  in (acc + contribution ,
+      (leftQuotient , (rightQuotient , place + place)))
+
+{-# COMPILE AGDA2HS wordBitStep #-}
+
+wordBitStepsFrom :
+  ∀ {@0 count : Nat} ->
+  Nat ->
+  NatRangeStream count ->
+  Nat × (Nat × (Nat × Nat)) ->
+  Nat × (Nat × (Nat × Nat))
+wordBitStepsFrom operation NatRangeDone state = state
+wordBitStepsFrom operation (NatRangeYield remaining) state =
+  wordBitStepsFrom operation (remaining .force)
+    (wordBitStep operation state zero)
+
+{-# COMPILE AGDA2HS wordBitStepsFrom #-}
+
+wordBitwise : Nat -> Nat -> Word -> Word -> Word
+wordBitwise operation width left right =
+  let (result , _) =
+        wordBitStepsFrom operation (natRange width)
+          (zero , (word64ToNat left , (word64ToNat right , 1)))
+  in word64FromNat result
+
+{-# COMPILE AGDA2HS wordBitwise #-}
+
+andWord64 : Word -> Word -> Word
+andWord64 left right = wordBitwise 0 64 left right
+
+orWord64 : Word -> Word -> Word
+orWord64 left right = wordBitwise 1 64 left right
+
+xorWord64 : Word -> Word -> Word
+xorWord64 left right = wordBitwise 2 64 left right
+
+complementWord64 : Word -> Word
+complementWord64 value =
+  word64FromNat (word64Mask - word64ToNat value)
+
+shiftLWord64 : Word -> Nat -> Word
+shiftLWord64 value amount =
+  if amount < 64
+  then word64FromNat
+    (mod (word64ToNat value * twoPowNat amount) word64Modulus)
+  else word64FromNat zero
+
+shiftRWord64 : Word -> Nat -> Word
+shiftRWord64 value amount =
+  if amount < 64
+  then word64FromNat (div (word64ToNat value) (twoPowNat amount))
+  else word64FromNat zero
+
+rotateLWord64 : Word -> Nat -> Word
+rotateLWord64 value amount =
+  let offset = mod amount 64
+  in if offset == 0
+     then value
+     else orWord64
+       (shiftLWord64 value offset)
+       (shiftRWord64 value (64 - offset))
+
+rotateRWord64 : Word -> Nat -> Word
+rotateRWord64 value amount =
+  let offset = mod amount 64
+  in if offset == 0
+     then value
+     else orWord64
+       (shiftRWord64 value offset)
+       (shiftLWord64 value (64 - offset))
+
+bitWord64 : Nat -> Word
+bitWord64 index =
+  if index < 64
+  then word64FromNat (twoPowNat index)
+  else word64FromNat zero
+
+testBitWord64 : Word -> Nat -> Bool
+testBitWord64 value index =
+  if index < 64
+  then mod (div (word64ToNat value) (twoPowNat index)) 2 == 1
+  else False
+
+setBitWord64 : Word -> Nat -> Word
+setBitWord64 value index = orWord64 value (bitWord64 index)
+
+clearBitWord64 : Word -> Nat -> Word
+clearBitWord64 value index =
+  andWord64 value (complementWord64 (bitWord64 index))
+
+complementBitWord64 : Word -> Nat -> Word
+complementBitWord64 value index = xorWord64 value (bitWord64 index)
+
+wordPopCountFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordPopCountFrom NatRangeDone _ total = total
+wordPopCountFrom (NatRangeYield remaining) value total =
+  let (quotient , bitValue) = divMod value 2
+  in wordPopCountFrom (remaining .force) quotient (total + bitValue)
+
+wordBitLengthFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordBitLengthFrom NatRangeDone _ length = length
+wordBitLengthFrom (NatRangeYield remaining) value length =
+  if value == zero
+  then length
+  else wordBitLengthFrom (remaining .force) (div value 2) (suc length)
+
+wordTrailingZerosFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordTrailingZerosFrom NatRangeDone _ count = count
+wordTrailingZerosFrom (NatRangeYield remaining) value count =
+  if value == zero
+  then count
+  else if mod value 2 == 0
+       then wordTrailingZerosFrom
+         (remaining .force) (div value 2) (suc count)
+       else count
+
+popCountWord64 : Word -> Nat
+popCountWord64 value =
+  wordPopCountFrom (natRange 64) (word64ToNat value) zero
+
+countLeadingZerosWord64 : Word -> Nat
+countLeadingZerosWord64 value with word64ToNat value
+... | zero = 64
+... | n = 64 - wordBitLengthFrom (natRange 64) n zero
+
+countTrailingZerosWord64 : Word -> Nat
+countTrailingZerosWord64 value with word64ToNat value
+... | zero = 64
+... | n = wordTrailingZerosFrom (natRange 64) n zero
+
+finiteBitSizeWord64 : Nat
+finiteBitSizeWord64 = 64
+
+isSignedWord64 : Bool
+isSignedWord64 = False
+
+zeroBitsWord64 : Word
+zeroBitsWord64 = word64FromNat zero
+
+{-# COMPILE AGDA2HS andWord64 #-}
+{-# COMPILE AGDA2HS orWord64 #-}
+{-# COMPILE AGDA2HS xorWord64 #-}
+{-# COMPILE AGDA2HS complementWord64 #-}
+{-# COMPILE AGDA2HS shiftLWord64 #-}
+{-# COMPILE AGDA2HS shiftRWord64 #-}
+{-# COMPILE AGDA2HS rotateLWord64 #-}
+{-# COMPILE AGDA2HS rotateRWord64 #-}
+{-# COMPILE AGDA2HS bitWord64 #-}
+{-# COMPILE AGDA2HS testBitWord64 #-}
+{-# COMPILE AGDA2HS setBitWord64 #-}
+{-# COMPILE AGDA2HS clearBitWord64 #-}
+{-# COMPILE AGDA2HS complementBitWord64 #-}
+{-# COMPILE AGDA2HS wordPopCountFrom #-}
+{-# COMPILE AGDA2HS wordBitLengthFrom #-}
+{-# COMPILE AGDA2HS wordTrailingZerosFrom #-}
+{-# COMPILE AGDA2HS popCountWord64 #-}
+{-# COMPILE AGDA2HS countLeadingZerosWord64 #-}
+{-# COMPILE AGDA2HS countTrailingZerosWord64 #-}
+{-# COMPILE AGDA2HS finiteBitSizeWord64 #-}
+{-# COMPILE AGDA2HS isSignedWord64 #-}
+{-# COMPILE AGDA2HS zeroBitsWord64 #-}
+
+intToWord64Bits : Int -> Word
+intToWord64Bits value = intToWord value
+
+word64BitsToInt : Word -> Int
+word64BitsToInt value =
+  Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value)
+
+andInt64 : Int -> Int -> Int
+andInt64 left right =
+  word64BitsToInt (andWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+orInt64 : Int -> Int -> Int
+orInt64 left right =
+  word64BitsToInt (orWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+xorInt64 : Int -> Int -> Int
+xorInt64 left right =
+  word64BitsToInt (xorWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+complementInt64 : Int -> Int
+complementInt64 value =
+  word64BitsToInt (complementWord64 (intToWord64Bits value))
+
+shiftLInt64 : Int -> Nat -> Int
+shiftLInt64 value amount =
+  word64BitsToInt (shiftLWord64 (intToWord64Bits value) amount)
+
+shiftRInt64 : Int -> Nat -> Int
+shiftRInt64 value amount =
+  if amount < 64
+  then
+    let bits = word64ToNat (intToWord64Bits value)
+        shifted = div bits (twoPowNat amount)
+        signFill =
+          if isNegativeInt value
+          then word64Modulus - twoPowNat (64 - amount)
+          else zero
+    in word64BitsToInt (word64FromNat (shifted + signFill))
+  else if isNegativeInt value then -1 else 0
+
+rotateLInt64 : Int -> Nat -> Int
+rotateLInt64 value amount =
+  word64BitsToInt (rotateLWord64 (intToWord64Bits value) amount)
+
+rotateRInt64 : Int -> Nat -> Int
+rotateRInt64 value amount =
+  word64BitsToInt (rotateRWord64 (intToWord64Bits value) amount)
+
+bitInt64 : Nat -> Int
+bitInt64 index = word64BitsToInt (bitWord64 index)
+
+testBitInt64 : Int -> Nat -> Bool
+testBitInt64 value index = testBitWord64 (intToWord64Bits value) index
+
+setBitInt64 : Int -> Nat -> Int
+setBitInt64 value index =
+  word64BitsToInt (setBitWord64 (intToWord64Bits value) index)
+
+clearBitInt64 : Int -> Nat -> Int
+clearBitInt64 value index =
+  word64BitsToInt (clearBitWord64 (intToWord64Bits value) index)
+
+complementBitInt64 : Int -> Nat -> Int
+complementBitInt64 value index =
+  word64BitsToInt (complementBitWord64 (intToWord64Bits value) index)
+
+popCountInt64 : Int -> Nat
+popCountInt64 value = popCountWord64 (intToWord64Bits value)
+
+countLeadingZerosInt64 : Int -> Nat
+countLeadingZerosInt64 value = countLeadingZerosWord64 (intToWord64Bits value)
+
+countTrailingZerosInt64 : Int -> Nat
+countTrailingZerosInt64 value = countTrailingZerosWord64 (intToWord64Bits value)
+
+finiteBitSizeInt64 : Nat
+finiteBitSizeInt64 = 64
+
+isSignedInt64 : Bool
+isSignedInt64 = True
+
+zeroBitsInt64 : Int
+zeroBitsInt64 = 0
+
+{-# COMPILE AGDA2HS intToWord64Bits #-}
+{-# COMPILE AGDA2HS word64BitsToInt #-}
+{-# COMPILE AGDA2HS andInt64 #-}
+{-# COMPILE AGDA2HS orInt64 #-}
+{-# COMPILE AGDA2HS xorInt64 #-}
+{-# COMPILE AGDA2HS complementInt64 #-}
+{-# COMPILE AGDA2HS shiftLInt64 #-}
+{-# COMPILE AGDA2HS shiftRInt64 #-}
+{-# COMPILE AGDA2HS rotateLInt64 #-}
+{-# COMPILE AGDA2HS rotateRInt64 #-}
+{-# COMPILE AGDA2HS bitInt64 #-}
+{-# COMPILE AGDA2HS testBitInt64 #-}
+{-# COMPILE AGDA2HS setBitInt64 #-}
+{-# COMPILE AGDA2HS clearBitInt64 #-}
+{-# COMPILE AGDA2HS complementBitInt64 #-}
+{-# COMPILE AGDA2HS popCountInt64 #-}
+{-# COMPILE AGDA2HS countLeadingZerosInt64 #-}
+{-# COMPILE AGDA2HS countTrailingZerosInt64 #-}
+{-# COMPILE AGDA2HS finiteBitSizeInt64 #-}
+{-# COMPILE AGDA2HS isSignedInt64 #-}
+{-# COMPILE AGDA2HS zeroBitsInt64 #-}
+
 
 
 {-
@@ -1490,40 +1816,11 @@ split2Spec duplicate duplicateSpec x k =
 
   Pure Agda specification of Random123 Philox4x32-10. Each 32-bit lane is
   carried by Agda2HS-supported Word; the lane invariant is maintained by
-  word32. Agda definitions specify XOR and high/low multiplication, while
-  extraction uses native Data.Bits and machine-Word operations.
+  word32. XOR and high/low multiplication are defined in Agda, without
+  foreign Haskell helper definitions.
   The 128-bit counter is addressed directly; RandomGen.split is not involved.
   ============================================================================
 -}
-
-{-# FOREIGN AGDA2HS
-word32 :: Natural -> Word
-word32 value = fromIntegral (value `mod` 4294967296)
-
-word32Nat :: Word -> Natural
-word32Nat = fromIntegral
-
-intToWord32 :: Int -> Word
-intToWord32 value = fromIntegral (value `mod` 4294967296)
-
-philoxWord32ToInt :: Word -> Int
-philoxWord32ToInt = fromIntegral
-
-xorWord32 :: Word -> Word -> Word
-xorWord32 left right = (left .&. 0xffffffff) `xor` (right .&. 0xffffffff)
-
-philoxMulHiLo32 :: Word -> Word -> (Word, Word)
-philoxMulHiLo32 left right =
-  let product = left * right
-  in (product `shiftR` 32, product .&. 0xffffffff)
-
-shiftLeftInt :: Int -> Int -> Int
-shiftLeftInt value amount = value `shiftL` amount
-
-shiftRightInt :: Int -> Int -> Int
-shiftRightInt value amount = value `shiftR` amount
-
-#-}
 
 word32 : Nat -> Word
 word32 value =
@@ -1539,50 +1836,10 @@ word32Nat value =
   unsafeIntToNat
     (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
-{-# COMPILE AGDA2HS word32Nat existing #-}
-
-word32Half : Nat -> Nat
-word32Half value = div value 2
-
-word32Odd : Nat -> Bool
-word32Odd value = mod value 2 == 1
-
-xorBit32 : Bool -> Bool -> Bool
-xorBit32 left right = if left then not right else right
-
-xorWord32Step32 :
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Step32 (acc , (left , (right , place))) _ =
-  let (leftQuotient , leftBit) = divMod left 2
-      (rightQuotient , rightBit) = divMod right 2
-      bit = xorBit32 (leftBit == 1) (rightBit == 1)
-      contribution = if bit then place else 0
-  in (acc + contribution ,
-      (leftQuotient , (rightQuotient , place + place)))
-
-xorWord32Steps32From :
-  ∀ {@0 n : Nat} → NatRangeStream n ->
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Steps32From NatRangeDone state = state
-xorWord32Steps32From (NatRangeYield remaining) state =
-  xorWord32Steps32From (remaining .force) (xorWord32Step32 state zero)
-
-xorWord32Steps32 :
-  Nat -> Nat × (Nat × (Nat × Nat)) ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Steps32 rounds state =
-  xorWord32Steps32From (natRange rounds) state
-
+{-# COMPILE AGDA2HS word32Nat #-}
 
 xorWord32 : Word -> Word -> Word
-xorWord32 left right =
-  let (result , _) =
-        xorWord32Steps32 32
-          (0 , (word32Nat left , (word32Nat right , 1)))
-  in word32 result
+xorWord32 left right = wordBitwise 2 32 left right
 
 philoxMulHiLo32 : Word -> Word -> Word × Word
 philoxMulHiLo32 left right =
@@ -1633,11 +1890,9 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
       (word32 (word32Nat c1) ,
         (word32 (word32Nat c2) , word32 (word32Nat c3))))
 
-{-# COMPILE AGDA2HS word32 existing #-}
-{-# COMPILE AGDA2HS word32Half #-}
-{-# COMPILE AGDA2HS word32Odd #-}
-{-# COMPILE AGDA2HS xorWord32 existing #-}
-{-# COMPILE AGDA2HS philoxMulHiLo32 existing #-}
+{-# COMPILE AGDA2HS word32 #-}
+{-# COMPILE AGDA2HS xorWord32 #-}
+{-# COMPILE AGDA2HS philoxMulHiLo32 #-}
 {-# COMPILE AGDA2HS philoxRound32 #-}
 {-# COMPILE AGDA2HS philoxRounds10 #-}
 {-# COMPILE AGDA2HS philox4x32Core #-}
@@ -1645,7 +1900,7 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 intToWord32 : Int -> Word
 intToWord32 value = word32 (unsafeIntToNat value)
 
-{-# COMPILE AGDA2HS intToWord32 existing #-}
+{-# COMPILE AGDA2HS intToWord32 #-}
 
 philoxWord32ToInt : Word -> Int
 philoxWord32ToInt value =
@@ -1668,7 +1923,7 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
       (intToWord32 key0) (intToWord32 key1)
       (word32 c0) (word32 c1) (word32 c2) (word32 c3))
 
-{-# COMPILE AGDA2HS philoxWord32ToInt existing #-}
+{-# COMPILE AGDA2HS philoxWord32ToInt #-}
 {-# COMPILE AGDA2HS philoxWordsToInt #-}
 {-# COMPILE AGDA2HS philox4x32Ten #-}
 
@@ -1698,7 +1953,7 @@ withHyper (MkHyper gm actorDecay criticDecay temperature lr wd sigma) k =
 {-# COMPILE AGDA2HS withHyper #-}
 
 champHyper : Hyper
-champHyper = MkHyper (fixedRatio 1 1)
+champHyper = MkHyper (fixedRatio 199 200)
   (fixedRatio 9 10) (fixedRatio 9 10) (fixedRatio 10 1)
   (fixedRatio 1 1000) (fixedRatio 5 10000)
   (fixedRatio 1 1000)
