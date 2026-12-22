@@ -229,12 +229,6 @@ integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
--- Positive-Int floor(log2), backed by Hackage integer-logarithms.
--- The nonpositive convention remains local to this learner.
-intLog2 : Int -> Int
-intLog2 value =
-  if value <= 0 then 0 else intLog2Positive value
-
 {-# FOREIGN AGDA2HS
 import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
 
@@ -277,6 +271,13 @@ intLog2Positive value =
   if value <= 0 then 0 else intBitLength32 value - 1
 
 {-# COMPILE AGDA2HS intLog2Positive existing #-}
+
+-- Positive-Int floor(log2), backed by Hackage integer-logarithms.
+-- The nonpositive convention remains local to this learner.
+intLog2 : Int -> Int
+intLog2 value =
+  if value <= 0 then 0 else intLog2Positive value
+
 {-# COMPILE AGDA2HS intLog2 #-}
 
 -- Shift amounts at all learner call sites are nonnegative and below 64.
