@@ -262,16 +262,18 @@ intBitLength32 value =
   then intBitLength16 value
   else 32 + intBitLength16 (quot value 4294967296)
 
-intBitLength : Int -> Int
-intBitLength value =
-  if value <= 0 then 0 else intBitLength32 value
+-- Positive-Int floor(log2), matching integer-logarithms' intLog2 contract.
+-- The staged quotient ladder stays in Agda2HS-native Int arithmetic.
+intLog2 : Int -> Int
+intLog2 value =
+  if value <= 0 then 0 else intBitLength32 value - 1
 
 {-# COMPILE AGDA2HS intBitLength2 #-}
 {-# COMPILE AGDA2HS intBitLength4 #-}
 {-# COMPILE AGDA2HS intBitLength8 #-}
 {-# COMPILE AGDA2HS intBitLength16 #-}
 {-# COMPILE AGDA2HS intBitLength32 #-}
-{-# COMPILE AGDA2HS intBitLength #-}
+{-# COMPILE AGDA2HS intLog2 #-}
 
 -- Shift amounts at all learner call sites are nonnegative and below 64.
 shiftLeftInt : Int -> Int -> Int
@@ -394,47 +396,53 @@ fixedExp value =
         square8 = fixedMulSaturating square7 square7
     in fixedMulSaturating square8 square8
 
-{-
-  The Cayley logarithm keeps its quadrance coordinate q = y². On
-  0 <= q <= 1/9, let atanh(y) = y * F(q), with
-  F(q) = atanh(sqrt(q))/sqrt(q), and x = 18q - 1 in [-1,1].
+{- 
+  The normalized Cayley coordinate is y = (m - 1)/(m + 1), with
+  0 <= y <= 1/3. Hence log(m) = 2 atanh(y), and
 
-  Keep the degree-six Chebyshev approximation, convert its Chebyshev
-  coefficients exactly into the power basis, then evaluate by Estrin:
-    P(x) = (a0+a1*x) + x²(a2+a3*x) + x⁴(a4+a5*x+a6*x²).
-  The Q28.36 Int coefficients are the integer basis conversion of the
-  Chebyshev coefficients; every product uses fixedMul's Integer-wide
-  intermediate and truncates once. Quadrance and the Cayley transform remain
-  the geometric coordinates; Estrin changes only polynomial evaluation.
+    atanh(y) = y * (1 + q/3 + q²/5 + ...),  q = y².
+
+  q is the one-dimensional quadrance from Linear.Metric's Num-only
+  definition, retained exactly as yRaw² / fixedScaleSquared. Evaluate
+  eleven terms by a finite Horner recurrence in Integer at scale S².
+  This avoids Q28.36 intermediate rounding and Chebyshev approximation.
+  The remaining series tail on this interval is below 0.036 raw Q28.36
+  units; final conversion truncates toward zero.
 -}
-fixedChebyshevEstrin6 : Int -> Int
-fixedChebyshevEstrin6 x =
-  let x2 = fixedMul x x
-      x4 = fixedMul x2 x2
-      pair01 = fixedAdd 70036238584 (fixedMul 1362780157 x)
-      pair23 = fixedAdd 47941342 (fixedMul 2010704 x)
-      pair45 = fixedAdd 91880 (fixedMul 4432 x)
-      pair456 = fixedAdd pair45 (fixedMul 224 x2)
-  in fixedAdd pair01
-       (fixedAdd (fixedMul x2 pair23) (fixedMul x4 pair456))
+fixedQuadranceNumerator : Int -> Integer
+fixedQuadranceNumerator value =
+  toInteger value * toInteger value
 
-{-# COMPILE AGDA2HS fixedChebyshevEstrin6 #-}
+{-# COMPILE AGDA2HS fixedQuadranceNumerator #-}
 
-fixedAtanhEstrin : Int -> Int
-fixedAtanhEstrin value =
-  let quadrance = fixedMul value value
-      chebyshevX =
-        fixedSub (fixedMul (fixedRatio 18 1) quadrance) fixedOne
-      shape = fixedChebyshevEstrin6 chebyshevX
-  in fixedMul value shape
+fixedAtanhFactorFromRange :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count -> Integer -> Integer -> Integer -> Integer
+fixedAtanhFactorFromRange NatRangeDone _ _ factor = factor
+fixedAtanhFactorFromRange (NatRangeYield remaining)
+  quadrance denominator factor =
+  fixedAtanhFactorFromRange (remaining .force)
+    quadrance (denominator - 2)
+    (quot fixedScaleSquared denominator +
+      quot (quadrance * factor) fixedScaleSquared)
 
-{-# COMPILE AGDA2HS fixedAtanhEstrin #-}
+{-# COMPILE AGDA2HS fixedAtanhFactorFromRange #-}
+
+fixedAtanhQuadrance : Int -> Int
+fixedAtanhQuadrance value =
+  let quadrance = fixedQuadranceNumerator value
+      factor = fixedAtanhFactorFromRange (natRange 10)
+        quadrance 19 (quot fixedScaleSquared 21)
+  in Haskell.Prelude.fromInteger
+       (quot (toInteger value * factor) fixedScaleSquared)
+
+{-# COMPILE AGDA2HS fixedAtanhQuadrance #-}
 {-# COMPILE AGDA2HS fixedTanhCayley #-}
 {-# COMPILE AGDA2HS fixedExp #-}
 
 fixedLogPositive : Int -> Int
 fixedLogPositive value =
-  let exponent = intBitLength value - 37
+  let exponent = intLog2 value - 36
       normalized =
         if exponent < 0
         then shiftLeftInt value (0 - exponent)
@@ -442,7 +450,7 @@ fixedLogPositive value =
       transformed =
         fixedDiv (fixedSub normalized fixedOne)
           (fixedAdd normalized fixedOne)
-      atanhValue = fixedAtanhEstrin transformed
+      atanhValue = fixedAtanhQuadrance transformed
       logMantissa = fixedAdd atanhValue atanhValue
       logScale = Haskell.Prelude.fromInteger
         (toInteger exponent * toInteger fixedLn2)
