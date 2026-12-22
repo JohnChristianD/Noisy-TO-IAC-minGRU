@@ -591,6 +591,17 @@ fixedL2WeightUpdate retentionNumerator learningRate direction weight =
 {-# COMPILE AGDA2HS fixedL2WeightUpdateWithStep #-}
 {-# COMPILE AGDA2HS fixedL2WeightUpdate #-}
 
+fixedL2WeightAscentWithStep :
+  Integer -> Integer -> Int -> Int -> Int
+fixedL2WeightAscentWithStep retentionNumerator stepNumerator direction weight =
+  let numerator =
+        retentionNumerator * toInteger weight +
+        stepNumerator * toInteger direction
+  in Haskell.Prelude.fromInteger (quot numerator fixedScaleSquared)
+
+{-# COMPILE AGDA2HS fixedL2WeightAscentWithStep #-}
+
+
 {-# COMPILE AGDA2HS fixedScale #-}
 {-# COMPILE AGDA2HS fixedScaleSquared #-}
 {-# COMPILE AGDA2HS fixedMaxInteger #-}
@@ -2359,9 +2370,10 @@ sgdDecoupledWeightDecayStream learningRate l2Decay
   (p ∷ ps) (gradient ∷ gradients) =
   withParam p (λ weight actorTrace criticTrace →
     let weightNext =
-          fixedL2WeightUpdate
+          fixedL2WeightAscentWithStep
             (fixedL2RetentionNumerator learningRate l2Decay)
-            learningRate gradient weight
+            (fixedL2StepNumerator learningRate)
+            gradient weight
     in MkParam weightNext actorTrace criticTrace ∷
        sgdDecoupledWeightDecayStream learningRate l2Decay ps gradients)
 
@@ -3896,87 +3908,42 @@ initModel shape h seed =
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
 
-sumActorTraceDot : List ParamState -> List Int -> Int
-sumActorTraceDot [] _ = fixedZero
-sumActorTraceDot (_ ∷ _) [] = fixedZero
-sumActorTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ actorTrace _ ->
-    fixedAdd (fixedMul actorTrace g) (sumActorTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumActorTraceDot #-}
-
-sumCriticTraceDot : List ParamState -> List Int -> Int
-sumCriticTraceDot [] _ = fixedZero
-sumCriticTraceDot (_ ∷ _) [] = fixedZero
-sumCriticTraceDot (p ∷ ps) (g ∷ gs) =
-  withParam p (λ _ _ criticTrace ->
-    fixedAdd (fixedMul criticTrace g) (sumCriticTraceDot ps gs))
-
-{-# COMPILE AGDA2HS sumCriticTraceDot #-}
-
-dutchActorCriticTraceParams :
-  Int -> Int -> Int -> Int -> List ParamState ->
+bartoActorCriticTraceParams :
+  Int -> Int -> List ParamState ->
   List Int -> List Int -> List ParamState
-dutchActorCriticTraceParams _ _ _ _ [] _ _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) [] _ = []
-dutchActorCriticTraceParams _ _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-  actorCorrection criticCorrection (p ∷ ps)
-  (actorGradient ∷ actorGradients) (criticGradient ∷ criticGradients) =
-  withParam p (λ weight actorTrace criticTrace ->
-    MkParam weight
-      (fixedAdd (fixedMul actorGammaLambda actorTrace)
-        (fixedMul actorCorrection actorGradient))
-      (fixedAdd (fixedMul criticGammaLambda criticTrace)
-        (fixedMul criticCorrection criticGradient)) ∷ dutchActorCriticTraceParams actorGammaLambda criticGammaLambda
-      actorCorrection criticCorrection ps actorGradients criticGradients)
-
-{-# COMPILE AGDA2HS dutchActorCriticTraceParams #-}
-
-{-
-  The underlying Barto actor-critic signals are:
-    actor:  ∇ log π(a_t | s_t)
-    critic: ∇ V_soft(s_t)
-    delta:  r_t + γ V_soft(s_(t+1)) - V_soft(s_t).
-
-  Independent actor and critic Dutch traces carry these signals. The
-  true-online correction retains each channel's current-minus-old prediction
-  correction; the combined ascent increment is negated for SGD's descent
-  interface. The policy itself is ordinary categorical softmax, not a
-  straight-through relaxation.
--}
-trueOnlineActorCriticLossGradient :
-  Int -> Int -> Int -> List ParamState ->
-  List Int -> List Int -> List Int
-trueOnlineActorCriticLossGradient _ _ _ [] _ _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) [] _ = []
-trueOnlineActorCriticLossGradient _ _ _ (_ ∷ _) (_ ∷ _) [] = []
-trueOnlineActorCriticLossGradient delta actorDifference criticDifference
-  (p ∷ ps) (actorGradient ∷ actorGradients)
+bartoActorCriticTraceParams _ _ [] _ _ = []
+bartoActorCriticTraceParams _ _ (_ ∷ _) [] _ = []
+bartoActorCriticTraceParams _ _ (_ ∷ _) (_ ∷ _) [] = []
+bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
+  (parameter ∷ parameters)
+  (actorGradient ∷ actorGradients)
   (criticGradient ∷ criticGradients) =
-  withParam p (λ _ actorTrace criticTrace ->
-    let actorUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta actorDifference) actorTrace)
-            (fixedMul actorDifference actorGradient)
-        criticUpdate =
-          fixedSub
-            (fixedMul (fixedAdd delta criticDifference) criticTrace)
-            (fixedMul criticDifference criticGradient)
-    in fixedSub fixedZero (fixedAdd actorUpdate criticUpdate) ∷
-       trueOnlineActorCriticLossGradient delta actorDifference
-         criticDifference ps actorGradients criticGradients)
+  withParam parameter (λ weight actorTrace criticTrace →
+    MkParam weight
+      (fixedAdd (fixedMul actorGammaLambda actorTrace) actorGradient)
+      (fixedAdd (fixedMul criticGammaLambda criticTrace) criticGradient) ∷
+    bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
+      parameters actorGradients criticGradients)
 
-{-# COMPILE AGDA2HS trueOnlineActorCriticLossGradient #-}
+{-# COMPILE AGDA2HS bartoActorCriticTraceParams #-}
 
-clearDutchTraces : List ParamState -> List ParamState
-clearDutchTraces [] = []
-clearDutchTraces (p ∷ ps) =
-  withParam p (λ weight _ _ ->
+bartoActorCriticDirection : Int -> List ParamState -> List Int
+bartoActorCriticDirection _ [] = []
+bartoActorCriticDirection delta (parameter ∷ parameters) =
+  withParam parameter (λ _ actorTrace criticTrace →
+    fixedMul delta (fixedAdd actorTrace criticTrace) ∷
+    bartoActorCriticDirection delta parameters)
+
+{-# COMPILE AGDA2HS bartoActorCriticDirection #-}
+
+clearActorCriticTraces : List ParamState -> List ParamState
+clearActorCriticTraces [] = []
+clearActorCriticTraces (parameter ∷ parameters) =
+  withParam parameter (λ weight _ _ →
     MkParam weight fixedZero fixedZero ∷
-      clearDutchTraces ps)
+      clearActorCriticTraces parameters)
 
-{-# COMPILE AGDA2HS clearDutchTraces #-}
+{-# COMPILE AGDA2HS clearActorCriticTraces #-}
 
 {-
   Policy action sampling retains its antithetic Philox uniform. This stream
@@ -3994,37 +3961,27 @@ uniformForPolicy key0 key1 episode stepIndex site =
 
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
-updateTrueOnlineActorCriticTransition :
-  Hyper -> Int -> Int -> Int -> Int -> Int -> Int ->
+updateBartoActorCriticTransition :
+  Hyper -> Int -> Int -> Int ->
   List Int -> List Int -> List ParamState -> List ParamState
-updateTrueOnlineActorCriticTransition h reward actorValue actorOld
-  criticValue criticOld nextValue actorGradient criticGradient params =
+updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
+  actorGradient criticGradient parameters =
   withHyper h
-    (λ gamma actorLambda criticLambda _ learningRate l2Decay _ ->
+    (λ gamma actorLambda criticLambda _ learningRate l2Decay _ →
       let delta =
-            fixedSub (fixedAdd reward (fixedMul gamma nextValue)) criticValue
-          actorDifference = fixedSub actorValue actorOld
-          criticDifference = fixedSub criticValue criticOld
+            fixedSub
+              (fixedAdd reward (fixedMul gamma nextSoftValue))
+              currentSoftValue
           actorGammaLambda = fixedMul gamma actorLambda
           criticGammaLambda = fixedMul gamma criticLambda
-          actorCorrection =
-            fixedSub fixedOne
-              (fixedMul (fixedMul learningRate actorGammaLambda)
-                (sumActorTraceDot params actorGradient))
-          criticCorrection =
-            fixedSub fixedOne
-              (fixedMul (fixedMul learningRate criticGammaLambda)
-                (sumCriticTraceDot params criticGradient))
-          tracesNext = dutchActorCriticTraceParams
-            actorGammaLambda criticGammaLambda actorCorrection criticCorrection
-            params actorGradient criticGradient
-          lossGradient = trueOnlineActorCriticLossGradient
-            delta actorDifference criticDifference
-            tracesNext actorGradient criticGradient
+          tracesNext = bartoActorCriticTraceParams
+            actorGammaLambda criticGammaLambda
+            parameters actorGradient criticGradient
+          direction = bartoActorCriticDirection delta tracesNext
       in sgdDecoupledWeightDecayStream learningRate l2Decay
-           tracesNext lossGradient)
+           tracesNext direction)
 
-{-# COMPILE AGDA2HS updateTrueOnlineActorCriticTransition #-}
+{-# COMPILE AGDA2HS updateBartoActorCriticTransition #-}
 
 stepModelTerminal :
   Hyper -> Model -> Int -> ModelStepResult
@@ -4050,12 +4007,12 @@ stepModelTerminal h
           actorValue actorOld criticValue criticOld fixedZero
           actorGradient criticGradient params
     in ModelStepReady
-         (MkModel shape (clearDutchTraces paramsUpdated) []
+         (MkModel shape (clearActorCriticTraces paramsUpdated) []
            fixedZero fixedZero False 0))
 stepModelTerminal _
   (MkModel shape params _ _ _ False _) _ =
   ModelStepReady
-    (MkModel shape (clearDutchTraces params) []
+    (MkModel shape (clearActorCriticTraces params) []
       fixedZero fixedZero False 0)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
