@@ -308,7 +308,7 @@ fixedLogCore raw
             (IntegerLogarithms.integerLog2 raw)
           (lower0, remainder) = divMod (raw * guard) denominator
           upper0 = lower0 + if remainder == 0 then 0 else 1
-          go 0 _ _ _ bits = Just bits
+          go 0 _ _ bits = Just bits
           go remaining lower upper bits
             | otherwise =
                 let lowerSquared = (lower * lower) `div` guard
@@ -522,21 +522,7 @@ fixedSqrt value = fixedSqrtRatio value fixedOne
 {-# COMPILE AGDA2HS fixedSqrtRatio #-}
 {-# COMPILE AGDA2HS fixedSqrt #-}
 
-fixedLog1pInteger : Int -> Int
-fixedLog1pInteger value =
-  let argument = fixedScale + toInteger value
-  in if argument <= 0
-     then Haskell.Prelude.fromInteger fixedMinInteger
-     else if argument > fixedMaxInteger
-          then fixedLogPositive
-                 (Haskell.Prelude.fromInteger fixedMaxInteger)
-          else fixedLogPositive (Haskell.Prelude.fromInteger argument)
 
-fixedLog1pFallback : Int -> Int
-fixedLog1pFallback value = fixedLog1pInteger value
-
-{-# COMPILE AGDA2HS fixedLog1pInteger #-}
-{-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 
 {-
