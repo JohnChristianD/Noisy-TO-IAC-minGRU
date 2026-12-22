@@ -3466,8 +3466,8 @@ tsallis2SoftCotangent = tsallis2SoftProbabilities
 {-# COMPILE AGDA2HS tsallis2SoftValue #-}
 {-# COMPILE AGDA2HS tsallis2SoftCotangent #-}
 
--- Score-function actor gradient: d log pi(a|s) / d preference_j.
--- Piecewise score gradient for log(sparsemax(z / temperature)).
+-- Barto score-function actor gradient for the sparsemax policy.
+-- Piecewise derivative of log(sparsemax(z / temperature)).
 -- On support S, p_i = z_i / temperature - threshold and
 -- d log p_a / dz_j = (1[a=j] - 1/|S|) / (temperature * p_a)
 -- for j in S, with zero derivative outside S.
