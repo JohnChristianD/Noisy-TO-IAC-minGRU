@@ -1,8 +1,10 @@
-# Dimension-configurable PufferLib MinGRU True-Online Incremental Actor-Critic
+# Dimension-configurable PufferLib MinGRU Barto Incremental Actor-Critic
 
-Agda2HS implementation of a dimension-configurable, discrete-action actor-critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For the Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the learner's generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→(A+1)` output layer: the first A outputs are actor preferences and the final output is the scalar critic value. The optimizer, exploration, and regularization remain learner-specific.
+Agda2HS implementation of a dimension-configurable, discrete-action Barto actor–critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→2A` decoder: the first A outputs are actor preferences and the next A outputs are critic action values.
 
-The learner is a Barto incremental actor–critic: a sampled categorical softmax policy, a scalar state-value critic, and separate actor and critic eligibility traces. The actor uses the score-function signal ∇ log π(a|s), not a straight-through relaxation. The critic uses the Tsallis-2 soft value V_soft(s)=V(s)+0.05 H₂(π(·|s)), where H₂(π)=1−Σ_a π(a)². True-online Dutch-trace corrections are retained as an explicit extension of the underlying Barto update. Parameters use plain SGD with decoupled weight decay; no Lion momentum state remains. No convergence theorem is claimed for this recurrent bootstrapped actor–critic adaptation.
+The actor is an ordinary sampled categorical softmax policy and is updated with the Barto likelihood-ratio score ∇ log π(a|s). It uses no straight-through action relaxation or Fenchel–Young actor loss. The critic predicts action values Q(s,a) and evaluates the Tsallis-2 regularized state value
+`Vα(s)=max_p {⟨p,Q(s,·)⟩ + α(1−Σ_a p(a)²)}`,
+with α=0.05 and `p*=sparsemax(Q/(2α))`. Actor and critic use separate accumulating eligibility traces; their TD error is `δ=r+γVα(s')−Vα(s)`. Parameters are updated by plain SGD ascent with decoupled weight decay; there are no true-online corrections, momentum terms, or Lion state. No convergence theorem is claimed for this recurrent bootstrapped actor–critic adaptation.
 
 ## Numeric representation
 
@@ -17,9 +19,9 @@ The learner stores scalar state in Agda2HS `Haskell.Prelude.Int`, which extracts
 
 For Q28.36, the scale is S = 2³⁶, so the represented real value is `raw / S`. The signed 64-bit range is [−2²⁷, 2²⁷−2⁻³⁶], with resolution 2⁻³⁶. Fixed multiplication and division use `Integer` intermediates and truncate the quotient toward zero; narrowing uses Agda2HS's native `Haskell.Prelude.fromInteger`, which wraps modulo 2⁶⁴ into signed `Int`. Addition and subtraction use native `Int` arithmetic and have the same wraparound behavior. Fixed division requires a nonzero denominator. Square roots use the pure Agda `integerSquareRootSearch` binary search over widened `Integer` radicands: `fixedSqrt(x)=isqrt(xRaw*S)` and `fixedSqrtRatio(a,b)=isqrt(floor(aRaw*S²/bRaw))`. Nonpositive inputs map to zero, and ratio radicands clamp at the largest representable squared result before narrowing. The 130-step search returns the floor root over the full radicand interval admitted by these kernels. No external package or floating-point conversion is used.
 
-`fixedLog` uses the local pure-Agda `integerLog2` quotient ladder to normalize each positive raw input into Q28.36 `m∈[1,2)`. Set `y=(m−1)/(m+1)`; then `0≤y≤1/3` and `log(m)=2 atanh(y)`. The finite 24-term rational expansion `2 Σ_{k=0}^{23} y^(2k+1)/(2k+1)` is accumulated with `Integer` numerator and denominator powers and a 64-bit guard scale. Its omitted tail is bounded by `9/(196·3^49)`, below one Q28.36 raw unit; per-term downward rounding contributes less than `48/2^64` raw units. The Q128 enclosure of `ln(2)` is derived in Agda from 80 terms at 2^256 scale; its two integer endpoints collapse to the same Q128 integer by a checked `refl` equality. Thus logarithm, binary normalization, and the ln(2) constant are defined by local integer operations, without Hackage dependencies or a Padé evaluator.
+`fixedLog` uses the local pure-Agda `integerLog2` quotient ladder to normalize each positive raw input into Q28.36 `m∈[1,2)`. Set `y=(m−1)/(m+1)`; then `0≤y≤1/3` and `log(m)=2 atanh(y)`. The mantissa logarithm uses `z=(m−1)/m∈[0,1/2]` and `log(m)=−log(1−z)=Σ_{k≥1} z^k/k`. Its 48-term rational sum is accumulated with widened `Integer` products and a 64-bit guard scale. The tail is bounded by `1/(49·2^48)`, below one Q28.36 raw unit; per-term downward rounding contributes less than `48/2^64` raw units. The Q128 enclosure of `ln(2)` is derived from the same series using 300 terms at 2^256 scale; its two integer endpoints collapse to the same Q128 integer by a checked `refl` equality. The Cayley transform and Padé/continued-fraction evaluator have been removed from the logarithm. The identity `atanh(y)=(log1p(y)−log1p(−y))/2` is implemented using the independent integer logarithm.
 
-The exponential uses `exp(x)=2^(x/ln 2)`. It splits `x/ln 2` into an integer part and 80 fractional binary digits. The fractional factor is built by repeatedly taking exact floor square roots of 2 at Q128 guard precision, then multiplying the roots selected by those binary digits. All root operations call the same pure Agda `integerSquareRootSearch`. The `log1p` kernel widens `1+x` in `Integer` before calling the independent local logarithm. The standalone atanh identity is `atanh(y)=(log1p(y)−log1p(−y))/2`; it uses that logarithm rather than a Padé approximant. No lookup table, Hackage numeric package, foreign transcendental function, floating-point path, or Newton approximation remains in these scalar kernels.
+The exponential uses `exp(x)=2^(x/ln 2)`. It splits `x/ln 2` into an integer part and 80 fractional binary digits. The fractional factor is built by repeated exact floor square roots of 2 at Q128 guard precision, then multiplying the roots selected by those binary digits. The standalone atanh operation is defined by `atanh(y)=(log1p(y)−log1p(−y))/2`. No Hackage package, foreign transcendental function, floating-point path, or Padé approximation occurs in these scalar kernels.
 
 All numeric kernels are defined in the Agda module with `Integer`, `Int`, `Nat`, and Agda2HS Prelude integer operations. Integer logarithm, floor square root, fixed-point multiply/divide, the ln(2) enclosure, and the exp2 root ladder have no foreign numeric bindings and no added package imports or Nix dependencies. The Q128 ln(2) interval is a local arithmetic theorem; the square-root search has a finite interval invariant. Q28.36 remains the runtime representation throughout the actor–critic and optimizer paths.
 
@@ -45,7 +47,7 @@ For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and it
 
 The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the direct encoder reverse pass. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
 
-This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses an `(A+1)×H` output layer. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. Here the first A outputs parameterize a categorical softmax actor and the final output estimates the scalar value component of a Tsallis-2 soft value, so the output semantics and training objective differ from Puffer's layout.
+This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses a `2A×H` decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. Here the first A outputs parameterize a categorical softmax actor and the next A outputs estimate critic action values for a Tsallis-2 regularized soft value, so the output semantics and training objective differ from Puffer's layout.
 
 For layer input x and previous carry h, Puffer's MinGRU projection yields candidate, update gate, and highway gate vectors (u,v,q), each in R^H:
 
@@ -61,71 +63,68 @@ The layer stores h' as its next carry and emits y. These are PufferLib's element
 
 ## Barto incremental actor–critic with Tsallis-2 soft value
 
-The actor preferences (z_t\in\mathbb{R}^A) induce a categorical policy
-(\pi_t=\operatorname{softmax}(z_t/\tau)). The environment receives an ordinary sampled action (a_t\sim\pi_t). The critic has a scalar value head (V_\phi(s_t)), and the policy-regularized value is
-
+The first A decoder outputs (z_\theta(s)\in\mathbb{R}^A) are actor preferences. They define an ordinary categorical softmax policy
 \[
-V_{\mathrm{soft}}(s_t)
- = V_\phi(s_t)+\alpha H_2(\pi_t),\qquad
-H_2(\pi)=1-\sum_a\pi(a)^2,\qquad \alpha=0.05.
+\pi_\theta(a\mid s)=\frac{\exp(z_{\theta,a}(s)/\tau)}
+ {\sum_b \exp(z_{\theta,b}(s)/\tau)}.
 \]
+The environment receives a discrete action sampled from this policy. The actor update uses the score function \(\nabla_\theta\log\pi_\theta(A_t\mid S_t)\); it does not differentiate through the sampled action.
 
-Each transition uses the untransformed Q28.36 reward:
+The next A decoder outputs are critic action values \(Q_\phi(s,a)\). With \(\alpha=0.05\), define the Tsallis-2 regularized state value
+\[
+V_\alpha(s)=\max_{p\in\Delta_A}
+  \left\{\sum_a p_a Q_\phi(s,a)
+  +\alpha\left(1-\sum_a p_a^2\right)\right\}.
+\]
+The maximizer is \(p^*=\operatorname{sparsemax}(Q_\phi(s,\cdot)/(2\alpha))\), and the envelope theorem gives \(\nabla_QV_\alpha=p^*\). The critic cotangent is therefore zero on the actor head and \(p^*\) on the critic action-value head.
 
-    delta_t = reward_t + gamma * V_soft(s_(t+1)) - V_soft(s_t)
+The on-policy TD error is
+\[
+\delta_t=r_{t+1}+\gamma V_\alpha(S_{t+1})-V_\alpha(S_t),
+\]
+with terminal bootstrap \(V_\alpha(S_{t+1})=0\). Rewards enter unchanged; there is no Kelly reward transform, q-Munchausen shaping term, or \(R>-1\) reward-domain precondition in the actor–critic transition.
 
-The terminal bootstrap is zero. The default discount is \(\gamma=1\). There is no Kelly transform, q-Munchausen shaping term, or \(R>-1\) precondition in the actor-critic transition.
-
-The Barto actor uses the likelihood-ratio score:
-
-    grad_z log pi(a|s) = (oneHot(a) - pi) / tau
-
-The critic cotangent differentiates both the scalar value head and the Tsallis-2 entropy term through the actor preferences. Thus the soft value's derivative reaches both policy and value parameters. There is no straight-through estimator, Fenchel–Young loss, sparsemax projection, or relaxed action fed to the environment.
-
-The actor and critic maintain separate Dutch eligibility traces with their own decay rates:
-
-    gA_t = grad_theta log pi(a_t | s_t)
-    gC_t = grad_theta V_soft(s_t)
-    eA_t = gamma * lambdaA * eA_(t-1)
-           + (1 - eta * gamma * lambdaA * dot(eA_(t-1), gA_t)) * gA_t
-    eC_t = gamma * lambdaC * eC_(t-1)
-           + (1 - eta * gamma * lambdaC * dot(eC_(t-1), gC_t)) * gC_t
-
-The true-online correction uses each channel's current-minus-old scalar prediction:
-
-    dA_t = log pi_t(a_t) - log pi_old(a_t)
-    dC_t = V_soft,t - V_soft,old
-    actorDirection  = (delta_t + dA_t) * eA_t - dA_t * gA_t
-    criticDirection = (delta_t + dC_t) * eC_t - dC_t * gC_t
-
-Both directions are combined and negated for the descent-facing SGD interface. The underlying non-true-online actor–critic signals are Barto's sampled log-policy score and value-gradient updates; Dutch traces and current-minus-old corrections are the retained true-online extension. Classical true-online TD(λ) equivalence does not establish exact forward-view equivalence for this nonlinear recurrent actor and entropy-regularized critic.
+The independent accumulating eligibility traces are
+\[
+e^\theta_t=\gamma\lambda_\theta e^\theta_{t-1}
+  +\nabla_\theta\log\pi_\theta(A_t\mid S_t),
+\qquad
+e^\phi_t=\gamma\lambda_\phi e^\phi_{t-1}
+  +\nabla_\phi V_\alpha(S_t).
+\]
+The parameter ascent increment is
+\[
+\Delta\theta_t=\eta\,\delta_t e^\theta_t,\qquad
+\Delta\phi_t=\eta\,\delta_t e^\phi_t.
+\]
+There are no Dutch-trace correction factors and no current-minus-old prediction corrections. This is the Barto incremental actor–critic update with separate actor and critic eligibility traces, specialized to a Tsallis-2 regularized critic.
 
 References:
 - A. G. Barto, R. S. Sutton, and C. W. Anderson, “Neuronlike Adaptive Elements That Can Solve Difficult Learning Control Problems,” *IEEE Transactions on Systems, Man, and Cybernetics* 13(5), 834–846 (1983), DOI: https://doi.org/10.1109/TSMC.1983.6313077.
 - R. S. Sutton and A. G. Barto, *Reinforcement Learning: An Introduction*, 2nd ed., Chapters 9 and 13.
-- H. van Seijen and R. S. Sutton, “True Online TD(λ),” *Proceedings of the 31st International Conference on Machine Learning*, PMLR 32(1), 692–700 (2014), https://proceedings.mlr.press/v32/seijen14.html.
+
 ## Retained Kelly helpers
 
 The standalone `kellyGrossWealth`, `kellyReturnAdmissible`, and `kellyLogGrowth` helpers remain available as numeric utilities. The learner's actor-critic transition does not call them: rewards flow directly into the additive TD error as Q28.36 `Int` values. The retained `atanh` identity and reflection rewrite remain available independently of the actor-critic update.
 
 ## Critic-only factorized NoisyNet parameters
 
-Only the final scalar value-head row receives factorized Gaussian parameter noise:
+Only the A critic action-value rows receive factorized Gaussian parameter noise:
 
-- \(\epsilon^w_i=f(\epsilon_i)f(\epsilon_o)\), with \(f(x)=\operatorname{sign}(x)\sqrt{|x|}\) and one output-side factor for the scalar critic row.
-- The critic head has H input factors and one output factor; the remaining actor-logit rows, shared encoder and recurrent-trunk slots have exact-zero noise scales and perturbations.
+- \(\epsilon^w_i=f(\epsilon_i)f(\epsilon_o)\), with \(f(x)=\operatorname{sign}(x)\sqrt{|x|}\) and one output-side factor for the critic action-value rows.
+- The critic head has H input factors and A output factors; actor-preference rows, shared encoder and recurrent-trunk slots have exact-zero noise scales and perturbations.
 - The same episode-keyed critic-head perturbation is reused across recurrent frames in an episode.
 
-There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. The critic-head noise scale is initialized to `0.001 / sqrt(H)`; the other sigma slots are initialized to exact zero. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
+There are no bias parameters or bias-noise terms in this PufferLib-compatible network layout. Each critic action-value row has noise scale initialized to `0.001 / sqrt(H)`; the other sigma slots are initialized to exact zero. The bounded-rejection Marsaglia polar sampler keeps its finite 64-attempt limit and deterministic zero fallback; finite-grid Philox values make the resulting normal sample an approximation.
 
-Sparse initialization gives the encoder matrices, actor output rows, scalar critic row, and candidate/update/highway blocks separate masks. This guarantees at least one retained critic-row connection independently of the actor rows. Only retained scalar-critic entries receive nonzero NoisyNet scale; masked critic-row scale entries remain zero. Mean parameters remain trainable throughout the network.
+Sparse initialization gives the encoder matrices, actor output rows, critic action-value rows, and candidate/update/highway blocks separate masks. This guarantees at least one retained critic-row connection independently of the actor rows. Only retained critic action-value entries receive nonzero NoisyNet scale; masked critic-row scale entries remain zero. Mean parameters remain trainable throughout the network.
 
 ## SGD with decoupled weight decay
 
-Let (g_t) be the descent-facing negative actor–critic increment. The optimizer is plain SGD:
+Let (d_t=\delta_t(e^\theta_t+e^\phi_t)) be the ascent direction. The optimizer is plain SGD with decoupled weight decay:
 
     theta_(t+1) = (1 - learningRate * weightDecay) * theta_t
-                  - learningRate * g_t
+                  + learningRate * d_t
 
 The unchanged defaults are learningRate=0.001 and weightDecay=0.0005. There is no momentum, beta parameter, adaptive preconditioner, sign projection, or optimizer RNG. The retention factor is independent of the gradient; both products remain widened in `Integer` until the final Q28.36 quotient. Retention applies to both mean and NoisyNet scale parameter slots. `modelSelectedWeights` remains a compatibility accessor for current live weights.
 
