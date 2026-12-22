@@ -2,7 +2,7 @@
 
 Agda2HS implementation of a dimension-configurable, discrete-action Barto actor–critic. `NetworkShape` records observation width D, hidden width H, recurrent layer count L, and action count A. For Puffer MinimalNet observation width D=66, the runtime uses its shared 16-entity `6→16 → ReLU → 16→H → feature-wise max` encoder, followed by L stacked PufferLib 5.0 MinGRU/highway layers. Other observation widths retain the generic bias-free `D→H` encoder. The shared recurrent trunk feeds an `H→2A` decoder: the first A outputs are actor preferences and the next A outputs are critic action values.
 
-The actor is an ordinary sampled categorical softmax policy and is updated with the Barto likelihood-ratio score ∇ log π(a|s). It uses no straight-through action relaxation or Fenchel–Young actor loss. The critic predicts action values Q(s,a) and evaluates the Tsallis-2 regularized state value
+The actor is a sampled sparsemax policy, π(a|s)=sparsemax(z(s)/τ)ₐ, with τ=10. It uses the Barto likelihood-ratio score ∇ log π(a|s), differentiated on sparsemax's active support. It has no straight-through action relaxation or Fenchel–Young actor loss. The critic predicts action values Q(s,a) and evaluates the Tsallis-2 regularized state value
 `Vα(s)=max_p {⟨p,Q(s,·)⟩ + α(1−Σ_a p(a)²)}`,
 with α=0.05 and `p*=sparsemax(Q/(2α))`. Actor and critic use separate accumulating eligibility traces; their TD error is `δ=r+γVα(s')−Vα(s)`. Parameters are updated by plain SGD ascent with decoupled weight decay; there are no true-online corrections, momentum terms, or Lion state. No convergence theorem is claimed for this recurrent bootstrapped actor–critic adaptation.
 
@@ -25,7 +25,7 @@ The exponential uses `exp(x)=2^(x/ln 2)`. It splits `x/ln 2` into an integer par
 
 All numeric kernels are defined in the Agda module with `Integer`, `Int`, `Nat`, and Agda2HS Prelude integer operations. Integer logarithm, floor square root, fixed-point multiply/divide, the ln(2) enclosure, and the exp2 root ladder have no foreign numeric bindings and no added package imports or Nix dependencies. The Q128 ln(2) interval is a local arithmetic theorem; the square-root search has a finite interval invariant. Q28.36 remains the runtime representation throughout the actor–critic and optimizer paths.
 
-The `Hyper` record centralizes discount, actor and critic trace decays, softmax temperature, learning rate, decoupled weight decay, and NoisyNet scale. Defaults are `gamma=1`, `lambda_actor=lambda_critic=0.9`, `tau=10`, Tsallis-2 coefficient `alpha=0.05`, learning rate `0.001`, decoupled weight decay `0.0005`, and critic-only NoisyNet scale `0.001`. The optimizer has no beta or momentum hyperparameters.
+The `Hyper` record centralizes discount, actor and critic trace decays, actor sparsemax temperature, learning rate, decoupled weight decay, and NoisyNet scale. Defaults are `gamma=1`, `lambda_actor=lambda_critic=0.9`, actor temperature `tau=10`, Tsallis-2 critic coefficient `alpha=0.05`, learning rate `0.001`, decoupled weight decay `0.0005`, and critic-only NoisyNet scale `0.001`. The optimizer has no beta or momentum hyperparameters.
 
 Philox uses four 32-bit counter lanes. The four `Nat` coordinates are reduced modulo 2³²; callers must keep coordinates within that range when unique counter addressing is required. Reuse or wraparound repeats a counter lane and can repeat samples. Each of the two signed `Int` key arguments is reduced to one 32-bit key word, so the effective Philox key contains 64 bits. Uniform and centered lane values are converted to Q28.36 by multiplying their 32-bit-grid raw coordinates by 16; antithetic complements use matching 16-raw-unit and 32-raw-unit offsets. The A critic action-value rows receive factorized H-by-A NoisyNet perturbations; encoder, recurrent-trunk and actor-preference slots have exact-zero noise. The Marsaglia polar sampler retains its finite 64-candidate rejection bound, and its factor builder shares both normal variates from each accepted pair across adjacent indices. Philox sampling remains active for policy action selection and critic NoisyNet exploration, not for the deterministic optimizer.
 
@@ -47,7 +47,7 @@ For D=66, the nonlinear entity stem follows PufferLib 5.0 `minimal_net.h` and it
 
 The encoder has 96 weights in its first matrix and 16H in its second. Both matrices are separately represented in initialization, masking, fan-in scaling, parameter noise, and the direct encoder reverse pass. For D other than 66, this learner keeps its dimension-generic, bias-free D→H encoder; that fallback is an extension of this learner, not the fixed-layout Puffer MinimalNet stem.
 
-This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses a `2A×H` decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. Here the first A outputs parameterize a categorical softmax actor and the next A outputs estimate critic action values for a Tsallis-2 regularized soft value, so the output semantics and training objective differ from Puffer's layout.
+This is not a checkpoint-compatible port of `minimal_net.h`. Puffer's CPU reference pads each weight block to an 8-element boundary and packs the encoder blocks, a `(9 + 5 + 1)H` decoder, then the recurrent blocks. This learner stores unpadded blocks and uses a `2A×H` decoder. Puffer's last decoder output is a value head; its first 14 outputs feed two MultiDiscrete heads of sizes 9 and 5. Here the first A outputs parameterize a sparsemax actor at temperature tau=10, and the next A outputs estimate critic action values for a Tsallis-2 regularized soft value, so the output semantics and training objective differ from Puffer's layout.
 
 For layer input x and previous carry h, Puffer's MinGRU projection yields candidate, update gate, and highway gate vectors (u,v,q), each in R^H:
 
@@ -63,12 +63,25 @@ The layer stores h' as its next carry and emits y. These are PufferLib's element
 
 ## Barto incremental actor–critic with Tsallis-2 soft value
 
-The first A decoder outputs (z_\theta(s)\in\mathbb{R}^A) are actor preferences. They define an ordinary categorical softmax policy
+The first A decoder outputs (z_\theta(s)\in\mathbb R^A) are actor preferences. They define the sparsemax policy
 \[
-\pi_\theta(a\mid s)=\frac{\exp(z_{\theta,a}(s)/\tau)}
- {\sum_b \exp(z_{\theta,b}(s)/\tau)}.
+\pi_\theta(\cdot\mid s)
+ = \operatorname{sparsemax}(z_\theta(s)/\tau),
+\qquad \tau=10.
 \]
-The environment receives a discrete action sampled from this policy. The actor update uses the score function \(\nabla_\theta\log\pi_\theta(A_t\mid S_t)\); it does not differentiate through the sampled action.
+The environment receives a discrete action sampled from this policy. The actor update uses the likelihood-ratio score \(\nabla_\theta\log\pi_\theta(A_t\mid S_t)\); it does not differentiate through the sampled action.
+
+For active support \(\mathcal S=\{j:\pi_j>0\}\), the piecewise score derivative is
+\[
+\frac{\partial\log\pi(a\mid s)}{\partial z_j}
+=
+\begin{cases}
+\displaystyle\frac{\mathbf 1[j=a]-1/|\mathcal S|}
+ {\tau\pi(a\mid s)}, & j\in\mathcal S,\\[4pt]
+0, & j\notin\mathcal S.
+\end{cases}
+\]
+The implementation uses this log-policy derivative, including the selected action probability and active-support size. At support-boundary kinks, it uses the active set given by strictly positive fixed-point probabilities.
 
 The next A decoder outputs are critic action values \(Q_\phi(s,a)\). With \(\alpha=0.05\), define the Tsallis-2 regularized state value
 \[
@@ -76,7 +89,7 @@ V_\alpha(s)=\max_{p\in\Delta_A}
   \left\{\sum_a p_a Q_\phi(s,a)
   +\alpha\left(1-\sum_a p_a^2\right)\right\}.
 \]
-The maximizer is \(p^*=\operatorname{sparsemax}(Q_\phi(s,\cdot)/(2\alpha))\), and the envelope theorem gives \(\nabla_QV_\alpha=p^*\). The critic cotangent is therefore zero on the actor head and \(p^*\) on the critic action-value head.
+The maximizer is \(p^*=\operatorname{sparsemax}(Q_\phi(s,\cdot)/(2\alpha))\), and the envelope theorem gives \(\nabla_QV_\alpha=p^*\). The critic cotangent is therefore zero on the actor head and \(p^*\) on the critic action-value head. The two sparsemax operations have distinct roles: the actor's temperature is 10; the critic's scale is fixed by \(2\alpha=0.1\).
 
 The on-policy TD error is
 \[
@@ -97,7 +110,7 @@ The parameter ascent increment is
 \Delta\theta_t=\eta\,\delta_t e^\theta_t,\qquad
 \Delta\phi_t=\eta\,\delta_t e^\phi_t.
 \]
-There are no Dutch-trace correction factors and no current-minus-old prediction corrections. This is the Barto incremental actor–critic update with separate actor and critic eligibility traces, specialized to a Tsallis-2 regularized critic.
+There are no Dutch-trace correction factors and no current-minus-old prediction corrections. This is the Barto incremental actor–critic update with a sparsemax likelihood-ratio actor and a Tsallis-2 regularized critic.
 
 References:
 - A. G. Barto, R. S. Sutton, and C. W. Anderson, “Neuronlike Adaptive Elements That Can Solve Difficult Learning Control Problems,” *IEEE Transactions on Systems, Man, and Cybernetics* 13(5), 834–846 (1983), DOI: https://doi.org/10.1109/TSMC.1983.6313077.
