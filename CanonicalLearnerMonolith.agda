@@ -215,6 +215,41 @@ natRange (suc count) =
   Multiplication and division truncate toward zero. fixedDiv and fixedRatio
   require nonzero denominators. fixedSqrt maps nonpositive inputs to zero.
 -}
+integerPowerOfTwo : Nat -> Integer
+integerPowerOfTwo zero = 1
+integerPowerOfTwo (suc exponent) =
+  2 * integerPowerOfTwo exponent
+
+integerPower : Nat -> Integer -> Integer
+integerPower zero _ = 1
+integerPower (suc exponent) base =
+  base * integerPower exponent base
+
+integerLog2FromFuel : Nat -> Nat -> Integer -> Nat
+integerLog2FromFuel zero bits _ = bits
+integerLog2FromFuel (suc fuel) bits value =
+  if value < 2
+  then bits
+  else integerLog2FromFuel fuel (suc bits) (quot value 2)
+
+integerLog2 : Integer -> Nat
+integerLog2 value =
+  integerLog2FromFuel 130 zero value
+
+{-# COMPILE AGDA2HS integerPowerOfTwo #-}
+{-# COMPILE AGDA2HS integerPower #-}
+{-# COMPILE AGDA2HS integerLog2FromFuel #-}
+{-# COMPILE AGDA2HS integerLog2 #-}
+
+intLog2 : Int -> Int
+intLog2 value =
+  if value <= 0
+  then 0
+  else Haskell.Prelude.fromInteger
+    (toInteger (integerLog2 (toInteger value)))
+
+{-# COMPILE AGDA2HS intLog2 #-}
+
 fixedScale : Integer
 fixedScale = 68719476736
 
@@ -273,101 +308,104 @@ fixedMulSaturating left right =
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {-
-  The fixed-point logarithm is independent of atanh and exp. Its binary
-  fractional digits are obtained by interval-squaring a normalized positive
-  rational. Precision is refined until the resulting ln interval has a
-  unique Q28.36 truncation. For positive rational inputs other than one,
-  log(x) is transcendental (Lindemann-Weierstrass), so this search cannot
-  straddle an integer truncation boundary forever. Exact input one returns 0.
+  Pure integer logarithm. Binary normalization chooses m in [1,2), then
+  y=(m-1)/(m+1) lies in [0,1/3] and
 
-  The extracted search uses Hackage integer-logarithms.integerLog2 for
-  normalization and exact Integer interval arithmetic. Its search is
-  mathematically terminating because log(r) cannot equal a rational Q28.36
-  boundary for positive rational r /= 1 (Lindemann-Weierstrass). The Haskell
-  foreign binding is trusted by Agda: this termination argument is not yet
-  encoded as a kernel-checked proof. Markov's Principle can support a
-  constructive existence argument for a separating precision, but it does
-  not itself provide the executable interval-refinement code.
+    log(m) = 2 atanh(y)
+           = 2 * sum_{k=0}^{∞} y^(2k+1)/(2k+1).
+
+  The finite 24-term sum is evaluated with Integer numerators and a 64-bit
+  guard scale. Its tail is bounded by
+    9 / (196 * 3^49)
+  in real units, which is below one Q28.36 raw unit. Every term is rounded
+  downward at guard precision, so total term-rounding error is below
+  48 / 2^64 raw units. No floating-point or external Haskell function enters
+  this logarithm. The Agda recursion consumes an erased finite stream.
 -}
-{-# FOREIGN AGDA2HS
-import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
+fixedLogSeriesGuardScale : Integer
+fixedLogSeriesGuardScale = 18446744073709551616
 
-fixedLogCore :: Integer -> Int
-fixedLogCore raw
-  | raw <= 0 = 0
-  | raw == scale = 0
-  | otherwise = fromInteger (search 36 128)
-  where
-    scale = 68719476736 :: Integer
-    ln2Guard = 235865763225513294137944142764154484399 :: Integer
-    ln2Scale = 340282366920938463463374607431768211456 :: Integer
-    binaryExponent = IntegerLogarithms.integerLog2 raw
-    exponent = toInteger binaryExponent - 36
+fixedAtanhSeriesScaled :
+  ∀ {@0 count : Nat} →
+  NatRangeStream count ->
+  Integer -> Integer -> Integer -> Integer ->
+  Integer -> Integer -> Integer -> Integer
+fixedAtanhSeriesScaled NatRangeDone _ _ _ _ _ _ total = total
+fixedAtanhSeriesScaled (NatRangeYield remaining)
+  numeratorPower denominatorPower numeratorSquared denominatorSquared
+  odd outputScale total =
+  let term =
+        quot (outputScale * numeratorPower)
+             (denominatorPower * odd)
+  in fixedAtanhSeriesScaled (remaining .force)
+       (numeratorPower * numeratorSquared)
+       (denominatorPower * denominatorSquared)
+       numeratorSquared denominatorSquared
+       (odd + 2) outputScale (total + term)
 
-    ceilDiv :: Integer -> Integer -> Integer
-    ceilDiv numerator denominator =
-      negate ((negate numerator) `div` denominator)
+{-# COMPILE AGDA2HS fixedAtanhSeriesScaled #-}
 
-    bitsAtPrecision :: Int -> Int -> Maybe Integer
-    bitsAtPrecision precision bitCount =
-      let guard = shiftL (1 :: Integer) precision
-          denominator = shiftL (1 :: Integer) binaryExponent
-          (lower0, remainder) = divMod (raw * guard) denominator
-          upper0 = lower0 + if remainder == 0 then 0 else 1
-          go :: Int -> Integer -> Integer -> Integer -> Maybe Integer
-          go 0 _ _ bits = Just bits
-          go remaining lower upper bits
-            | otherwise =
-                let lowerSquared = (lower * lower) `div` guard
-                    upperSquared =
-                      (upper * upper + guard - 1) `div` guard
-                in if upperSquared < 2 * guard
-                     then go (remaining - 1)
-                       lowerSquared upperSquared (bits * 2)
-                   else if lowerSquared >= 2 * guard
-                     then go (remaining - 1)
-                       (lowerSquared `div` 2)
-                       ((upperSquared + 1) `div` 2)
-                       (bits * 2 + 1)
-                   else Nothing
-      in go bitCount lower0 upper0 0
+fixedLogMantissaRaw : Integer -> Int
+fixedLogMantissaRaw raw =
+  if raw <= fixedScale
+  then fixedZero
+  else
+    let numerator = raw - fixedScale
+        denominator = raw + fixedScale
+        series = fixedAtanhSeriesScaled (natRange 24)
+          numerator denominator
+          (numerator * numerator) (denominator * denominator)
+          1 (fixedScale * fixedLogSeriesGuardScale) 0
+    in Haskell.Prelude.fromInteger
+         (quot (2 * series) fixedLogSeriesGuardScale)
 
-    search :: Int -> Int -> Integer
-    search bitCount precision =
-      case bitsAtPrecision precision bitCount of
-        Nothing -> search bitCount (precision + 64)
-        Just fractionBits ->
-          let fractionScale = shiftL (1 :: Integer) bitCount
-              lowerExponent = exponent * fractionScale + fractionBits
-              upperExponent = lowerExponent + 1
-              denominator = fractionScale * ln2Scale
-              (lowerNumerator, upperNumerator) =
-                if exponent < 0
-                  then ( lowerExponent * (ln2Guard + 1) * scale
-                       , upperExponent * ln2Guard * scale
-                       )
-                  else ( lowerExponent * ln2Guard * scale
-                       , upperExponent * (ln2Guard + 1) * scale
-                       )
-              lowerResult =
-                if exponent < 0
-                  then ceilDiv lowerNumerator denominator
-                  else lowerNumerator `div` denominator
-              upperResult =
-                if exponent < 0
-                  then ceilDiv upperNumerator denominator
-                  else upperNumerator `div` denominator
-          in if lowerResult == upperResult
-               then lowerResult
-               else search (bitCount + 1) (max precision (bitCount + 65))
-#-}
-postulate
-  fixedLogCore : Integer -> Int
+{-# COMPILE AGDA2HS fixedLogMantissaRaw #-}
 
-{-# COMPILE AGDA2HS fixedLogCore existing #-}
+-- The exact ln(2) guard is derived from the same rational series at 2^256
+-- precision. For y=1/3, 80 terms leave a tail below one guard unit; term
+-- truncations contribute fewer than 160 further units. Both endpoints
+-- produce the same floor after division by 2^128, checked by reduction.
+fixedLn2ComputeScale : Integer
+fixedLn2ComputeScale = integerPowerOfTwo 256
+
+fixedLn2SeriesLower : Integer
+fixedLn2SeriesLower =
+  2 * fixedAtanhSeriesScaled (natRange 80)
+    1 3 1 9 1 fixedLn2ComputeScale 0
+
+fixedLn2GuardLower : Integer
+fixedLn2GuardLower =
+  quot fixedLn2SeriesLower (integerPowerOfTwo 128)
+
+fixedLn2GuardUpper : Integer
+fixedLn2GuardUpper =
+  quot (fixedLn2SeriesLower + 161) (integerPowerOfTwo 128)
+
+@0 fixedLn2GuardIntervalCollapses :
+  fixedLn2GuardLower ≡ fixedLn2GuardUpper
+fixedLn2GuardIntervalCollapses = refl
+
+fixedLn2Guard : Integer
+fixedLn2Guard = fixedLn2GuardLower
+
+{-# COMPILE AGDA2HS fixedLn2Guard #-}
 
 fixedLogPositive : Integer -> Int
-fixedLogPositive = fixedLogCore
+fixedLogPositive raw =
+  if raw <= 0
+  then Haskell.Prelude.fromInteger fixedMinInteger
+  else
+    let binaryExponent = integerLog2 raw
+        exponent = toInteger binaryExponent - 36
+        normalized =
+          if binaryExponent < 36
+          then raw * integerPowerOfTwo (36 - binaryExponent)
+          else quot raw (integerPowerOfTwo (binaryExponent - 36))
+        mantissaLog = toInteger (fixedLogMantissaRaw normalized)
+        exponentLog =
+          quot (exponent * fixedLn2Guard * fixedScale)
+               (integerPowerOfTwo 128)
+    in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
 
 {-# COMPILE AGDA2HS fixedLogPositive #-}
 
@@ -406,10 +444,9 @@ fixedAtanhLog1p value =
 {-# COMPILE AGDA2HS fixedAtanhLog1p #-}
 
 {- 
-  Hackage integer-roots supplies the extracted arbitrary-precision integer
-  square root. This bounded Agda model establishes the same floor-root
-  computation over the full radicand range admitted by fixedSqrtRatio:
-  0 <= radicand <= fixedMaxInteger² < 2^126.
+  Pure Agda floor square root over Integer. The initial interval has width
+  2^130, hence 130 bisections suffice for every admitted radicand
+  (including the Q128 exp2 root ladder, whose radicands are below 2^260).
 -}
 integerSquareRootSearch : Nat -> Integer -> Integer -> Integer -> Integer
 integerSquareRootSearch zero lower _ _ = lower
@@ -424,25 +461,19 @@ integerSquareRootSearch (suc fuel) lower upper value =
 
 {-# COMPILE AGDA2HS integerSquareRootSearch #-}
 
-{-# FOREIGN AGDA2HS
-import qualified Math.NumberTheory.Roots as IntegerRoots
-
-fixedIntegerSquareRoot :: Integer -> Integer
-fixedIntegerSquareRoot = IntegerRoots.integerSquareRoot
-#-}
 fixedIntegerSquareRoot : Integer -> Integer
 fixedIntegerSquareRoot value =
   if value <= 0
   then 0
   else integerSquareRootSearch 130 0 (integerPowerOfTwo 130) value
 
-{-# COMPILE AGDA2HS fixedIntegerSquareRoot existing #-}
+{-# COMPILE AGDA2HS fixedIntegerSquareRoot #-}
 
 {-
   exp(x) = 2^(x/ln 2). Split x/ln 2 into an integer and an 80-bit
   fractional part. The fractional factor is a product of 2^(1/2^k)
-  selected by its binary digits. The shared root ladder is generated once
-  by Hackage integer-roots at Q128 guard precision.
+  selected by its binary digits. Each root is computed by the local exact
+  integerSquareRootSearch at Q128 guard precision.
 -}
 fixedExp2RootsFromRange :
   ∀ {@0 count : Nat} →
@@ -4208,7 +4239,6 @@ learnerBendManifest = record
   ; trustedAxioms =
       quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
-      ∷ quote fixedLogCore
       ∷ []
   ; trustedPrimitives =
       quote Haskell.Prelude.Num._+_
