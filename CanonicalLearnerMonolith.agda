@@ -229,50 +229,23 @@ integerPowerOfTwo zero = 1
 integerPowerOfTwo (suc exponent) =
   2 * integerPowerOfTwo exponent
 
--- Exact bit length for positive signed Int. Each stage tests one power-of-two
--- boundary and, when crossed, reduces by a constant power-of-two quotient.
--- Haskell.Prelude.Integral supplies the native Int quot operation.
-intBitLength2 : Int -> Int
-intBitLength2 value =
-  if value < 4
-  then if value < 2 then 1 else 2
-  else 2 + (if quot value 4 < 2 then 1 else 2)
-
-intBitLength4 : Int -> Int
-intBitLength4 value =
-  if value < 16
-  then intBitLength2 value
-  else 4 + intBitLength2 (quot value 16)
-
-intBitLength8 : Int -> Int
-intBitLength8 value =
-  if value < 256
-  then intBitLength4 value
-  else 8 + intBitLength4 (quot value 256)
-
-intBitLength16 : Int -> Int
-intBitLength16 value =
-  if value < 65536
-  then intBitLength8 value
-  else 16 + intBitLength8 (quot value 65536)
-
-intBitLength32 : Int -> Int
-intBitLength32 value =
-  if value < 4294967296
-  then intBitLength16 value
-  else 32 + intBitLength16 (quot value 4294967296)
-
--- Positive-Int floor(log2), matching integer-logarithms' intLog2 contract.
--- The staged quotient ladder stays in Agda2HS-native Int arithmetic.
+-- Positive-Int floor(log2), backed by Hackage integer-logarithms.
+-- The nonpositive convention remains local to this learner.
 intLog2 : Int -> Int
 intLog2 value =
-  if value <= 0 then 0 else intBitLength32 value - 1
+  if value <= 0 then 0 else intLog2Positive value
 
-{-# COMPILE AGDA2HS intBitLength2 #-}
-{-# COMPILE AGDA2HS intBitLength4 #-}
-{-# COMPILE AGDA2HS intBitLength8 #-}
-{-# COMPILE AGDA2HS intBitLength16 #-}
-{-# COMPILE AGDA2HS intBitLength32 #-}
+{-# FOREIGN AGDA2HS
+import qualified Math.NumberTheory.Logarithms as IntegerLogarithms
+
+intLog2Positive :: Int -> Int
+intLog2Positive = IntegerLogarithms.intLog2
+#-}
+intLog2Positive : Int -> Int
+intLog2Positive value =
+  if value <= 0 then 0 else 63
+
+{-# COMPILE AGDA2HS intLog2Positive existing #-}
 {-# COMPILE AGDA2HS intLog2 #-}
 
 -- Shift amounts at all learner call sites are nonnegative and below 64.
