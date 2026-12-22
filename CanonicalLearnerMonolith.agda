@@ -2353,9 +2353,10 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 
 
 {-
-  Decoupled-weight-decay SGD:
-    w_(t+1) = (1 - lr * lambda) * w_t - lr * g_t.
-  No momentum state, sign projection or adaptive preconditioner is used.
+  Decoupled-weight-decay SGD ascent:
+    w_(t+1) = (1 - lr * lambda) * w_t + lr * delta * (e_actor + e_critic).
+  No momentum state, sign projection, true-online correction, or adaptive
+  preconditioner is used.
 -}
 sgdDecoupledWeightDecayStream :
   Int -> Int -> List ParamState -> List Int -> List ParamState
