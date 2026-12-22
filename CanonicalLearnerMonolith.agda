@@ -1986,7 +1986,7 @@ networkEncoderSlots shape =
 
 networkDecoderSlots : NetworkShape -> Nat
 networkDecoderSlots shape =
-  networkHiddenDim shape * (networkActionCount shape + 1)
+  networkHiddenDim shape * (2 * networkActionCount shape)
 
 networkGruLayerSlots : NetworkShape -> Nat
 networkGruLayerSlots shape =
@@ -2017,7 +2017,7 @@ networkMatrixSlots shape =
 
 {-
   SparseInit keeps one retained connection in each logical block:
-  encoder matrices, actor output rows, scalar critic row, and each candidate,
+  encoder matrices, actor output rows, critic action-value rows, and each candidate,
   update-gate and highway block. Splitting the decoder mask ensures a sparse
   actor mask cannot accidentally remove all critic-only noise parameters.
 -}
@@ -2027,13 +2027,13 @@ networkMaskSlots shape =
   then
     96 ∷ (16 * networkHiddenDim shape) ∷
     (networkHiddenDim shape * networkActionCount shape) ∷
-    networkHiddenDim shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
   else
     networkEncoderSlots shape ∷
     (networkHiddenDim shape * networkActionCount shape) ∷
-    networkHiddenDim shape ∷
+    (networkHiddenDim shape * networkActionCount shape) ∷
     networkReplicateNat (3 * networkRecurrentLayers shape)
       (networkHiddenDim shape * networkHiddenDim shape)
 
@@ -2104,16 +2104,16 @@ withMinGruFrame (MkMinGruFrame observation noise) k =
 data Model : Set where
   MkModel :
     NetworkShape -> List ParamState -> List MinGruFrame ->
-    Int -> Int -> Bool -> Nat -> Model
+    Bool -> Nat -> Model
 
 {-# COMPILE AGDA2HS Model #-}
 
 withModel :
   ∀ {a : Set} -> Model ->
   (NetworkShape -> List ParamState -> List MinGruFrame ->
-   Int -> Int -> Bool -> Nat -> a) -> a
-withModel (MkModel shape params frames actorOld criticOld hasPending action) k =
-  k shape params frames actorOld criticOld hasPending action
+   Bool -> Nat -> a) -> a
+withModel (MkModel shape params frames hasPending action) k =
+  k shape params frames hasPending action
 
 {-# COMPILE AGDA2HS withModel #-}
 
@@ -2320,8 +2320,8 @@ factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim =
 
 {-
   Critic-only NoisyNet vector. The encoder, shared recurrent trunk and actor
-  rows receive zero perturbation. Only final decoder row A (the scalar value
-  head) receives factorized H-by-1 noise. Prefix/suffix lengths align this
+  rows receive zero perturbation. The A critic action-value rows receive
+  factorized H-by-A noise. Prefix/suffix lengths align this
   vector with the flattened encoder, decoder and recurrent parameter blocks.
 -}
 modelNoiseVector :
@@ -2331,7 +2331,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
     (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
     (appendList
       (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-        (networkHiddenDim shape) 1)
+        (networkHiddenDim shape) (networkActionCount shape))
       (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
 {-# COMPILE AGDA2HS modelNoiseVector #-}
@@ -2988,17 +2988,21 @@ minGruSequenceQValues params shape frames firstAction actionCount =
         (_ , MkMinGruFrame _ noise) →
           minGruDecodeActions params shape noise output firstAction actionCount
 
+minGruSequenceActorScores :
+  List ParamState -> NetworkShape -> List MinGruFrame -> List Int
+minGruSequenceActorScores params shape frames =
+  minGruSequenceQValues params shape frames zero (networkActionCount shape)
+
+minGruSequenceActionValues :
+  List ParamState -> NetworkShape -> List MinGruFrame -> List Int
+minGruSequenceActionValues params shape frames =
+  minGruSequenceQValues params shape frames
+    (networkActionCount shape) (networkActionCount shape)
+
 minGruSequenceQValue :
   List ParamState -> NetworkShape -> List MinGruFrame -> Nat -> Int
 minGruSequenceQValue params shape frames action =
-  listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames action 1)
-
-minGruSequenceCriticValue :
-  List ParamState -> NetworkShape -> List MinGruFrame -> Int
-minGruSequenceCriticValue params shape frames =
-  listAtFixed zero fixedZero
-    (minGruSequenceQValues params shape frames (networkActionCount shape) 1)
+  listAtFixed action fixedZero (minGruSequenceActorScores params shape frames)
 
 minGruCellBackwardUnit :
   Int -> Int -> Int -> Int -> Int -> Int -> Int ->
@@ -3251,7 +3255,8 @@ minGruSequenceCotangents params shape frames outputGradient =
 {-# COMPILE AGDA2HS minGruDecodeActions #-}
 {-# COMPILE AGDA2HS minGruSequenceQValue #-}
 {-# COMPILE AGDA2HS minGruSequenceQValues #-}
-{-# COMPILE AGDA2HS minGruSequenceCriticValue #-}
+{-# COMPILE AGDA2HS minGruSequenceActorScores #-}
+{-# COMPILE AGDA2HS minGruSequenceActionValues #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnit #-}
 {-# COMPILE AGDA2HS minGruCellBackwardUnits #-}
 {-# COMPILE AGDA2HS minGruLayerBackward #-}
@@ -3407,11 +3412,11 @@ policyLogGradientFrom temperature selected index
   in gradient ∷
      policyLogGradientFrom temperature selected (suc index) probabilities
 
-policyLogGradient : Int -> Nat -> List Int -> List Int
-policyLogGradient temperature selected probabilities =
+policyLogGradient : Int -> Nat -> Nat -> List Int -> List Int
+policyLogGradient temperature selected actionCount probabilities =
   appendList
     (policyLogGradientFrom temperature selected zero probabilities)
-    (fixedZero ∷ [])
+    (listZerosFixed actionCount)
 
 policyLogProbability : Nat -> List Int -> Int
 policyLogProbability selected probabilities =
@@ -3790,7 +3795,7 @@ networkSigmaValues noiseScale shape =
     (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
     (appendList
       (matrixSigmaValues noiseScale (networkHiddenDim shape)
-        (networkHiddenDim shape))
+        (networkActionCount shape))
       (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
 
 {-# COMPILE AGDA2HS networkSigmaValues #-}
@@ -3818,7 +3823,7 @@ finishSparseInit shape h seed total retained
              sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
              params = initialParamStates means sigmas
          in SparseInitReady
-              (MkModel shape params [] fixedZero fixedZero False 0))
+              (MkModel shape params [] False 0))
        else SparseInitMaskUnavailable total retained
   else SparseInitMaskUnavailable total retained
 
