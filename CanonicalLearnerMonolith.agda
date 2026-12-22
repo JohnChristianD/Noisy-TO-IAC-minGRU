@@ -1836,7 +1836,16 @@ word32Nat value =
   unsafeIntToNat
     (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
+-- Counter-lane pair indexing is arithmetic on Nat, not a bitwise primitive.
+word32Half : Nat -> Nat
+word32Half value = div value 2
+
+word32Odd : Nat -> Bool
+word32Odd value = mod value 2 == 1
+
 {-# COMPILE AGDA2HS word32Nat #-}
+{-# COMPILE AGDA2HS word32Half #-}
+{-# COMPILE AGDA2HS word32Odd #-}
 
 xorWord32 : Word -> Word -> Word
 xorWord32 left right = wordBitwise 2 32 left right
