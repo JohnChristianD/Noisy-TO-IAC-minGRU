@@ -3852,8 +3852,8 @@ matrixSigmaValues noiseScale fanIn slots =
 {-# COMPILE AGDA2HS matrixSigmaValues #-}
 
 {-
-  Only the scalar critic output row has trainable NoisyNet scale parameters.
-  All shared-trunk and actor-row sigma slots are initialized to exact zero.
+  Only the critic action-value rows have trainable NoisyNet scale parameters.
+  The encoder, recurrent trunk, and actor-preference rows have exact zero noise.
 -}
 networkSigmaValues : Int -> NetworkShape -> List Int
 networkSigmaValues noiseScale shape =
@@ -3986,62 +3986,55 @@ updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
 stepModelTerminal :
   Hyper -> Model -> Int -> ModelStepResult
 stepModelTerminal h
-  (MkModel shape params history actorOld criticOld True previousAction)
-  reward =
-  withHyper h (λ _ _ _ tau _ _ _ ->
-    let scores =
-          minGruSequenceQValues params shape history zero
-            (networkActionCount shape)
-        probabilities = softmaxPolicyAff tau scores
-        actorGradient =
-          minGruSequenceCotangents params shape history
-            (policyLogGradient tau previousAction probabilities)
-        criticGradient =
-          minGruSequenceCotangents params shape history
-            (tsallis2SoftValueCotangent tau probabilities)
-        actorValue = policyLogProbability previousAction probabilities
-        criticValue =
-          tsallis2SoftValue
-            (minGruSequenceCriticValue params shape history) probabilities
-        paramsUpdated = updateTrueOnlineActorCriticTransition h reward
-          actorValue actorOld criticValue criticOld fixedZero
+  (MkModel shape params history True previousAction) reward =
+  let actionCount = networkActionCount shape
+      actorScores = minGruSequenceActorScores params shape history
+      actorProbabilities =
+        softmaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+      criticActionValues = minGruSequenceActionValues params shape history
+      currentSoftValue = tsallis2SoftValue criticActionValues
+      actorGradient =
+        minGruSequenceCotangents params shape history
+          (policyLogGradient
+            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            previousAction actionCount actorProbabilities)
+      criticGradient =
+        minGruSequenceCotangents params shape history
+          (appendList (listZerosFixed actionCount)
+            (tsallis2SoftCotangent criticActionValues))
+      paramsUpdated =
+        updateBartoActorCriticTransition h reward currentSoftValue fixedZero
           actorGradient criticGradient params
-    in ModelStepReady
-         (MkModel shape (clearActorCriticTraces paramsUpdated) []
-           fixedZero fixedZero False 0))
+  in ModelStepReady
+       (MkModel shape (clearActorCriticTraces paramsUpdated) [] False 0)
 stepModelTerminal _
-  (MkModel shape params _ _ _ False _) _ =
+  (MkModel shape params _ False _) _ =
   ModelStepReady
-    (MkModel shape (clearActorCriticTraces params) []
-      fixedZero fixedZero False 0)
+    (MkModel shape (clearActorCriticTraces params) [] False 0)
 
 {-# COMPILE AGDA2HS stepModelTerminal #-}
 
 updatePendingActorCritic :
   Hyper -> Int -> NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Nat -> Int -> Int -> List ParamState -> List ParamState
-updatePendingActorCritic h reward shape params history actorOld criticOld
-  previousAction nextValue tau =
-  let previousScores =
-        minGruSequenceQValues params shape history zero
-          (networkActionCount shape)
-      previousProbabilities =
-        softmaxPolicyAff tau previousScores
-      previousActorValue =
-        policyLogProbability previousAction previousProbabilities
-      previousCriticValue =
-        tsallis2SoftValue
-          (minGruSequenceCriticValue params shape history)
-          previousProbabilities
-      previousActorGradient =
+  Nat -> Int -> List ParamState -> List ParamState
+updatePendingActorCritic h reward shape params history previousAction nextSoftValue =
+  let actionCount = networkActionCount shape
+      actorScores = minGruSequenceActorScores params shape history
+      actorProbabilities =
+        softmaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+      criticActionValues = minGruSequenceActionValues params shape history
+      currentSoftValue = tsallis2SoftValue criticActionValues
+      actorGradient =
         minGruSequenceCotangents params shape history
-          (policyLogGradient tau previousAction previousProbabilities)
-      previousCriticGradient =
+          (policyLogGradient
+            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            previousAction actionCount actorProbabilities)
+      criticGradient =
         minGruSequenceCotangents params shape history
-          (tsallis2SoftValueCotangent tau previousProbabilities)
-  in updateTrueOnlineActorCriticTransition h reward
-       previousActorValue actorOld previousCriticValue criticOld
-       nextValue previousActorGradient previousCriticGradient params
+          (appendList (listZerosFixed actionCount)
+            (tsallis2SoftCotangent criticActionValues))
+  in updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
+       actorGradient criticGradient params
 
 {-# COMPILE AGDA2HS updatePendingActorCritic #-}
 
@@ -4049,48 +4042,30 @@ stepModelNonterminalAfterHyper :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> Int -> ModelStepResult
+  Bool -> Nat -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction tau =
+  observation reward shape params history hasPending previousAction =
   let noiseVector =
         modelNoiseVector key0 key1 episode zero noiseSite shape
       frame = MkMinGruFrame observation noiseVector
       historyNow = appendList history (frame ∷ [])
-      criticScoresBefore =
-        minGruSequenceQValues params shape historyNow zero
-          (networkActionCount shape)
-      criticProbabilitiesBefore =
-        softmaxPolicyAff tau criticScoresBefore
-      criticValueBefore =
+      nextSoftValue =
         tsallis2SoftValue
-          (minGruSequenceCriticValue params shape historyNow)
-          criticProbabilitiesBefore
+          (minGruSequenceActionValues params shape historyNow)
       paramsNext =
         if hasPending
         then updatePendingActorCritic h reward shape params history
-               actorOld criticOld previousAction criticValueBefore tau
+               previousAction nextSoftValue
         else params
-      scores =
-        minGruSequenceQValues paramsNext shape historyNow zero
-          (networkActionCount shape)
-      probabilities = softmaxPolicyAff tau scores
+      scores = minGruSequenceActorScores paramsNext shape historyNow
+      probabilities =
+        softmaxPolicyAff
+          (withHyper h (λ _ _ _ tau _ _ _ → tau)) scores
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = samplePolicyAff uniform scores probabilities
-  in withPolicyAction sampled (λ action _ _ ->
-       let actorOldNext =
-             if hasPending
-             then policyLogProbability action probabilities
-             else fixedZero
-           criticOldNext =
-             if hasPending
-             then tsallis2SoftValue
-                    (minGruSequenceCriticValue paramsNext shape historyNow)
-                    probabilities
-             else fixedZero
-       in ModelStepReady
-            (MkModel shape paramsNext historyNow actorOldNext criticOldNext
-              True action))
+  in withPolicyAction sampled (λ action _ _ →
+       ModelStepReady
+         (MkModel shape paramsNext historyNow True action))
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterHyper #-}
 
@@ -4098,14 +4073,11 @@ stepModelNonterminalAfterModel :
   Hyper -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int ->
   NetworkShape -> List ParamState -> List MinGruFrame ->
-  Int -> Int -> Bool -> Nat -> ModelStepResult
+  Bool -> Nat -> ModelStepResult
 stepModelNonterminalAfterModel h key0 key1 episode stepIndex noiseSite
-  observation reward shape params history actorOld criticOld
-  hasPending previousAction =
-  withHyper h (λ _ _ _ tau _ _ _ ->
-    stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
-      observation reward shape params history actorOld criticOld
-      hasPending previousAction tau)
+  observation reward shape params history hasPending previousAction =
+  stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
+    observation reward shape params history hasPending previousAction
 
 {-# COMPILE AGDA2HS stepModelNonterminalAfterModel #-}
 
@@ -4113,14 +4085,14 @@ stepModelNonterminal :
   Hyper -> Model -> Int -> Int -> Nat -> Nat -> Nat ->
   List Int -> Int -> ModelStepResult
 stepModelNonterminal h
-  (MkModel shape params history actorOld criticOld hasPending previousAction)
+  (MkModel shape params history hasPending previousAction)
   key0 key1 episode stepIndex noiseSite observation reward =
   let expected = networkObservationDim shape
       actual = listLengthNat observation
   in if actual == expected then
        stepModelNonterminalAfterModel h key0 key1 episode stepIndex
          noiseSite observation reward shape params history
-         actorOld criticOld hasPending previousAction
+         hasPending previousAction
      else ModelStepObservationSizeMismatch expected actual
 
 {-# COMPILE AGDA2HS stepModelNonterminal #-}
