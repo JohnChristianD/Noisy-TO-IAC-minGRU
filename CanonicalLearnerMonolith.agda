@@ -3346,6 +3346,51 @@ softmaxPolicyAff temperature scores =
 
 {-# COMPILE AGDA2HS softmaxPolicyAff #-}
 
+insertDescFixed : Int -> List Int -> List Int
+insertDescFixed value [] = value ∷ []
+insertDescFixed value (first ∷ rest) =
+  if value > first
+  then value ∷ first ∷ rest
+  else first ∷ insertDescFixed value rest
+
+sortDescFixed : List Int -> List Int
+sortDescFixed [] = []
+sortDescFixed (value ∷ values) =
+  insertDescFixed value (sortDescFixed values)
+
+sparseThresholdDesc : Int -> Nat -> List Int -> Int
+sparseThresholdDesc total support [] =
+  if natLeBool 1 support
+  then fixedDiv (fixedSub total fixedOne) (natToFixed support)
+  else fixedZero
+sparseThresholdDesc total support (value ∷ values) =
+  let candidate =
+        fixedDiv (fixedSub (fixedAdd total value) fixedOne)
+          (natToFixed (suc support))
+  in if value > candidate
+     then sparseThresholdDesc (fixedAdd total value) (suc support) values
+     else if natLeBool 1 support
+          then fixedDiv (fixedSub total fixedOne) (natToFixed support)
+          else fixedZero
+
+sparseRawProbs : Int -> List Int -> List Int
+sparseRawProbs _ [] = []
+sparseRawProbs threshold (value ∷ values) =
+  maxFixed fixedZero (fixedSub value threshold) ∷
+  sparseRawProbs threshold values
+
+sparsemaxProbsAff : List Int -> List Int
+sparsemaxProbsAff [] = []
+sparsemaxProbsAff scores =
+  let threshold = sparseThresholdDesc fixedZero 0 (sortDescFixed scores)
+  in normalizePolicyProbs (sparseRawProbs threshold scores)
+
+{-# COMPILE AGDA2HS insertDescFixed #-}
+{-# COMPILE AGDA2HS sortDescFixed #-}
+{-# COMPILE AGDA2HS sparseThresholdDesc #-}
+{-# COMPILE AGDA2HS sparseRawProbs #-}
+{-# COMPILE AGDA2HS sparsemaxProbsAff #-}
+
 samplePolicyGo :
   List Int -> List Int -> Nat -> Int -> Int ->
   Int -> Int -> PolicyAction
@@ -3372,30 +3417,63 @@ samplePolicyAff uniform scores probabilities =
 
 probabilitySquares : List Int -> Int
 probabilitySquares [] = fixedZero
-probabilitySquares (p ∷ ps) =
-  fixedAdd (fixedMul p p) (probabilitySquares ps)
+probabilitySquares (probability ∷ probabilities) =
+  fixedAdd (fixedMul probability probability)
+    (probabilitySquares probabilities)
 
 {-# COMPILE AGDA2HS probabilitySquares #-}
 
--- Tsallis-2 entropy H₂(π) = (1 - sum_a π(a)^2).
--- V_soft(s) = V(s) + alpha * H₂(π(.|s)); alpha = 0.05.
--- The entropy cotangent flows through actor preferences and the scalar
--- critic cotangent flows through the final value head.
+-- Tsallis-2 regularized state value:
+--   V_α(s) = max_p <p,Q(s,.)> + α (1 - ||p||²)
+--   p*     = sparsemax(Q(s,.) / (2 α)).
+-- With α=0.05, 2α=0.1 exactly in Q28.36.
 tsallis2Alpha : Int
 tsallis2Alpha = fixedRatio 1 20
+
+tsallis2DoubleAlpha : Int
+tsallis2DoubleAlpha = fixedRatio 1 10
+
+tsallis2SoftProbabilities : List Int -> List Int
+tsallis2SoftProbabilities [] = []
+tsallis2SoftProbabilities actionValues =
+  sparsemaxProbsAff
+    (scaleTsallis2Scores tsallis2DoubleAlpha actionValues)
+  where
+    scaleTsallis2Scores : Int -> List Int -> List Int
+    scaleTsallis2Scores _ [] = []
+    scaleTsallis2Scores denominator (value ∷ values) =
+      fixedDiv value denominator ∷ scaleTsallis2Scores denominator values
 
 tsallis2Entropy : List Int -> Int
 tsallis2Entropy probabilities =
   fixedSub fixedOne (probabilitySquares probabilities)
 
-tsallis2SoftValue : Int -> List Int -> Int
-tsallis2SoftValue stateValue probabilities =
-  fixedAdd stateValue
-    (fixedMul tsallis2Alpha (tsallis2Entropy probabilities))
+tsallis2ExpectedValue : List Int -> List Int -> Int
+tsallis2ExpectedValue [] _ = fixedZero
+tsallis2ExpectedValue _ [] = fixedZero
+tsallis2ExpectedValue (probability ∷ probabilities)
+  (actionValue ∷ actionValues) =
+  fixedAdd (fixedMul probability actionValue)
+    (tsallis2ExpectedValue probabilities actionValues)
+
+tsallis2SoftValue : List Int -> Int
+tsallis2SoftValue actionValues =
+  let probabilities = tsallis2SoftProbabilities actionValues
+  in fixedAdd
+       (tsallis2ExpectedValue probabilities actionValues)
+       (fixedMul tsallis2Alpha (tsallis2Entropy probabilities))
+
+-- Envelope theorem: the Q-gradient of the optimized soft value is p*.
+tsallis2SoftCotangent : List Int -> List Int
+tsallis2SoftCotangent = tsallis2SoftProbabilities
 
 {-# COMPILE AGDA2HS tsallis2Alpha #-}
+{-# COMPILE AGDA2HS tsallis2DoubleAlpha #-}
+{-# COMPILE AGDA2HS tsallis2SoftProbabilities #-}
 {-# COMPILE AGDA2HS tsallis2Entropy #-}
+{-# COMPILE AGDA2HS tsallis2ExpectedValue #-}
 {-# COMPILE AGDA2HS tsallis2SoftValue #-}
+{-# COMPILE AGDA2HS tsallis2SoftCotangent #-}
 
 -- Score-function actor gradient: d log pi(a|s) / d preference_j.
 policyLogGradientFrom :
@@ -3425,30 +3503,6 @@ policyLogProbability selected probabilities =
 {-# COMPILE AGDA2HS policyLogGradientFrom #-}
 {-# COMPILE AGDA2HS policyLogGradient #-}
 {-# COMPILE AGDA2HS policyLogProbability #-}
-
--- d H₂(softmax(scores / temperature)) / d scores_j.
-tsallis2EntropyGradientFrom :
-  Int -> Int -> List Int -> List Int
-tsallis2EntropyGradientFrom _ _ [] = []
-tsallis2EntropyGradientFrom temperature squareSum
-  (probability ∷ probabilities) =
-  let scoreGradient =
-        if temperature <= fixedZero
-        then fixedZero
-        else fixedMul (fixedRatio 2 temperature)
-          (fixedMul probability (fixedSub squareSum probability))
-  in fixedMul tsallis2Alpha scoreGradient ∷
-     tsallis2EntropyGradientFrom temperature squareSum probabilities
-
-tsallis2SoftValueCotangent : Int -> List Int -> List Int
-tsallis2SoftValueCotangent temperature probabilities =
-  appendList
-    (tsallis2EntropyGradientFrom temperature
-      (probabilitySquares probabilities) probabilities)
-    (fixedOne ∷ [])
-
-{-# COMPILE AGDA2HS tsallis2EntropyGradientFrom #-}
-{-# COMPILE AGDA2HS tsallis2SoftValueCotangent #-}
 
 initialParamStates : List Int -> List Int -> List ParamState
 initialParamStates [] [] = []
