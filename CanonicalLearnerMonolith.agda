@@ -304,42 +304,42 @@ fixedMulSaturating left right =
 {-# COMPILE AGDA2HS fixedMulSaturating #-}
 
 {-
-  Pure integer logarithm. Binary normalization chooses m in [1,2), then
-  y=(m-1)/(m+1) lies in [0,1/3] and
+  Pure integer logarithm through the classical log1p series.
 
-    log(m) = 2 atanh(y)
-           = 2 * sum_{k=0}^{∞} y^(2k+1)/(2k+1).
+  Binary normalization gives m in [1,2). Set z=(m-1)/m, so 0<=z<=1/2
+  and log(m)=-log(1-z)=sum_{k>=1} z^k/k. The 48-term rational sum is
+  accumulated at Q28.36 × 2^64 guard precision. The omitted tail satisfies
+  R_48 <= 1/(49*2^48), less than one Q28.36 raw unit; accumulated
+  per-term truncation is below 48/2^64 raw units.
 
-  The finite 24-term sum is evaluated with Integer numerators and a 64-bit
-  guard scale. Its tail is bounded by
-    9 / (196 * 3^49)
-  in real units, which is below one Q28.36 raw unit. Every term is rounded
-  downward at guard precision, so total term-rounding error is below
-  48 / 2^64 raw units. No floating-point or external Haskell function enters
-  this logarithm. The Agda recursion consumes an erased finite stream.
+  The same series computes ln(2) at 2^256 precision with 300 terms.
+  Its tail is below one 2^256 unit and term truncation is below 300 units.
+  The two Q128 interval endpoints reduce to the same integer, checked by
+  definitional equality below. No Cayley transform or atanh approximation
+  occurs in the logarithm implementation.
 -}
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
 
-fixedAtanhSeriesScaled :
+fixedLog1pSeriesScaled :
   ∀ {@0 count : Nat} →
   NatRangeStream count ->
-  Integer -> Integer -> Integer -> Integer ->
-  Integer -> Integer -> Integer -> Integer
-fixedAtanhSeriesScaled NatRangeDone _ _ _ _ _ _ total = total
-fixedAtanhSeriesScaled (NatRangeYield remaining)
-  numeratorPower denominatorPower numeratorSquared denominatorSquared
-  odd outputScale total =
+  Integer -> Integer -> Integer -> Integer -> Integer ->
+  Integer -> Integer -> Integer
+fixedLog1pSeriesScaled NatRangeDone _ _ _ _ _ _ total = total
+fixedLog1pSeriesScaled (NatRangeYield remaining)
+  numeratorPower denominatorPower numerator denominator
+  index outputScale total =
   let term =
         quot (outputScale * numeratorPower)
-             (denominatorPower * odd)
-  in fixedAtanhSeriesScaled (remaining .force)
-       (numeratorPower * numeratorSquared)
-       (denominatorPower * denominatorSquared)
-       numeratorSquared denominatorSquared
-       (odd + 2) outputScale (total + term)
+             (denominatorPower * index)
+  in fixedLog1pSeriesScaled (remaining .force)
+       (numeratorPower * numerator)
+       (denominatorPower * denominator)
+       numerator denominator (index + 1)
+       outputScale (total + term)
 
-{-# COMPILE AGDA2HS fixedAtanhSeriesScaled #-}
+{-# COMPILE AGDA2HS fixedLog1pSeriesScaled #-}
 
 fixedLogMantissaRaw : Integer -> Int
 fixedLogMantissaRaw raw =
@@ -347,27 +347,22 @@ fixedLogMantissaRaw raw =
   then fixedZero
   else
     let numerator = raw - fixedScale
-        denominator = raw + fixedScale
-        series = fixedAtanhSeriesScaled (natRange 24)
-          numerator denominator
-          (numerator * numerator) (denominator * denominator)
+        denominator = raw
+        series = fixedLog1pSeriesScaled (natRange 48)
+          numerator denominator numerator denominator
           1 (fixedScale * fixedLogSeriesGuardScale) 0
     in Haskell.Prelude.fromInteger
-         (quot (2 * series) fixedLogSeriesGuardScale)
+         (quot series fixedLogSeriesGuardScale)
 
 {-# COMPILE AGDA2HS fixedLogMantissaRaw #-}
 
--- The exact ln(2) guard is derived from the same rational series at 2^256
--- precision. For y=1/3, 80 terms leave a tail below one guard unit; term
--- truncations contribute fewer than 160 further units. Both endpoints
--- produce the same floor after division by 2^128, checked by reduction.
 fixedLn2ComputeScale : Integer
 fixedLn2ComputeScale = integerPowerOfTwo 256
 
 fixedLn2SeriesLower : Integer
 fixedLn2SeriesLower =
-  2 * fixedAtanhSeriesScaled (natRange 80)
-    1 3 1 9 1 fixedLn2ComputeScale 0
+  fixedLog1pSeriesScaled (natRange 300)
+    1 2 1 2 1 fixedLn2ComputeScale 0
 
 fixedLn2GuardLower : Integer
 fixedLn2GuardLower =
@@ -375,7 +370,7 @@ fixedLn2GuardLower =
 
 fixedLn2GuardUpper : Integer
 fixedLn2GuardUpper =
-  quot (fixedLn2SeriesLower + 161) (integerPowerOfTwo 128)
+  quot (fixedLn2SeriesLower + 301) (integerPowerOfTwo 128)
 
 @0 fixedLn2GuardIntervalCollapses :
   fixedLn2GuardLower ≡ fixedLn2GuardUpper
