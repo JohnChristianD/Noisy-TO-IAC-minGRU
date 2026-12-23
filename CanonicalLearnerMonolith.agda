@@ -433,7 +433,7 @@ popCountWord64 value =
 countLeadingZerosWord64 : Word -> Nat
 countLeadingZerosWord64 value with word64ToNat value
 ... | zero = 64
-... | n = 64 - wordBitLengthFrom (natRange 64) n zero
+... | n = natSubZeroClamp 64 (wordBitLengthFrom (natRange 64) n zero)
 
 countTrailingZerosWord64 : Word -> Nat
 countTrailingZerosWord64 value with word64ToNat value
@@ -506,7 +506,8 @@ shiftRInt64 value amount with amount < 64
       shifted = div bits (twoPowNat amount)
       signFill =
         if isNegativeInt value
-        then word64Modulus - (twoPowNat (64 - amount))
+        then natSubZeroClamp word64Modulus
+          (twoPowNat (natSubZeroClamp 64 amount))
         else zero
   in word64BitsToInt (word64FromNat (shifted + signFill))
 ... | False = if isNegativeInt value then -1 else 0
