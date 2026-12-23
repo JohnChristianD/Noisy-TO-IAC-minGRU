@@ -28,7 +28,7 @@ open import Agda.Builtin.Reflection public
   using
     ( Name; primQNameEquality; primShowQName
     ; visible; hidden; instance′
-    ; relevant
+    ; relevant; irrelevant
     ; ArgInfo; arg-info; Arg; arg
     ; modality; Quantity; quantity-0; quantity-ω
     ; Term; var; con; def; lam; pat-lam; lit; meta; unknown; agda-sort
@@ -4974,11 +4974,13 @@ module ReflectionAudit where
   isSortOrLevel _ = False
 
   isErasedDomain : Arg Refl.Type -> Bool
-  isErasedDomain (arg (arg-info _ (modality _ q)) _) =
+  isErasedDomain (arg (arg-info _ (modality irrelevant _)) _) = True
+  isErasedDomain (arg (arg-info _ (modality relevant q)) _) =
     not (isQuantityRuntime q)
 
   isRuntimeArg : ArgInfo -> Bool
-  isRuntimeArg (arg-info _ (modality _ q)) = isQuantityRuntime q
+  isRuntimeArg (arg-info _ (modality relevant quantity-ω)) = True
+  isRuntimeArg _ = False
 
   isVisibleArg : ArgInfo -> Bool
   isVisibleArg (arg-info visible _)   = True
