@@ -5256,7 +5256,6 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup o1 cs
     in (res , ok1 && okR)
 
-  mutual
     auditTermRefs :
       List Name -> List Nat -> Bool -> Term -> List Name ->
       List Nat × (Bool × List Name)
