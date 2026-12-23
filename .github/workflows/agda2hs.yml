@@ -71,7 +71,8 @@ jobs:
               echo "- Files: ${#generated_hs[@]}"
               echo "- Total lines: $total_lines"
               for source in "${generated_hs[@]}"; do
-                echo "- `$source`: $(wc -l < "$source" | tr -d " ") lines"
+                line_count="$(wc -l < "$source" | tr -d " ")"
+                printf -- "- %s: %s lines\\n" "$source" "$line_count"
               done
               echo
               echo "### Readability sample"
