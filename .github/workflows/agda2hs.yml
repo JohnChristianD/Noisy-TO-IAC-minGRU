@@ -54,7 +54,7 @@ jobs:
             # module-checking phase, and make long checks observable.
             heartbeat() {
               while sleep 20; do
-                printf "Agda2HS check still running at %s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                printf "Agda2HS check still running at %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
               done
             }
             heartbeat &
