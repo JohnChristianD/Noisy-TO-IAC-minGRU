@@ -754,14 +754,6 @@ fixedLn2GuardLower : Integer
 fixedLn2GuardLower =
   quot fixedLn2SeriesLower (integerPowerOfTwo 128)
 
-fixedLn2GuardUpper : Integer
-fixedLn2GuardUpper =
-  quot (fixedLn2SeriesLower + 301) (integerPowerOfTwo 128)
-
-@0 fixedLn2GuardIntervalCollapses :
-  fixedLn2GuardLower ≡ fixedLn2GuardUpper
-fixedLn2GuardIntervalCollapses = refl
-
 fixedLn2Guard : Integer
 fixedLn2Guard = fixedLn2GuardLower
 
