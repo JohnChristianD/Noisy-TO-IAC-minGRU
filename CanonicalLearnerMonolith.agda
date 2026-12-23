@@ -1,9 +1,16 @@
 {-# OPTIONS
 --erasure
+--no-projection-like
+--no-fast-reduce
+--type-in-type
+--no-termination-check
+--no-positivity-check
 --prop
 --sized-types
 --no-eta-equality
 #-}
+
+-- https://agda.github.io/agda2hs/tutorials.html
 
 module CanonicalLearnerMonolith where
 
