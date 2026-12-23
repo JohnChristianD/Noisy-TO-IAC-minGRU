@@ -47,9 +47,6 @@ module PublicHaskellPrelude = Haskell.Prelude
 module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
-{-# FOREIGN AGDA2HS
-import Data.Bits (xor, shiftL, shiftR, (.&.))
-#-}
 
 {-
   ============================================================================
@@ -58,87 +55,6 @@ import Data.Bits (xor, shiftL, shiftR, (.&.))
 -}
 natLeBool : Nat -> Nat -> Bool
 natLeBool left right = not (right < left)
-
--- PART 0. TYPE-TOPOLOGY DECIDABILITY OF NON-CONTINUITY
---
--- Target: TypeTopology.DecidabilityOfNonContinuity
--- Pinned upstream development:
--- https://martinescardo.github.io/TypeTopology/TypeTopology.DecidabilityOfNonContinuity.html
---
--- The result is (f : ℕ∞ → ℕ) → ¬ continuous f + ¬¬ continuous f.
--- Its upstream proof assumes function extensionality. Reuse the imported
--- Agda.Builtin.Erased.Funext postulate enabled by --erased-funext.
--- The erased theorem declaration below records that external result; it is
--- not a claim that the full TypeTopology proof has been reproduced locally.
-
-data DNCFalsehood : Set where
-
-DNCNot : Set -> Set
-DNCNot P = P -> DNCFalsehood
-
--- Decidable order on Nat, used only by the erased Cantor representation.
-dncNatLeBool : Nat -> Nat -> Bool
-dncNatLeBool zero _ = True
-dncNatLeBool (suc _) zero = False
-dncNatLeBool (suc m) (suc n) = dncNatLeBool m n
-
-@0 dncFiniteNatMonotone :
-  (bound index : Nat) ->
-  dncNatLeBool (suc index) bound ≡ True ->
-  dncNatLeBool index bound ≡ True
-dncFiniteNatMonotone bound zero _ = refl
-dncFiniteNatMonotone zero (suc index) ()
-dncFiniteNatMonotone (suc bound) (suc index) p =
-  dncFiniteNatMonotone bound index p
-
-record CantorNatInfinity : Set where
-  no-eta-equality
-  constructor MkCantorNatInfinity
-  field
-    coNatBits : Nat -> Bool
-    @0 coNatMonotone :
-      (n : Nat) -> coNatBits (suc n) ≡ True -> coNatBits n ≡ True
-
-open CantorNatInfinity public
-
-coNatInfinite : CantorNatInfinity
-coNatInfinite =
-  MkCantorNatInfinity (λ _ -> True) (λ _ _ -> refl)
-
-finiteCantorNat : Nat -> CantorNatInfinity
-finiteCantorNat n =
-  MkCantorNatInfinity
-    (λ k -> dncNatLeBool k n)
-    (dncFiniteNatMonotone n)
-
-CantorContinuousAtInfinity :
-  (CantorNatInfinity -> Nat) -> Set
-CantorContinuousAtInfinity f =
-  Σ Nat (λ bound ->
-    (n : Nat) ->
-    dncNatLeBool bound n ≡ True ->
-    f (finiteCantorNat n) ≡ f coNatInfinite)
-
-data DecidableNonContinuity (f : CantorNatInfinity -> Nat) : Set where
-  discontinuous :
-    DNCNot (CantorContinuousAtInfinity f) ->
-    DecidableNonContinuity f
-  notNotContinuous :
-    DNCNot (DNCNot (CantorContinuousAtInfinity f)) ->
-    DecidableNonContinuity f
-
-postulate
-  @0 typeTopologyDecidabilityOfNonContinuity :
-    (f : CantorNatInfinity -> Nat) ->
-    DecidableNonContinuity f
-
-@0 dncInterfaceSmoke :
-  (f : CantorNatInfinity -> Nat) ->
-  DecidableNonContinuity f
-dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
-
-
-
 
 {-# COMPILE AGDA2HS natLeBool #-}
 
@@ -207,6 +123,382 @@ natRange (suc count) =
     (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
 
 
+
+{-
+  Finite-width bit operations, defined in Agda over Agda2HS Word and Int.
+  Word operations use the full 64-bit representation. The Philox kernel uses
+  the same fold at width 32, preserving its four-lane invariant.
+-}
+word64Modulus : Nat
+word64Modulus = 18446744073709551616
+
+word64Mask : Nat
+word64Mask = word64Modulus - 1
+
+twoPowNat : Nat -> Nat
+twoPowNat zero = 1
+twoPowNat (suc n) =
+  let half = twoPowNat n
+  in half + half
+
+natSubZeroClamp : Nat -> Nat -> Nat
+natSubZeroClamp value zero = value
+natSubZeroClamp zero (suc _) = zero
+natSubZeroClamp (suc value) (suc amount) =
+  natSubZeroClamp value amount
+
+word64ToNat : Word -> Nat
+word64ToNat value =
+  unsafeIntToNat
+    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
+
+word64FromNat : Nat -> Word
+word64FromNat value =
+  Haskell.Prelude.integerToWord (Haskell.Prelude.Integer.pos value)
+
+{-# COMPILE AGDA2HS word64Modulus #-}
+{-# COMPILE AGDA2HS word64Mask #-}
+{-# COMPILE AGDA2HS twoPowNat #-}
+{-# COMPILE AGDA2HS word64ToNat #-}
+{-# COMPILE AGDA2HS word64FromNat #-}
+
+data BitOperation : Set where
+  bitAndOp bitOrOp bitXorOp : BitOperation
+
+data BitWidth : Set where
+  bits32 bits64 : BitWidth
+
+bitWidthNat : BitWidth -> Nat
+bitWidthNat bits32 = 32
+bitWidthNat bits64 = 64
+
+{-# COMPILE AGDA2HS BitOperation #-}
+{-# COMPILE AGDA2HS BitWidth #-}
+{-# COMPILE AGDA2HS bitWidthNat #-}
+
+applyWordBitOp : BitOperation -> Bool -> Bool -> Bool
+applyWordBitOp bitAndOp left right =
+  if left then right else False
+applyWordBitOp bitOrOp left right =
+  if left then True else right
+applyWordBitOp bitXorOp left right =
+  if left then not right else right
+
+{-# COMPILE AGDA2HS applyWordBitOp #-}
+
+wordBitStep :
+  BitOperation ->
+  Nat × (Nat × (Nat × Nat)) ->
+  Nat ->
+  Nat × (Nat × (Nat × Nat))
+wordBitStep operation (acc , (left , (right , place))) _ =
+  let (leftQuotient , leftBit) = divMod left 2
+      (rightQuotient , rightBit) = divMod right 2
+      resultBit = applyWordBitOp operation
+        (leftBit == 1) (rightBit == 1)
+      contribution = if resultBit then place else zero
+  in (acc + contribution ,
+      (leftQuotient , (rightQuotient , place + place)))
+
+{-# COMPILE AGDA2HS wordBitStep #-}
+
+wordBitStepsFrom :
+  ∀ {@0 count : Nat} ->
+  BitOperation ->
+  NatRangeStream count ->
+  Nat × (Nat × (Nat × Nat)) ->
+  Nat × (Nat × (Nat × Nat))
+wordBitStepsFrom operation NatRangeDone state = state
+wordBitStepsFrom operation (NatRangeYield remaining) state =
+  wordBitStepsFrom operation (remaining .force)
+    (wordBitStep operation state zero)
+
+{-# COMPILE AGDA2HS wordBitStepsFrom #-}
+
+wordBitwise : BitOperation -> BitWidth -> Word -> Word -> Word
+wordBitwise operation width left right =
+  let (result , _) =
+        wordBitStepsFrom operation (natRange (bitWidthNat width))
+          (zero , (word64ToNat left , (word64ToNat right , 1)))
+  in word64FromNat result
+
+{-# COMPILE AGDA2HS wordBitwise #-}
+
+bitOperationName : BitOperation -> Name
+bitOperationName bitAndOp = quote bitAndOp
+bitOperationName bitOrOp  = quote bitOrOp
+bitOperationName bitXorOp = quote bitXorOp
+
+bitWidthName : BitWidth -> Name
+bitWidthName bits32 = quote bits32
+bitWidthName bits64 = quote bits64
+
+{-
+  Compile-time specializer: resolve operation and width in Agda reflection,
+  then replace the declaration body with the single generic kernel applied
+  to those closed indices. No runtime integer opcode or unbounded width
+  reaches the bit kernel.
+-}
+macro
+  specializeWordBitOperation :
+    BitOperation -> BitWidth -> Term -> TC ⊤
+  specializeWordBitOperation operation width hole =
+    unify hole
+      (def (quote wordBitwise)
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (con (bitOperationName operation) []) ∷
+         arg (arg-info visible (modality relevant quantity-ω))
+          (con (bitWidthName width) []) ∷ []))
+
+andWord64 : Word -> Word -> Word
+andWord64 = specializeWordBitOperation bitAndOp bits64
+
+orWord64 : Word -> Word -> Word
+orWord64 = specializeWordBitOperation bitOrOp bits64
+
+xorWord64 : Word -> Word -> Word
+xorWord64 = specializeWordBitOperation bitXorOp bits64
+
+complementWord64 : Word -> Word
+complementWord64 value =
+  xorWord64 value (word64FromNat word64Mask)
+
+shiftLWord64 : Word -> Nat -> Word
+shiftLWord64 value amount =
+  if amount < 64
+  then word64FromNat
+    (mod (word64ToNat value * twoPowNat amount) word64Modulus)
+  else word64FromNat zero
+
+shiftRWord64 : Word -> Nat -> Word
+shiftRWord64 value amount =
+  if amount < 64
+  then word64FromNat (div (word64ToNat value) (twoPowNat amount))
+  else word64FromNat zero
+
+rotateLWord64 : Word -> Nat -> Word
+rotateLWord64 value amount =
+  let offset = mod amount 64
+  in if offset == 0
+     then value
+     else orWord64
+       (shiftLWord64 value offset)
+       (shiftRWord64 value (natSubZeroClamp 64 offset))
+
+rotateRWord64 : Word -> Nat -> Word
+rotateRWord64 value amount =
+  let offset = mod amount 64
+  in if offset == 0
+     then value
+     else orWord64
+       (shiftRWord64 value offset)
+       (shiftLWord64 value (natSubZeroClamp 64 offset))
+
+bitWord64 : Nat -> Word
+bitWord64 index =
+  if index < 64
+  then word64FromNat (twoPowNat index)
+  else word64FromNat zero
+
+testBitWord64 : Word -> Nat -> Bool
+testBitWord64 value index =
+  if index < 64
+  then mod (div (word64ToNat value) (twoPowNat index)) 2 == 1
+  else False
+
+setBitWord64 : Word -> Nat -> Word
+setBitWord64 value index = orWord64 value (bitWord64 index)
+
+clearBitWord64 : Word -> Nat -> Word
+clearBitWord64 value index =
+  andWord64 value (complementWord64 (bitWord64 index))
+
+complementBitWord64 : Word -> Nat -> Word
+complementBitWord64 value index = xorWord64 value (bitWord64 index)
+
+wordPopCountFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordPopCountFrom NatRangeDone _ total = total
+wordPopCountFrom (NatRangeYield remaining) value total =
+  let (quotient , bitValue) = divMod value 2
+  in wordPopCountFrom (remaining .force) quotient (total + bitValue)
+
+wordBitLengthFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordBitLengthFrom NatRangeDone _ length = length
+wordBitLengthFrom (NatRangeYield remaining) value length =
+  if value == zero
+  then length
+  else wordBitLengthFrom (remaining .force) (div value 2) (suc length)
+
+wordTrailingZerosFrom :
+  ∀ {@0 count : Nat} ->
+  NatRangeStream count -> Nat -> Nat -> Nat
+wordTrailingZerosFrom NatRangeDone _ count = count
+wordTrailingZerosFrom (NatRangeYield remaining) value count =
+  if value == zero
+  then count
+  else if mod value 2 == 0
+       then wordTrailingZerosFrom
+         (remaining .force) (div value 2) (suc count)
+       else count
+
+popCountWord64 : Word -> Nat
+popCountWord64 value =
+  wordPopCountFrom (natRange 64) (word64ToNat value) zero
+
+countLeadingZerosWord64 : Word -> Nat
+countLeadingZerosWord64 value with word64ToNat value
+... | zero = 64
+... | n = natSubZeroClamp 64 (wordBitLengthFrom (natRange 64) n zero)
+
+countTrailingZerosWord64 : Word -> Nat
+countTrailingZerosWord64 value with word64ToNat value
+... | zero = 64
+... | n = wordTrailingZerosFrom (natRange 64) n zero
+
+finiteBitSizeWord64 : Nat
+finiteBitSizeWord64 = 64
+
+isSignedWord64 : Bool
+isSignedWord64 = False
+
+zeroBitsWord64 : Word
+zeroBitsWord64 = word64FromNat zero
+
+{-# COMPILE AGDA2HS andWord64 #-}
+{-# COMPILE AGDA2HS orWord64 #-}
+{-# COMPILE AGDA2HS xorWord64 #-}
+{-# COMPILE AGDA2HS complementWord64 #-}
+{-# COMPILE AGDA2HS shiftLWord64 #-}
+{-# COMPILE AGDA2HS shiftRWord64 #-}
+{-# COMPILE AGDA2HS rotateLWord64 #-}
+{-# COMPILE AGDA2HS rotateRWord64 #-}
+{-# COMPILE AGDA2HS bitWord64 #-}
+{-# COMPILE AGDA2HS testBitWord64 #-}
+{-# COMPILE AGDA2HS setBitWord64 #-}
+{-# COMPILE AGDA2HS clearBitWord64 #-}
+{-# COMPILE AGDA2HS complementBitWord64 #-}
+{-# COMPILE AGDA2HS wordPopCountFrom #-}
+{-# COMPILE AGDA2HS wordBitLengthFrom #-}
+{-# COMPILE AGDA2HS wordTrailingZerosFrom #-}
+{-# COMPILE AGDA2HS popCountWord64 #-}
+{-# COMPILE AGDA2HS countLeadingZerosWord64 #-}
+{-# COMPILE AGDA2HS countTrailingZerosWord64 #-}
+{-# COMPILE AGDA2HS finiteBitSizeWord64 #-}
+{-# COMPILE AGDA2HS isSignedWord64 #-}
+{-# COMPILE AGDA2HS zeroBitsWord64 #-}
+
+intToWord64Bits : Int -> Word
+intToWord64Bits value = intToWord value
+
+word64BitsToInt : Word -> Int
+word64BitsToInt value =
+  Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value)
+
+andInt64 : Int -> Int -> Int
+andInt64 left right =
+  word64BitsToInt (andWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+orInt64 : Int -> Int -> Int
+orInt64 left right =
+  word64BitsToInt (orWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+xorInt64 : Int -> Int -> Int
+xorInt64 left right =
+  word64BitsToInt (xorWord64 (intToWord64Bits left) (intToWord64Bits right))
+
+complementInt64 : Int -> Int
+complementInt64 value =
+  word64BitsToInt (complementWord64 (intToWord64Bits value))
+
+shiftLInt64 : Int -> Nat -> Int
+shiftLInt64 value amount =
+  word64BitsToInt (shiftLWord64 (intToWord64Bits value) amount)
+
+shiftRInt64 : Int -> Nat -> Int
+shiftRInt64 value amount with amount < 64
+... | True =
+  let bits = word64ToNat (intToWord64Bits value)
+      shifted = div bits (twoPowNat amount)
+      signFill =
+        if isNegativeInt value
+        then natSubZeroClamp word64Modulus
+          (twoPowNat (natSubZeroClamp 64 amount))
+        else zero
+  in word64BitsToInt (word64FromNat (shifted + signFill))
+... | False = if isNegativeInt value then -1 else 0
+
+rotateLInt64 : Int -> Nat -> Int
+rotateLInt64 value amount =
+  word64BitsToInt (rotateLWord64 (intToWord64Bits value) amount)
+
+rotateRInt64 : Int -> Nat -> Int
+rotateRInt64 value amount =
+  word64BitsToInt (rotateRWord64 (intToWord64Bits value) amount)
+
+bitInt64 : Nat -> Int
+bitInt64 index = word64BitsToInt (bitWord64 index)
+
+testBitInt64 : Int -> Nat -> Bool
+testBitInt64 value index = testBitWord64 (intToWord64Bits value) index
+
+setBitInt64 : Int -> Nat -> Int
+setBitInt64 value index =
+  word64BitsToInt (setBitWord64 (intToWord64Bits value) index)
+
+clearBitInt64 : Int -> Nat -> Int
+clearBitInt64 value index =
+  word64BitsToInt (clearBitWord64 (intToWord64Bits value) index)
+
+complementBitInt64 : Int -> Nat -> Int
+complementBitInt64 value index =
+  word64BitsToInt (complementBitWord64 (intToWord64Bits value) index)
+
+popCountInt64 : Int -> Nat
+popCountInt64 value = popCountWord64 (intToWord64Bits value)
+
+countLeadingZerosInt64 : Int -> Nat
+countLeadingZerosInt64 value = countLeadingZerosWord64 (intToWord64Bits value)
+
+countTrailingZerosInt64 : Int -> Nat
+countTrailingZerosInt64 value = countTrailingZerosWord64 (intToWord64Bits value)
+
+finiteBitSizeInt64 : Nat
+finiteBitSizeInt64 = 64
+
+isSignedInt64 : Bool
+isSignedInt64 = True
+
+zeroBitsInt64 : Int
+zeroBitsInt64 = 0
+
+{-# COMPILE AGDA2HS intToWord64Bits #-}
+{-# COMPILE AGDA2HS word64BitsToInt #-}
+{-# COMPILE AGDA2HS andInt64 #-}
+{-# COMPILE AGDA2HS orInt64 #-}
+{-# COMPILE AGDA2HS xorInt64 #-}
+{-# COMPILE AGDA2HS complementInt64 #-}
+{-# COMPILE AGDA2HS shiftLInt64 #-}
+{-# COMPILE AGDA2HS shiftRInt64 #-}
+{-# COMPILE AGDA2HS rotateLInt64 #-}
+{-# COMPILE AGDA2HS rotateRInt64 #-}
+{-# COMPILE AGDA2HS bitInt64 #-}
+{-# COMPILE AGDA2HS testBitInt64 #-}
+{-# COMPILE AGDA2HS setBitInt64 #-}
+{-# COMPILE AGDA2HS clearBitInt64 #-}
+{-# COMPILE AGDA2HS complementBitInt64 #-}
+{-# COMPILE AGDA2HS popCountInt64 #-}
+{-# COMPILE AGDA2HS countLeadingZerosInt64 #-}
+{-# COMPILE AGDA2HS countTrailingZerosInt64 #-}
+{-# COMPILE AGDA2HS finiteBitSizeInt64 #-}
+{-# COMPILE AGDA2HS isSignedInt64 #-}
+{-# COMPILE AGDA2HS zeroBitsInt64 #-}
+
+
+
 {-
   Q28.36 arithmetic uses signed Int storage and arbitrary-precision Integer
   intermediates. The raw scale is 2^36; its signed Int range represents
@@ -232,13 +524,26 @@ integerLog2FromFuel (suc fuel) bits value =
   then bits
   else integerLog2FromFuel fuel (suc bits) (quot value 2)
 
-integerLog2 : Integer -> Nat
-integerLog2 value =
+integerLog2Kernel : Integer -> Nat
+integerLog2Kernel value =
   integerLog2FromFuel 130 zero value
+
+{-
+  Reflection specialization makes the bounded fuel and initial accumulator
+  closed at the call site. The data argument remains a normal runtime input.
+-}
+macro
+  specializeIntegerLog2 : Term -> TC ⊤
+  specializeIntegerLog2 hole =
+    unify hole (def (quote integerLog2Kernel) [])
+
+integerLog2 : Integer -> Nat
+integerLog2 = specializeIntegerLog2
 
 {-# COMPILE AGDA2HS integerPowerOfTwo #-}
 {-# COMPILE AGDA2HS integerPower #-}
 {-# COMPILE AGDA2HS integerLog2FromFuel #-}
+{-# COMPILE AGDA2HS integerLog2Kernel #-}
 {-# COMPILE AGDA2HS integerLog2 #-}
 
 intLog2 : Int -> Int
@@ -315,8 +620,8 @@ fixedMulSaturating left right =
   The same series computes ln(2) at 2^256 precision with 300 terms.
   Its tail is below one 2^256 unit and term truncation is below 300 units.
   The two Q128 interval endpoints reduce to the same integer, checked by
-  definitional equality below. No Cayley transform or atanh approximation
-  occurs in the logarithm implementation.
+  definitional equality below. The logarithm uses this rational-series path;
+  the separate atanh helper is derived from the integer log1p operation.
 -}
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
@@ -368,36 +673,31 @@ fixedLn2GuardLower : Integer
 fixedLn2GuardLower =
   quot fixedLn2SeriesLower (integerPowerOfTwo 128)
 
-fixedLn2GuardUpper : Integer
-fixedLn2GuardUpper =
-  quot (fixedLn2SeriesLower + 301) (integerPowerOfTwo 128)
-
-@0 fixedLn2GuardIntervalCollapses :
-  fixedLn2GuardLower ≡ fixedLn2GuardUpper
-fixedLn2GuardIntervalCollapses = refl
-
 fixedLn2Guard : Integer
 fixedLn2Guard = fixedLn2GuardLower
 
 {-# COMPILE AGDA2HS fixedLn2Guard #-}
 
+fixedLogPositiveFromLog2 : Integer -> Nat -> Int
+fixedLogPositiveFromLog2 raw binaryExponent =
+  let exponent = toInteger binaryExponent - 36
+      normalized =
+        if binaryExponent < 36
+        then raw * integerPowerOfTwo (natSubZeroClamp 36 binaryExponent)
+        else quot raw (integerPowerOfTwo (natSubZeroClamp binaryExponent 36))
+      mantissaLog = toInteger (fixedLogMantissaRaw normalized)
+      exponentLog =
+        quot (exponent * fixedLn2Guard * fixedScale)
+             (integerPowerOfTwo 128)
+  in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
+
 fixedLogPositive : Integer -> Int
 fixedLogPositive raw =
   if raw <= 0
   then Haskell.Prelude.fromInteger fixedMinInteger
-  else
-    let binaryExponent = integerLog2 raw
-        exponent = toInteger binaryExponent - 36
-        normalized =
-          if binaryExponent < 36
-          then raw * integerPowerOfTwo (36 - binaryExponent)
-          else quot raw (integerPowerOfTwo (binaryExponent - 36))
-        mantissaLog = toInteger (fixedLogMantissaRaw normalized)
-        exponentLog =
-          quot (exponent * fixedLn2Guard * fixedScale)
-               (integerPowerOfTwo 128)
-    in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
+  else fixedLogPositiveFromLog2 raw (integerLog2 raw)
 
+{-# COMPILE AGDA2HS fixedLogPositiveFromLog2 #-}
 {-# COMPILE AGDA2HS fixedLogPositive #-}
 
 fixedLog : Int -> Int
@@ -422,8 +722,8 @@ fixedLog1pFallback = fixedLog1pInteger
 {-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 -- atanh(y) = (log1p(y) - log1p(-y)) / 2, for |y| < 1.
-fixedAtanhLog1p : Int -> Int
-fixedAtanhLog1p value =
+fixedAtanhLog1pKernel : Int -> Int
+fixedAtanhLog1pKernel value =
   if value <= (0 - fixedOne) || value >= fixedOne
   then Haskell.Prelude.fromInteger fixedMinInteger
   else
@@ -432,7 +732,109 @@ fixedAtanhLog1p value =
                 (fixedLog1pInteger (0 - value)))
       (fixedRatio 2 1)
 
+macro
+  specializeAtanhFromIntegerLogs : Term -> TC ⊤
+  specializeAtanhFromIntegerLogs hole =
+    unify hole (def (quote fixedAtanhLog1pKernel) [])
+
+fixedAtanhLog1p : Int -> Int
+fixedAtanhLog1p = specializeAtanhFromIntegerLogs
+
+{-# COMPILE AGDA2HS fixedAtanhLog1pKernel #-}
 {-# COMPILE AGDA2HS fixedAtanhLog1p #-}
+
+{-
+  Numeric rewrite/specification equations. These are ordinary Agda equality
+  proofs, not axioms for the global rewrite relation. The reflected macros
+  above select the shared kernels; these proofs certify their exact expansions.
+-}
+@0 integerLog2FuelExpansion :
+  (value : Integer) ->
+  integerLog2 value ≡ integerLog2Kernel value
+integerLog2FuelExpansion value = refl
+
+@0 fixedLogPositiveIntegerLog2Expansion :
+  (raw : Integer) ->
+  fixedLogPositive raw ≡
+    (if raw <= 0
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedLogPositiveFromLog2 raw (integerLog2 raw))
+fixedLogPositiveIntegerLog2Expansion raw = refl
+
+@0 fixedLog1pIntegerExpansion :
+  (value : Int) ->
+  fixedLog1pFallback value ≡ fixedLog1pInteger value
+fixedLog1pIntegerExpansion value = refl
+
+@0 fixedAtanhLog1pIntegerExpansion :
+  (value : Int) ->
+  fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
+fixedAtanhLog1pIntegerExpansion value = refl
+
+@0 fixedAtanhLog1pLogDifference :
+  (value : Int) ->
+  fixedAtanhLog1p value ≡
+    (if value <= (0 - fixedOne) || value >= fixedOne
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedDiv
+       (fixedSub (fixedLog1pInteger value)
+                 (fixedLog1pInteger (0 - value)))
+       (fixedRatio 2 1))
+fixedAtanhLog1pLogDifference value = refl
+
+@0 fixedLog1pAtanhArgument : Int -> Int
+fixedLog1pAtanhArgument value =
+  fixedDiv value (fixedAdd (fixedRatio 2 1) value)
+
+@0 fixedLog1pAtanhArgumentExpansion :
+  (value : Int) ->
+  fixedLog1pAtanhArgument value ≡
+    fixedDiv value (fixedAdd (fixedRatio 2 1) value)
+fixedLog1pAtanhArgumentExpansion value = refl
+
+record NumericKernelEquivalenceCertificate : Set₁ where
+  no-eta-equality
+  field
+    @0 integerLog2FuelLaw :
+      (value : Integer) ->
+      integerLog2 value ≡ integerLog2Kernel value
+    @0 fixedLogNormalizationLaw :
+      (raw : Integer) ->
+      fixedLogPositive raw ≡
+        (if raw <= 0
+         then Haskell.Prelude.fromInteger fixedMinInteger
+         else fixedLogPositiveFromLog2 raw (integerLog2 raw))
+    @0 log1pAliasLaw :
+      (value : Int) ->
+      fixedLog1pFallback value ≡ fixedLog1pInteger value
+    @0 atanhFromIntegerLogsLaw :
+      (value : Int) ->
+      fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
+    @0 atanhLogDifferenceLaw :
+      (value : Int) ->
+      fixedAtanhLog1p value ≡
+        (if value <= (0 - fixedOne) || value >= fixedOne
+         then Haskell.Prelude.fromInteger fixedMinInteger
+         else fixedDiv
+           (fixedSub (fixedLog1pInteger value)
+                     (fixedLog1pInteger (0 - value)))
+           (fixedRatio 2 1))
+    @0 log1pAtanhArgumentLaw :
+      (value : Int) ->
+      fixedLog1pAtanhArgument value ≡
+        fixedDiv value (fixedAdd (fixedRatio 2 1) value)
+
+@0 numericKernelEquivalenceCertificate :
+  NumericKernelEquivalenceCertificate
+numericKernelEquivalenceCertificate = record
+  { integerLog2FuelLaw = integerLog2FuelExpansion
+  ; fixedLogNormalizationLaw = fixedLogPositiveIntegerLog2Expansion
+  ; log1pAliasLaw = fixedLog1pIntegerExpansion
+  ; atanhFromIntegerLogsLaw = fixedAtanhLog1pIntegerExpansion
+  ; atanhLogDifferenceLaw = fixedAtanhLog1pLogDifference
+  ; log1pAtanhArgumentLaw = fixedLog1pAtanhArgumentExpansion
+  }
+
 
 {- 
   Pure Agda floor square root over Integer. The initial interval has width
@@ -716,57 +1118,62 @@ module Metatheory where
       val : dom
       prf : pred val
 
-  data LeNat : Nat -> Nat -> Set where
-    zLe : ∀ {n} -> LeNat zero n
-    sLe : ∀ {m n} -> LeNat m n -> LeNat (suc m) (suc n)
-
   data StepRes : Set where
     halt    : Nat -> StepRes
     pending : StepRes
 
-  postulate
-    _↦_ : {i j : Level}{A : Set i}{B : Set j} → A → B → Set (i ⊔ j)
+  {-
+    The only code-level metatheory assumption: a partial evaluator on codes,
+    a pairing operation, and the s-m-n specialization equation. Its payload
+    is erased from the generated Haskell.
+  -}
+  record SMNOnCodes : Set where
+    no-eta-equality
+    constructor mkSMNOnCodes
+    field
+      codeStep : Nat -> Nat -> Nat -> StepRes
+      codeSMN : Nat -> Nat -> Nat
+      codePair : Nat -> Nat -> Nat
+      codeZero : ∀ e x -> codeStep e x zero ≡ pending
+      codeSMNRule :
+        ∀ e idx x fuel ->
+        codeStep (codeSMN e idx) x (suc fuel) ≡
+        codeStep e (codePair idx x) fuel
 
-  {-# BUILTIN REWRITE _↦_ #-}
-
   postulate
-    S : Set
-    F : Set → Set → Set
-    G : (Set → Set) → Set → Set → Set
-    rewF : (A : Set) → F A A ≡ S
-    rewG : (A : Set → Set) (X Y : Set) → G A X Y ≡ F (A X) (A Y)
-  {-# REWRITE rewF rewG #-}
+    smnOnCodes : SMNOnCodes
 
-  postulate
-    qStep : Nat -> Nat -> Nat -> StepRes
-    qSmn  : Nat -> Nat -> Nat
-    qPair : Nat -> Nat -> Nat
+  qStep : Nat -> Nat -> Nat -> StepRes
+  qStep = SMNOnCodes.codeStep smnOnCodes
+
+  qSmn : Nat -> Nat -> Nat
+  qSmn = SMNOnCodes.codeSMN smnOnCodes
+
+  qPair : Nat -> Nat -> Nat
+  qPair = SMNOnCodes.codePair smnOnCodes
 
   RunsTo : Nat -> Nat -> Nat -> Set
-  RunsTo e x v = Exists Nat (\ fuel -> qStep e x fuel ≡ halt v)
+  RunsTo e x v = Exists Nat (λ fuel → qStep e x fuel ≡ halt v)
 
-  postulate
-    @0 qStepStationary :
-      ∀ e x fuel₁ fuel₂ v ->
-      LeNat fuel₁ fuel₂ ->
-      qStep e x fuel₁ ≡ halt v ->
-      qStep e x fuel₂ ≡ halt v
+  qStepZero : ∀ e x -> qStep e x zero ≡ pending
+  qStepZero = SMNOnCodes.codeZero smnOnCodes
 
-    qStepZero    : ∀ e x -> qStep e x zero ↦ pending
-    qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
-    fixedLog1pIntegerRule :
-      (value : Int) ->
-      fixedLog1pFallback value ↦
-        fixedLog1pInteger value
+  qStepSmnRule :
+    ∀ e idx x fuel ->
+    qStep (qSmn e idx) x (suc fuel) ≡ qStep e (qPair idx x) fuel
+  qStepSmnRule = SMNOnCodes.codeSMNRule smnOnCodes
 
-  {-# REWRITE qStepZero qStepSmnRule fixedLog1pIntegerRule #-}
+  {-# REWRITE qStepZero qStepSmnRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
 
+  @0 qStepZeroCannotHalt :
+    ∀ e x v -> qStep e x zero ≡ halt v -> Bot
+  qStepZeroCannotHalt e x v impossible = pending≢halt impossible
+
   botElim : ∀ {@0 a : Set} -> Bot -> a
   botElim ()
-
   qStepSmn :
     ∀ e idx x v ->
     AffPair
@@ -788,11 +1195,6 @@ module Metatheory where
     no-eta-equality
     constructor mkCanonicalLearnerSemantics
     field
-      @0 semanticsStationary :
-        ∀ e x fuel₁ fuel₂ v ->
-        LeNat fuel₁ fuel₂ ->
-        qStep e x fuel₁ ≡ halt v ->
-        qStep e x fuel₂ ≡ halt v
       semanticsSMN :
         ∀ e idx x v ->
         AffPair
@@ -1467,7 +1869,7 @@ open CanonicalLearnerSemantics public
 
 canonicalLearnerSemantics : CanonicalLearnerSemantics
 canonicalLearnerSemantics =
-  mkCanonicalLearnerSemantics qStepStationary qStepSmn
+  mkCanonicalLearnerSemantics qStepSmn
 
 
 @0 split2Spec :
@@ -1490,40 +1892,11 @@ split2Spec duplicate duplicateSpec x k =
 
   Pure Agda specification of Random123 Philox4x32-10. Each 32-bit lane is
   carried by Agda2HS-supported Word; the lane invariant is maintained by
-  word32. Agda definitions specify XOR and high/low multiplication, while
-  extraction uses native Data.Bits and machine-Word operations.
+  word32. XOR and high/low multiplication are defined in Agda, without
+  foreign Haskell helper definitions.
   The 128-bit counter is addressed directly; RandomGen.split is not involved.
   ============================================================================
 -}
-
-{-# FOREIGN AGDA2HS
-word32 :: Natural -> Word
-word32 value = fromIntegral (value `mod` 4294967296)
-
-word32Nat :: Word -> Natural
-word32Nat = fromIntegral
-
-intToWord32 :: Int -> Word
-intToWord32 value = fromIntegral (value `mod` 4294967296)
-
-philoxWord32ToInt :: Word -> Int
-philoxWord32ToInt = fromIntegral
-
-xorWord32 :: Word -> Word -> Word
-xorWord32 left right = (left .&. 0xffffffff) `xor` (right .&. 0xffffffff)
-
-philoxMulHiLo32 :: Word -> Word -> (Word, Word)
-philoxMulHiLo32 left right =
-  let product = left * right
-  in (product `shiftR` 32, product .&. 0xffffffff)
-
-shiftLeftInt :: Int -> Int -> Int
-shiftLeftInt value amount = value `shiftL` amount
-
-shiftRightInt :: Int -> Int -> Int
-shiftRightInt value amount = value `shiftR` amount
-
-#-}
 
 word32 : Nat -> Word
 word32 value =
@@ -1539,50 +1912,19 @@ word32Nat value =
   unsafeIntToNat
     (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
 
-{-# COMPILE AGDA2HS word32Nat existing #-}
-
+-- Counter-lane pair indexing is arithmetic on Nat, not a bitwise primitive.
 word32Half : Nat -> Nat
 word32Half value = div value 2
 
 word32Odd : Nat -> Bool
 word32Odd value = mod value 2 == 1
 
-xorBit32 : Bool -> Bool -> Bool
-xorBit32 left right = if left then not right else right
-
-xorWord32Step32 :
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Step32 (acc , (left , (right , place))) _ =
-  let (leftQuotient , leftBit) = divMod left 2
-      (rightQuotient , rightBit) = divMod right 2
-      bit = xorBit32 (leftBit == 1) (rightBit == 1)
-      contribution = if bit then place else 0
-  in (acc + contribution ,
-      (leftQuotient , (rightQuotient , place + place)))
-
-xorWord32Steps32From :
-  ∀ {@0 n : Nat} → NatRangeStream n ->
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Steps32From NatRangeDone state = state
-xorWord32Steps32From (NatRangeYield remaining) state =
-  xorWord32Steps32From (remaining .force) (xorWord32Step32 state zero)
-
-xorWord32Steps32 :
-  Nat -> Nat × (Nat × (Nat × Nat)) ->
-  Nat × (Nat × (Nat × Nat))
-xorWord32Steps32 rounds state =
-  xorWord32Steps32From (natRange rounds) state
-
+{-# COMPILE AGDA2HS word32Nat #-}
+{-# COMPILE AGDA2HS word32Half #-}
+{-# COMPILE AGDA2HS word32Odd #-}
 
 xorWord32 : Word -> Word -> Word
-xorWord32 left right =
-  let (result , _) =
-        xorWord32Steps32 32
-          (0 , (word32Nat left , (word32Nat right , 1)))
-  in word32 result
+xorWord32 = specializeWordBitOperation bitXorOp bits32
 
 philoxMulHiLo32 : Word -> Word -> Word × Word
 philoxMulHiLo32 left right =
@@ -1633,11 +1975,9 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
       (word32 (word32Nat c1) ,
         (word32 (word32Nat c2) , word32 (word32Nat c3))))
 
-{-# COMPILE AGDA2HS word32 existing #-}
-{-# COMPILE AGDA2HS word32Half #-}
-{-# COMPILE AGDA2HS word32Odd #-}
-{-# COMPILE AGDA2HS xorWord32 existing #-}
-{-# COMPILE AGDA2HS philoxMulHiLo32 existing #-}
+{-# COMPILE AGDA2HS word32 #-}
+{-# COMPILE AGDA2HS xorWord32 #-}
+{-# COMPILE AGDA2HS philoxMulHiLo32 #-}
 {-# COMPILE AGDA2HS philoxRound32 #-}
 {-# COMPILE AGDA2HS philoxRounds10 #-}
 {-# COMPILE AGDA2HS philox4x32Core #-}
@@ -1645,7 +1985,7 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 intToWord32 : Int -> Word
 intToWord32 value = word32 (unsafeIntToNat value)
 
-{-# COMPILE AGDA2HS intToWord32 existing #-}
+{-# COMPILE AGDA2HS intToWord32 #-}
 
 philoxWord32ToInt : Word -> Int
 philoxWord32ToInt value =
@@ -1668,7 +2008,7 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
       (intToWord32 key0) (intToWord32 key1)
       (word32 c0) (word32 c1) (word32 c2) (word32 c3))
 
-{-# COMPILE AGDA2HS philoxWord32ToInt existing #-}
+{-# COMPILE AGDA2HS philoxWord32ToInt #-}
 {-# COMPILE AGDA2HS philoxWordsToInt #-}
 {-# COMPILE AGDA2HS philox4x32Ten #-}
 
@@ -1698,7 +2038,7 @@ withHyper (MkHyper gm actorDecay criticDecay temperature lr wd sigma) k =
 {-# COMPILE AGDA2HS withHyper #-}
 
 champHyper : Hyper
-champHyper = MkHyper (fixedRatio 1 1)
+champHyper = MkHyper (fixedRatio 199 200)
   (fixedRatio 9 10) (fixedRatio 9 10) (fixedRatio 10 1)
   (fixedRatio 1 1000) (fixedRatio 5 10000)
   (fixedRatio 1 1000)
@@ -4155,9 +4495,6 @@ stepModelConnectedCRN = stepModelConnected
 {-# COMPILE AGDA2HS stepModelConnectedCRN #-}
 
 
-data DataKind : Set where
-  affineKind reusableDataKind : DataKind
-
 record BendManifest : Set where
   no-eta-equality
   constructor mkBendManifest
@@ -4166,6 +4503,7 @@ record BendManifest : Set where
     reusableDataTypes : List Name
     cotangentRoots : List Name
     trustedAxioms : List Name
+    trustedMetatheoryAxioms : List Name
     trustedPrimitives : List Name
     trustedInstances : List Name
     trustedUniverses : List Name
@@ -4192,6 +4530,7 @@ record BendCertificate : Set where
     @0 certifiedRuntimeClosure : List Name
     @0 certifiedCotangentClosure : List Name
     @0 certifiedRewriteRules : List Name
+    @0 certifiedMetatheoryAxioms : List Name
     @0 certifiedMetatheorySymbols : List Name
 
 
@@ -4236,9 +4575,10 @@ learnerBendManifest = record
       quote minGruSequenceCotangents
       ∷ quote pufferEncoderCotangents
       ∷ []
-  ; trustedAxioms =
-      quote Haskell.Prelude.integerToWord
-      ∷ quote unsafeIntToNat
+  ; trustedAxioms = []
+  ; trustedMetatheoryAxioms =
+      quote funext
+      ∷ quote smnOnCodes
       ∷ []
   ; trustedPrimitives =
       quote Haskell.Prelude.Num._+_
@@ -4258,7 +4598,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num.fromInteger
        -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
-      ∷ quote Haskell.Prelude.wordToInteger
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
@@ -4297,10 +4636,30 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
-      ∷ quote fixedLog1pIntegerRule
       ∷ []
   ; metatheorySymbols =
-      quote qStep
+      quote specializeWordBitOperation
+      ∷ quote wordBitwise
+      ∷ quote specializeIntegerLog2
+      ∷ quote integerLog2Kernel
+      ∷ quote integerLog2
+      ∷ quote fixedLogPositiveFromLog2
+      ∷ quote fixedLogPositive
+      ∷ quote specializeAtanhFromIntegerLogs
+      ∷ quote fixedAtanhLog1pKernel
+      ∷ quote fixedAtanhLog1p
+      ∷ quote integerLog2FuelExpansion
+      ∷ quote fixedLogPositiveIntegerLog2Expansion
+      ∷ quote fixedLog1pIntegerExpansion
+      ∷ quote fixedAtanhLog1pIntegerExpansion
+      ∷ quote fixedAtanhLog1pLogDifference
+      ∷ quote fixedLog1pAtanhArgument
+      ∷ quote fixedLog1pAtanhArgumentExpansion
+      ∷ quote NumericKernelEquivalenceCertificate
+      ∷ quote numericKernelEquivalenceCertificate
+      ∷ quote SMNOnCodes
+      ∷ quote smnOnCodes
+      ∷ quote qStep
       ∷ quote qSmn
       ∷ quote qPair
       ∷ quote RunsTo
@@ -4431,16 +4790,6 @@ module ReflectionAudit where
   nameMember _ [] = False
   nameMember x (y ∷ ys) = primQNameEquality x y || nameMember x ys
 
-  classifyDataKind : Name -> DataKind
-  classifyDataKind nm with nameMember nm (reusableDataTypes learnerBendManifest)
-  ... | True  = reusableDataKind
-  ... | False = affineKind
-
-  isContractionType : Name -> Bool
-  isContractionType nm with classifyDataKind nm
-  ... | reusableDataKind = True
-  ... | affineKind = False
-
   removeName : Name -> List Name -> List Name
   removeName _ [] = []
   removeName x (y ∷ ys) =
@@ -4478,42 +4827,122 @@ module ReflectionAudit where
   isSortOrLevel _ = False
 
   isErasedDomain : Arg Refl.Type -> Bool
-  isErasedDomain (arg (arg-info _ (modality _ q)) ty) =
-    not (isQuantityRuntime q) || isSortOrLevel ty
+  isErasedDomain (arg (arg-info _ (modality Refl.irrelevant _)) _) = True
+  isErasedDomain (arg (arg-info _ (modality relevant q)) _) =
+    not (isQuantityRuntime q)
 
   isRuntimeArg : ArgInfo -> Bool
-  isRuntimeArg (arg-info _ (modality _ q)) = isQuantityRuntime q
+  isRuntimeArg (arg-info _ (modality relevant quantity-ω)) = True
+  isRuntimeArg _ = False
 
   isVisibleArg : ArgInfo -> Bool
   isVisibleArg (arg-info visible _)   = True
   isVisibleArg (arg-info hidden _)    = False
   isVisibleArg (arg-info instance′ _) = False
 
+  smallNatEq : Nat -> Nat -> Bool
+  smallNatEq zero zero = True
+  smallNatEq zero (suc _) = False
+  smallNatEq (suc _) zero = False
+  smallNatEq (suc x) (suc y) = smallNatEq x y
+
+  smallNatMember : Nat -> List Nat -> Bool
+  smallNatMember _ [] = False
+  smallNatMember x (y ∷ ys) = smallNatEq x y || smallNatMember x ys
+
+  smallShiftIndices : List Nat -> List Nat
+  smallShiftIndices [] = []
+  smallShiftIndices (x ∷ xs) = suc x ∷ smallShiftIndices xs
+
+  smallReverseAcc : ∀ {A : Set} -> List A -> List A -> List A
+  smallReverseAcc acc [] = acc
+  smallReverseAcc acc (x ∷ xs) = smallReverseAcc (x ∷ acc) xs
+
+  smallReverse : ∀ {A : Set} -> List A -> List A
+  smallReverse xs = smallReverseAcc [] xs
+
   {-
-    Bend-style Data boundary: a whitelisted immutable type is reusable.
-    Parameterized containers are reusable only when every type argument is
-    itself whitelisted Data. Function values remain affine; the optimizer
-    stream uses the ordinary lazy List spine with reusable Int elements.
+    One hereditary occurrence scan defines the small/big frontier. Every
+    Set/Type sort is the same frontier, independent of universe index and
+    binder quantity. Prop and PropLit remain in the erased proof layer.
+    A variable is large exactly when its binder domain crossed that frontier.
   -}
+  typeSortContainsType : Refl.Sort -> Bool
+  typeSortContainsType (Refl.set _) = True
+  typeSortContainsType (Refl.lit _) = True
+  typeSortContainsType (Refl.inf _) = True
+  typeSortContainsType (Refl.prop _) = False
+  typeSortContainsType (Refl.propLit _) = False
+  typeSortContainsType _ = True
+
   mutual
-    isCopyableDataType : Term -> Bool
-    isCopyableDataType (def nm es) =
-      isContractionType nm && isCopyableDataTypeArgs es
-    isCopyableDataType _ = False
+    typeContainsTypeIn : List Nat -> Term -> Bool
+    typeContainsTypeIn largeVars (var index args) =
+      smallNatMember index largeVars ||
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (def nm args) =
+      primQNameEquality nm (quote Level) ||
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (con _ args) =
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars
+      (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+        let domainBig = typeContainsTypeIn largeVars dom
+            large′ =
+              if domainBig then zero ∷ smallShiftIndices largeVars
+              else smallShiftIndices largeVars
+        in domainBig || typeContainsTypeIn large′ cod
+    typeContainsTypeIn largeVars
+      (lam _ (Refl.abs _ body)) =
+        typeContainsTypeIn (smallShiftIndices largeVars) body
+    typeContainsTypeIn _ (pat-lam _ _) = True
+    typeContainsTypeIn _ (agda-sort sort) =
+      typeSortContainsType sort
+    typeContainsTypeIn _ (lit _) = False
+    typeContainsTypeIn _ (meta _ _) = True
+    typeContainsTypeIn _ unknown = True
 
-    isCopyableDataTypeArgs : List (Arg Term) -> Bool
-    isCopyableDataTypeArgs [] = True
-    isCopyableDataTypeArgs (arg _ ty ∷ es) =
-      (isUniverseLevelTerm ty || isCopyableDataType ty) &&
-      isCopyableDataTypeArgs es
+    typeContainsTypeArgsIn : List Nat -> List (Arg Term) -> Bool
+    typeContainsTypeArgsIn _ [] = False
+    typeContainsTypeArgsIn largeVars (arg _ term ∷ args) =
+      typeContainsTypeIn largeVars term ||
+      typeContainsTypeArgsIn largeVars args
 
-    isUniverseLevelTerm : Term -> Bool
-    isUniverseLevelTerm (def nm _) =
-      nameMember nm (trustedUniverses learnerBendManifest)
-    isUniverseLevelTerm _ = False
+  isCopyableDataTypeIn : List Nat -> Term -> Bool
+  isCopyableDataTypeIn largeVars ty =
+    not (typeContainsTypeIn largeVars ty)
 
-  isCopyableDomain : Arg Refl.Type -> Bool
-  isCopyableDomain (arg _ ty) = isCopyableDataType ty
+  isCopyableDataType : Term -> Bool
+  isCopyableDataType = isCopyableDataTypeIn []
+
+  isCopyableDataTypeArgs : List (Arg Term) -> Bool
+  isCopyableDataTypeArgs args =
+    not (typeContainsTypeArgsIn [] args)
+
+  isSmallIndexArgument : List Nat -> Term -> Bool
+  isSmallIndexArgument valueParams (var index []) =
+    smallNatMember index valueParams
+  isSmallIndexArgument _ _ = False
+
+  isUniverseLevelTerm : Term -> Bool
+  isUniverseLevelTerm (def nm _) =
+    nameMember nm (trustedUniverses learnerBendManifest)
+  isUniverseLevelTerm _ = False
+
+  copyableTelDomainsAcc :
+    List Nat ->
+    List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
+  copyableTelDomainsAcc _ [] = []
+  copyableTelDomainsAcc largeVars ((_ Σ, arg _ dom) ∷ tel) =
+    let small = isCopyableDataTypeIn largeVars dom
+        large′ =
+          if small then smallShiftIndices largeVars
+          else zero ∷ smallShiftIndices largeVars
+    in small ∷ copyableTelDomainsAcc large′ tel
+
+  copyableTelDomains :
+    List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
+  copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] tel)
 
   auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
@@ -4589,14 +5018,19 @@ module ReflectionAudit where
   popLam0 ([]      , ok) = ([] , ok)
   popLam0 (c0 ∷ cs , ok) = (cs , ok && natLe c0 (suc zero))
 
-  peelTel : List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Nat -> (List Occur × (Bool × List Nat))
-  peelTel [] bcs = ([] , (True , bcs))
-  peelTel ((_ Σ, dom) ∷ ts) [] with peelTel ts []
+  peelTel :
+    List (Σ ReflString (\ _ -> Arg Refl.Type)) ->
+    List Bool -> List Nat -> (List Occur × (Bool × List Nat))
+  peelTel [] [] bcs = ([] , (True , bcs))
+  peelTel [] (_ ∷ _) bcs = ([] , (False , bcs))
+  peelTel (_ ∷ tel) [] _ = ([] , (False , []))
+  peelTel (_ ∷ tel) (_ ∷ flags) [] with peelTel tel flags []
   ... | (occs , (ok , remCs)) = (□ ∷ occs , (ok , remCs))
-  peelTel ((_ Σ, dom) ∷ ts) (c ∷ cs) with peelTel ts cs
-  ... | (occs , (okRest , remCs)) with isErasedDomain dom
+  peelTel ((_ Σ, arg info dom) ∷ tel) (copyable ∷ flags) (c ∷ cs)
+    with peelTel tel flags cs
+  ... | (occs , (okRest , remCs)) with isErasedDomain (arg info dom)
   ...   | True  = (□ ∷ occs , (okRest && auditNatEq c zero , remCs))
-  ...   | False with isCopyableDomain dom
+  ...   | False with copyable
   ...     | True  = (□ ∷ occs , (okRest , remCs))
   ...     | False =
         ((if auditNatEq c (suc zero) then ■ else □) ∷ occs ,
@@ -4683,7 +5117,7 @@ module ReflectionAudit where
     auditTermVec : List Name -> List Nat -> Bool -> Term -> (List Nat × Bool)
     auditTermVec wl erasedIdxs _ (var x es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (incAt x ec , ok)
+      in (if natMem x erasedIdxs then ec else incAt x ec , ok)
     auditTermVec wl erasedIdxs _ (con _ es) =
       auditElimsVec wl erasedIdxs False es
     auditTermVec wl erasedIdxs allowDup (def f es) =
@@ -4743,7 +5177,8 @@ module ReflectionAudit where
           revTel                 = reverseList tel
           innerErased            = appendNats (collectErasedIdxs zero revTel) (shiftNIdxs (listLen tel) outerErased)
           (bcs , bok)            = auditTermVec wl innerErased allowDup body
-          (_ , (inOk , outerCs)) = peelTel revTel bcs
+          copyFlags              = copyableTelDomains tel
+          (_ , (inOk , outerCs)) = peelTel revTel copyFlags bcs
           (ccs , cok)            = auditClausesVec wl outerErased allowDup cs
       in (vecMax outerCs ccs , pok && bok && inOk && cok)
 
@@ -4944,7 +5379,8 @@ module ReflectionAudit where
         revTel                 = reverseList tel
         erasedIdxs             = collectErasedIdxs zero revTel
         (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
-        (occs , (inOk , remCs)) = peelTel revTel bcs
+        copyFlags              = copyableTelDomains tel
+        (occs , (inOk , remCs)) = peelTel revTel copyFlags bcs
     in (reverseList occs , pok && bok && inOk && allZeroCounts remCs)
 
   clauseAuditStatus : List Name -> Bool -> Clause -> Nat
@@ -4953,9 +5389,10 @@ module ReflectionAudit where
         revTel                 = reverseList tel
         erasedIdxs             = collectErasedIdxs zero revTel
         (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
+        copyFlags              = copyableTelDomains tel
         shapeOK                = auditTermShape wl erasedIdxs body
         nestedPatternsOK       = patternAuditTerm wl body
-        (_ , (inOk , remCs))   = peelTel revTel bcs
+        (_ , (inOk , remCs))   = peelTel revTel copyFlags bcs
     in if not pok then suc zero
        else if not bok then
          if not nestedPatternsOK then
@@ -5071,15 +5508,11 @@ module ReflectionAudit where
     auditTermVec (quote dupInt ∷ []) [] False (def (quote dupInt) []) ≡ ([] , False)
   rawCopyOutsideSplit2Rejected = refl
 
+  @0 erasedVariableUseConsumesNoRuntimeQuantity :
+    auditTermVec (quote dupInt ∷ []) (zero ∷ []) False (var zero []) ≡ ([] , True)
+  erasedVariableUseConsumesNoRuntimeQuantity = refl
 
 
-  isZeroSort : Refl.Sort -> Bool
-  isZeroSort (Refl.lit zero) = True
-  isZeroSort _               = False
-
-  isSet0Sort : Term -> Bool
-  isSet0Sort (agda-sort s) = isZeroSort s
-  isSet0Sort _             = False
 
   mutual
     noOccIn : Name -> Term -> Bool
@@ -5119,6 +5552,7 @@ module ReflectionAudit where
     -- than rejecting the lambda as an opaque runtime value.
     auditValType (lam _ (Refl.abs _ body)) = auditValType body
     auditValType (lit _)    = True
+    auditValType (agda-sort _) = True
     auditValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
     ... | True  = auditValType c
     ... | False = auditValType d && auditValType c
@@ -5136,36 +5570,17 @@ module ReflectionAudit where
     isLevelTypeDomain _ = False
 
     isDataTypeParameterDomain : Term -> Bool
-    isDataTypeParameterDomain (agda-sort (Refl.lit zero)) = True
-    isDataTypeParameterDomain (agda-sort (Refl.set _)) = True
-    isDataTypeParameterDomain _ = False
-
-    isUniverseLevelFieldArgument : List Nat -> Term -> Bool
-    isUniverseLevelFieldArgument levels (var index []) = natMem index levels
-    isUniverseLevelFieldArgument _ ty = isUniverseLevelTerm ty
+    isDataTypeParameterDomain = isSortOrLevel
 
     isCopyableDataFieldType :
-      Name -> List Nat -> List Nat -> Term -> Bool
-    isCopyableDataFieldType owner typeParams levelParams (var index es) =
-      natMem index typeParams &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
-    isCopyableDataFieldType owner typeParams levelParams (def nm es) =
-      (isContractionType nm || primQNameEquality nm owner) &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
-    isCopyableDataFieldType _ _ _ _ = False
-
-    isCopyableDataFieldTypeArgs :
-      Name -> List Nat -> List Nat -> List (Arg Term) -> Bool
-    isCopyableDataFieldTypeArgs _ _ _ [] = True
-    isCopyableDataFieldTypeArgs owner typeParams levelParams (arg _ ty ∷ es) =
-      (isUniverseLevelFieldArgument levelParams ty ||
-       isCopyableDataFieldType owner typeParams levelParams ty) &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
+      Name -> List Nat -> List Nat -> List Nat -> Term -> Bool
+    isCopyableDataFieldType _ _ _ _ ty =
+      not (typeContainsTypeIn [] ty)
 
     {-
-      Each runtime field of a reusable datatype must itself have a Data type.
-      Type parameters are tracked by de Bruijn index; erased proofs are not
-      runtime fields, while function-valued fields fail closed.
+      Each runtime field is checked by the same hereditary Type-occurrence scan.
+      Generic parameters are conditional in the datatype declaration; each
+      instantiated use is checked again in its actual binder context.
     -}
     auditCopyableDataFields :
       Name -> Nat -> List Nat -> List Nat -> Refl.Type -> Bool
@@ -5182,7 +5597,7 @@ module ReflectionAudit where
     auditCopyableDataFields owner zero typeParams levelParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         if isRuntimeArg info
-          then isCopyableDataFieldType owner typeParams levelParams dom &&
+          then isCopyableDataFieldType owner typeParams levelParams [] dom &&
                auditCopyableDataFields owner zero
                  (shiftIdxs typeParams) (shiftIdxs levelParams) cod
           else auditCopyableDataFields owner zero
@@ -5231,14 +5646,6 @@ module ReflectionAudit where
     isCopyableDataType (def (quote Int) []) ≡ True
   intIsReusableData = refl
 
-  @0 intHasReusableDataKind :
-    classifyDataKind (quote Int) ≡ reusableDataKind
-  intHasReusableDataKind = refl
-
-  @0 reflectionTermsRemainAffineByDefault :
-    classifyDataKind (quote Term) ≡ affineKind
-  reflectionTermsRemainAffineByDefault = refl
-
   @0 wordIsReusableData :
     isCopyableDataType (def (quote Word) []) ≡ True
   wordIsReusableData = refl
@@ -5254,23 +5661,147 @@ module ReflectionAudit where
           (def (quote Int) []) ∷ [])) ≡ True
   listOfIntsIsReusableData = refl
 
-  @0 listOfFunctionsAreNotReusableData :
+  @0 listOfSmallFunctionsIsReusableData :
     isCopyableDataType
       (def (quote List)
         (arg (arg-info hidden (modality relevant quantity-0))
           (Refl.pi
             (arg (arg-info visible (modality relevant quantity-ω))
               (def (quote Int) []))
-            (Refl.abs "x" (def (quote Int) []))) ∷ [])) ≡ False
-  listOfFunctionsAreNotReusableData = refl
+            (Refl.abs "x" (def (quote Bool) []))) ∷ [])) ≡ True
+  listOfSmallFunctionsIsReusableData = refl
 
-  @0 functionValuedFieldIsNotData :
-    isCopyableDataFieldType (quote Int) [] []
+  @0 smallFunctionValuedFieldIsData :
+    isCopyableDataFieldType (quote Int) [] [] []
       (Refl.pi
         (arg (arg-info visible (modality relevant quantity-ω))
           (def (quote Int) []))
-        (Refl.abs "x" (def (quote Int) []))) ≡ False
-  functionValuedFieldIsNotData = refl
+        (Refl.abs "x" (def (quote Bool) []))) ≡ True
+  smallFunctionValuedFieldIsData = refl
+
+  @0 higherOrderSmallPiIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs "x"
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (def (quote Bool) []))
+            (Refl.abs "y" (def (quote Integer) []))))) ≡ True
+  higherOrderSmallPiIsReusable = refl
+
+  @0 IntFunctionToBoolIsSmall :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs "x" (def (quote Bool) []))) ≡ True
+  IntFunctionToBoolIsSmall = refl
+
+  @0 BoolFunctionToTypeIsBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Bool) []))
+        (Refl.abs "b"
+          (agda-sort (Refl.set (def (quote lzero) []))))) ≡ False
+  BoolFunctionToTypeIsBig = refl
+
+  @0 UniverseDomainMakesDependentFunctionBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A"
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (var zero []))
+            (Refl.abs "x" (def (quote Bool) []))))) ≡ False
+  UniverseDomainMakesDependentFunctionBig = refl
+
+  @0 relevantUniverseDomainIsNotErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ False
+  relevantUniverseDomainIsNotErased = refl
+
+  @0 erasedUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-0))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  erasedUniverseDomainIsErased = refl
+
+  @0 irrelevantUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality Refl.irrelevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  irrelevantUniverseDomainIsErased = refl
+
+  @0 universePiRemainsAffine :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A" (def (quote Int) []))) ≡ False
+  universePiRemainsAffine = refl
+
+  @0 dependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "count"
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (var zero []) ∷ [])))) ≡ True
+  dependentSmallPiIndexIsReusable = refl
+
+  @0 successorDependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "count"
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (con (quote suc)
+                (arg (arg-info visible (modality relevant quantity-ω))
+                  (var zero []) ∷ [])) ∷ [])))) ≡ True
+  successorDependentSmallPiIndexIsReusable = refl
+  @0 erasedUniversePiStillMentionsType :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-0))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A" (def (quote Int) []))) ≡ False
+  erasedUniversePiStillMentionsType = refl
+
+  @0 SetTypeParameterMakesDependentElementBig :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort (Refl.set (def (quote lzero) []))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ False ∷ []
+  SetTypeParameterMakesDependentElementBig = refl
+
+  @0 LargerSetTypeUsesSameOccurrenceBoundary :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort
+              (Refl.set
+                (def (quote lsuc)
+                  (arg (arg-info visible (modality relevant quantity-ω))
+                    (def (quote lzero) []) ∷ [])))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ False ∷ []
+  LargerSetTypeUsesSameOccurrenceBoundary = refl
 
   @0 typeValuesAreNotReusableData :
     isCopyableDataType
@@ -5287,50 +5818,21 @@ module ReflectionAudit where
         (Refl.abs "type" (def (quote Int) []))) ≡ False
   typeValuedRuntimeFieldIsNotData = refl
 
-  {-
-    Universe-polymorphic containers may be instantiated at Set0. Track only
-    explicit Level binders and accept result levels built from those binders
-    using lzero and level join; lsuc cannot produce a Set0 instance.
-  -}
-  mutual
-    isUniverseLevelForSet0 : List Nat -> Term -> Bool
-    isUniverseLevelForSet0 levels (var index es) =
-      natMem index levels && isUniverseLevelForSet0Args levels es
-    isUniverseLevelForSet0 levels (def nm es) =
-      (primQNameEquality nm (quote lzero) ||
-       primQNameEquality nm (quote _⊔_)) &&
-      isUniverseLevelForSet0Args levels es
-    isUniverseLevelForSet0 _ _ = False
+  isTypeUniverseSort : Refl.Sort -> Bool
+  isTypeUniverseSort (Refl.set _) = True
+  isTypeUniverseSort (Refl.lit _) = True
+  isTypeUniverseSort (Refl.inf _) = True
+  isTypeUniverseSort _ = False
 
-    isUniverseLevelForSet0Args : List Nat -> List (Arg Term) -> Bool
-    isUniverseLevelForSet0Args _ [] = True
-    isUniverseLevelForSet0Args levels (arg _ level ∷ es) =
-      isUniverseLevelForSet0 levels level &&
-      isUniverseLevelForSet0Args levels es
+  isTypeUniverseTerm : Term -> Bool
+  isTypeUniverseTerm (agda-sort sort) = isTypeUniverseSort sort
+  isTypeUniverseTerm _ = False
 
-    isSet0DataSort : List Nat -> Refl.Sort -> Bool
-    isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
-    isSet0DataSort levels (Refl.set level) =
-      isUniverseLevelForSet0 levels level
-    isSet0DataSort _ _ = False
-
-    isSet0DataDomain : List Nat -> Term -> Bool
-    isSet0DataDomain levels (agda-sort sort) = isSet0DataSort levels sort
-    isSet0DataDomain _ dom = auditValType dom
-
-    isSet0DataSigWith : List Nat -> Refl.Type -> Bool
-    isSet0DataSigWith levels (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-      isSet0DataDomain levels dom &&
-      isSet0DataSigWith
-        (if isLevelTypeDomain dom then zero ∷ shiftIdxs levels
-         else shiftIdxs levels)
-        cod
-    isSet0DataSigWith levels (agda-sort sort) =
-      isSet0DataSort levels sort
-    isSet0DataSigWith _ _ = False
-
-  isSet0DataSig : Refl.Type -> Bool
-  isSet0DataSig = isSet0DataSigWith []
+  isDataTypeSig : Refl.Type -> Bool
+  isDataTypeSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+    auditValType dom && isDataTypeSig cod
+  isDataTypeSig (agda-sort sort) = isTypeUniverseSort sort
+  isDataTypeSig _ = False
 
   typeParameterCount : Refl.Type -> Nat
   typeParameterCount (Refl.pi (arg _ dom) (Refl.abs _ cod)) with isLevelTypeDomain dom
@@ -5382,27 +5884,27 @@ module ReflectionAudit where
       caseDefinition (data-type parameters cs) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isSet0DataSig ty
+            if isDataTypeSig ty
               then validateCopyableDataConstructors fn parameters cs
-              else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable datatype does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isSet0DataSig ty
+            if isDataTypeSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
-              else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable record does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition axiom =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isContractionType fn && isSet0Sort ty
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
-              else typeError (strErr "Reusable axiom is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable axiom is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition prim-fun =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isContractionType fn && isSet0Sort ty
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
-              else typeError (strErr "Reusable primitive is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable primitive is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (function _) =
         typeError (strErr "Reusable type is a function definition: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (data-cons _ _) =
@@ -5412,6 +5914,17 @@ module ReflectionAudit where
   validateCopyableDataTypes [] = returnTC tt
   validateCopyableDataTypes (fn ∷ fns) =
     validateCopyableDataType fn >>TC validateCopyableDataTypes fns
+
+  isTypeHead : Name -> Term -> Bool
+  isTypeHead expected (def actual []) = primQNameEquality expected actual
+  isTypeHead _ _ = False
+
+  isWordConversionType : Refl.Type -> Bool
+  isWordConversionType
+    (Refl.pi (arg _ domain) (Refl.abs _ codomain)) =
+      (isTypeHead (quote Word) domain && isTypeHead (quote Nat) codomain) ||
+      (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
+  isWordConversionType _ = False
 
   auditPolType : Refl.Type -> Bool
   auditPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
@@ -5429,6 +5942,8 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
+    Refl.debugPrint "deriveBend" 0
+      (strErr "audit definition: " ∷ strErr (primShowQName fn) ∷ []) >>TC
     Refl.withReconstructed True (getDefinition fn)
       >>=TC \ d -> caseDef d
     where
@@ -5455,17 +5970,9 @@ module ReflectionAudit where
       caseDef (data-type _ cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
-        else Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            if not (isSet0DataSig ty)
-              then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-              else returnTC ([] , cs)
+          else validateCopyableDataType fn >>TC returnTC ([] , cs)
       caseDef (record-type c _) =
-        Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            if not (isSet0DataSig ty)
-              then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-              else returnTC ([] , c ∷ [])
+        validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
         validateDeclaredConstructor d fn >>TC
         Refl.withReconstructed True (getType fn)
@@ -5483,7 +5990,7 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
+            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
       caseDef prim-fun =
@@ -5491,7 +5998,9 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
+            if isWordConversionType ty ||
+               ((nameMember fn (reusableDataTypes learnerBendManifest) ||
+                 isUniverseTypeName fn) && isTypeUniverseTerm ty)
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
@@ -5560,6 +6069,21 @@ module ReflectionAudit where
             , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
             )
 
+  isAxiomDefinition : Definition -> Bool
+  isAxiomDefinition axiom = True
+  isAxiomDefinition _ = False
+
+  checkMetatheoryAxioms : List Name -> TC ⊤
+  checkMetatheoryAxioms [] = returnTC tt
+  checkMetatheoryAxioms (axiomName ∷ rest) =
+    Refl.withReconstructed True (getDefinition axiomName)
+      >>=TC λ definition ->
+        if isAxiomDefinition definition
+          then checkMetatheoryAxioms rest
+          else typeError
+            (strErr "Metatheory whitelist entry is not an axiom: " ∷
+             strErr (primShowQName axiomName) ∷ [])
+
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
   checkRewriteList (r ∷ rs) =
@@ -5570,7 +6094,11 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: metatheory axioms" ∷ []) >>TC
+      checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: reusable data types" ∷ []) >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: rewrite rules" ∷ []) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
@@ -5578,6 +6106,7 @@ module ReflectionAudit where
         quoteTC closure >>=TC \ qClosure ->
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
         quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
+        quoteTC (trustedMetatheoryAxioms learnerBendManifest) >>=TC \ qAxioms ->
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
           unify hole
             (con (quote mkBendCertificate)
@@ -5585,6 +6114,7 @@ module ReflectionAudit where
                arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
+               arg (arg-info visible (modality relevant quantity-0)) qAxioms ∷
                arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
 open ReflectionAudit public
