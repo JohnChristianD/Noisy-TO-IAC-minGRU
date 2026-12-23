@@ -5411,18 +5411,6 @@ module ReflectionAudit where
     ...   | (occurrences , (ok , refs)) =
       (lubOccsFlex occurrences tailOccurrences , (ok && tailOK , refs))
 
-  mutual
-    -- Successful pattern audits admit constructor, variable and literal
-    -- patterns only. Dot/projection patterns are rejected before a certificate
-    -- can be produced, so they carry no dependency edges in an accepted audit.
-    refsPatAcc : Refl.Pattern -> List Name -> List Name
-    refsPatAcc (Refl.con c ps) rest = c ∷ refsPatsAcc ps rest
-    refsPatAcc _ rest = rest
-
-    refsPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
-    refsPatsAcc [] rest = rest
-    refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
-
   @0 intCopyAdapterAccepted :
     auditCopyArgument (quote dupInt ∷ []) [] (def (quote dupInt) []) ≡ ([] , True)
   intCopyAdapterAccepted = refl
