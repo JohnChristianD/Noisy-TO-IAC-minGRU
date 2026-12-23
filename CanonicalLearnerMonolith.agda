@@ -5736,9 +5736,10 @@ module ReflectionAudit where
           typeParams levelParams valueParams es
 
     {-
-      Each runtime field of a reusable datatype must itself have a Data type.
-      Type parameters are tracked by de Bruijn index; erased proofs are not
-      runtime fields, while function-valued fields fail closed.
+      Each runtime field of a reusable datatype must itself have a small type.
+      Small Π fields are admitted when their domains and codomains stay small;
+      large universe domains remain affine. Type and data-index parameters are
+      tracked separately by de Bruijn index.
     -}
     auditCopyableDataFields :
       Name -> Nat -> List Nat -> List Nat -> Refl.Type -> Bool
