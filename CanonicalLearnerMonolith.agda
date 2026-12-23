@@ -4598,8 +4598,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num.fromInteger
        -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
-      ∷ quote Agda.Builtin.Word.primWord64ToNat
-      ∷ quote Agda.Builtin.Word.primWord64FromNat
+      ∷ quote Haskell.Prim.w2n
+      ∷ quote Haskell.Prim.n2w
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
