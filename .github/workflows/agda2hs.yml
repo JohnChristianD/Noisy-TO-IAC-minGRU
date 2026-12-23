@@ -68,7 +68,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Agda frontend + deriveBend (backend disabled) ==="
-            /usr/bin/time -v agda2hs --disable-backend --profile=internal -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
+            /usr/bin/time -v agda2hs --disable-backend --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
           ' check "$CHECK_DIR"
 
       - name: Generate Haskell with Agda2HS
