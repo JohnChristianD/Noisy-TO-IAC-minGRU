@@ -53,90 +53,6 @@ module PublicThunk = Haskell.Prim.Thunk
   SECTION I. SHARED FOUNDATIONS + METAPROGRAMMING
   ============================================================================
 -}
-natLeBool : Nat -> Nat -> Bool
-natLeBool left right = not (right < left)
-
--- PART 0. TYPE-TOPOLOGY DECIDABILITY OF NON-CONTINUITY
---
--- Target: TypeTopology.DecidabilityOfNonContinuity
--- Pinned upstream development:
--- https://martinescardo.github.io/TypeTopology/TypeTopology.DecidabilityOfNonContinuity.html
---
--- The result is (f : ℕ∞ → ℕ) → ¬ continuous f + ¬¬ continuous f.
--- Its upstream proof assumes function extensionality. Reuse the imported
--- Agda.Builtin.Erased.Funext postulate enabled by --erased-funext.
--- The erased theorem declaration below records that external result; it is
--- not a claim that the full TypeTopology proof has been reproduced locally.
-
-data DNCFalsehood : Set where
-
-DNCNot : Set -> Set
-DNCNot P = P -> DNCFalsehood
-
--- Decidable order on Nat, used only by the erased Cantor representation.
-dncNatLeBool : Nat -> Nat -> Bool
-dncNatLeBool zero _ = True
-dncNatLeBool (suc _) zero = False
-dncNatLeBool (suc m) (suc n) = dncNatLeBool m n
-
-@0 dncFiniteNatMonotone :
-  (bound index : Nat) ->
-  dncNatLeBool (suc index) bound ≡ True ->
-  dncNatLeBool index bound ≡ True
-dncFiniteNatMonotone bound zero _ = refl
-dncFiniteNatMonotone zero (suc index) ()
-dncFiniteNatMonotone (suc bound) (suc index) p =
-  dncFiniteNatMonotone bound index p
-
-record CantorNatInfinity : Set where
-  no-eta-equality
-  constructor MkCantorNatInfinity
-  field
-    coNatBits : Nat -> Bool
-    @0 coNatMonotone :
-      (n : Nat) -> coNatBits (suc n) ≡ True -> coNatBits n ≡ True
-
-open CantorNatInfinity public
-
-coNatInfinite : CantorNatInfinity
-coNatInfinite =
-  MkCantorNatInfinity (λ _ -> True) (λ _ _ -> refl)
-
-finiteCantorNat : Nat -> CantorNatInfinity
-finiteCantorNat n =
-  MkCantorNatInfinity
-    (λ k -> dncNatLeBool k n)
-    (dncFiniteNatMonotone n)
-
-CantorContinuousAtInfinity :
-  (CantorNatInfinity -> Nat) -> Set
-CantorContinuousAtInfinity f =
-  Σ Nat (λ bound ->
-    (n : Nat) ->
-    dncNatLeBool bound n ≡ True ->
-    f (finiteCantorNat n) ≡ f coNatInfinite)
-
-data DecidableNonContinuity (f : CantorNatInfinity -> Nat) : Set where
-  discontinuous :
-    DNCNot (CantorContinuousAtInfinity f) ->
-    DecidableNonContinuity f
-  notNotContinuous :
-    DNCNot (DNCNot (CantorContinuousAtInfinity f)) ->
-    DecidableNonContinuity f
-
-postulate
-  @0 typeTopologyDecidabilityOfNonContinuity :
-    (f : CantorNatInfinity -> Nat) ->
-    DecidableNonContinuity f
-
-@0 dncInterfaceSmoke :
-  (f : CantorNatInfinity -> Nat) ->
-  DecidableNonContinuity f
-dncInterfaceSmoke = typeTopologyDecidabilityOfNonContinuity
-
-
-
-
 {-# COMPILE AGDA2HS natLeBool #-}
 
 {-
@@ -1199,44 +1115,50 @@ module Metatheory where
       val : dom
       prf : pred val
 
-  data LeNat : Nat -> Nat -> Set where
-    zLe : ∀ {n} -> LeNat zero n
-    sLe : ∀ {m n} -> LeNat m n -> LeNat (suc m) (suc n)
-
   data StepRes : Set where
     halt    : Nat -> StepRes
     pending : StepRes
 
-  postulate
-    _↦_ : {i j : Level}{A : Set i}{B : Set j} → A → B → Set (i ⊔ j)
+  {-
+    The only code-level metatheory assumption: a partial evaluator on codes,
+    a pairing operation, and the s-m-n specialization equation. Its payload
+    is erased from the generated Haskell.
+  -}
+  record SMNOnCodes : Set where
+    no-eta-equality
+    constructor mkSMNOnCodes
+    field
+      codeStep : Nat -> Nat -> Nat -> StepRes
+      codeSMN : Nat -> Nat -> Nat
+      codePair : Nat -> Nat -> Nat
+      codeZero : ∀ e x -> codeStep e x zero ≡ pending
+      codeSMNRule :
+        ∀ e idx x fuel ->
+        codeStep (codeSMN e idx) x (suc fuel) ≡
+        codeStep e (codePair idx x) fuel
 
-  {-# BUILTIN REWRITE _↦_ #-}
-
   postulate
-    S : Set
-    F : Set → Set → Set
-    G : (Set → Set) → Set → Set → Set
-    rewF : (A : Set) → F A A ≡ S
-    rewG : (A : Set → Set) (X Y : Set) → G A X Y ≡ F (A X) (A Y)
-  {-# REWRITE rewF rewG #-}
+    smnOnCodes : SMNOnCodes
 
-  postulate
-    qStep : Nat -> Nat -> Nat -> StepRes
-    qSmn  : Nat -> Nat -> Nat
-    qPair : Nat -> Nat -> Nat
+  qStep : Nat -> Nat -> Nat -> StepRes
+  qStep = SMNOnCodes.codeStep smnOnCodes
+
+  qSmn : Nat -> Nat -> Nat
+  qSmn = SMNOnCodes.codeSMN smnOnCodes
+
+  qPair : Nat -> Nat -> Nat
+  qPair = SMNOnCodes.codePair smnOnCodes
 
   RunsTo : Nat -> Nat -> Nat -> Set
-  RunsTo e x v = Exists Nat (\ fuel -> qStep e x fuel ≡ halt v)
+  RunsTo e x v = Exists Nat (λ fuel → qStep e x fuel ≡ halt v)
 
-  postulate
-    @0 qStepStationary :
-      ∀ e x fuel₁ fuel₂ v ->
-      LeNat fuel₁ fuel₂ ->
-      qStep e x fuel₁ ≡ halt v ->
-      qStep e x fuel₂ ≡ halt v
+  qStepZero : ∀ e x -> qStep e x zero ≡ pending
+  qStepZero = SMNOnCodes.codeZero smnOnCodes
 
-    qStepZero    : ∀ e x -> qStep e x zero ↦ pending
-    qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
+  qStepSmnRule :
+    ∀ e idx x fuel ->
+    qStep (qSmn e idx) x (suc fuel) ≡ qStep e (qPair idx x) fuel
+  qStepSmnRule = SMNOnCodes.codeSMNRule smnOnCodes
 
   {-# REWRITE qStepZero qStepSmnRule #-}
 
@@ -1249,61 +1171,6 @@ module Metatheory where
 
   botElim : ∀ {@0 a : Set} -> Bot -> a
   botElim ()
-
-  {-
-    A concrete model for the explicitly encoded equational metatheory:
-    S, F and G are interpreted by the unit type; qStep is always pending;
-    the instantiated rewrite relation is equality. The DNC component reuses
-    the existing erased TypeTopology assumption. This is relative evidence
-    that these declarations are jointly satisfiable, not a consistency proof
-    for Agda itself or a replacement proof of the DNC theorem.
-  -}
-  record RewriteFragmentModel : Set₁ where
-    no-eta-equality
-    field
-      @0 modelDNC :
-        (f : CantorNatInfinity -> Nat) ->
-        DecidableNonContinuity f
-      @0 modelS : Set
-      @0 modelF : Set -> Set -> Set
-      @0 modelG : (Set -> Set) -> Set -> Set -> Set
-      @0 modelRewF : (A : Set) -> modelF A A ≡ modelS
-      @0 modelRewG :
-        (A : Set -> Set) (X Y : Set) ->
-        modelG A X Y ≡ modelF (A X) (A Y)
-      @0 modelRewriteRelation : {A : Set} -> A -> A -> Set
-      @0 modelQStep : Nat -> Nat -> Nat -> StepRes
-      @0 modelQSmn : Nat -> Nat -> Nat
-      @0 modelQPair : Nat -> Nat -> Nat
-      @0 modelQStepStationary :
-        ∀ e x fuel₁ fuel₂ v ->
-        LeNat fuel₁ fuel₂ ->
-        modelQStep e x fuel₁ ≡ halt v ->
-        modelQStep e x fuel₂ ≡ halt v
-      @0 modelQStepZero :
-        ∀ e x -> modelRewriteRelation (modelQStep e x zero) pending
-      @0 modelQStepSmnRule :
-        ∀ e idx x fuel ->
-        modelRewriteRelation
-          (modelQStep (modelQSmn e idx) x (suc fuel))
-          (modelQStep e (modelQPair idx x) fuel)
-  @0 rewriteFragmentModel : RewriteFragmentModel
-  rewriteFragmentModel = record
-    { modelDNC = typeTopologyDecidabilityOfNonContinuity
-    ; modelS = ⊤
-    ; modelF = λ _ _ -> ⊤
-    ; modelG = λ _ _ _ -> ⊤
-    ; modelRewF = λ _ -> refl
-    ; modelRewG = λ _ _ _ -> refl
-    ; modelRewriteRelation = _≡_
-    ; modelQStep = λ _ _ _ -> pending
-    ; modelQSmn = λ _ _ -> zero
-    ; modelQPair = λ _ _ -> zero
-    ; modelQStepStationary = λ _ _ _ _ _ _ ()
-    ; modelQStepZero = λ _ _ -> refl
-    ; modelQStepSmnRule = λ _ _ _ _ -> refl
-    }
-
   qStepSmn :
     ∀ e idx x v ->
     AffPair
@@ -1325,11 +1192,6 @@ module Metatheory where
     no-eta-equality
     constructor mkCanonicalLearnerSemantics
     field
-      @0 semanticsStationary :
-        ∀ e x fuel₁ fuel₂ v ->
-        LeNat fuel₁ fuel₂ ->
-        qStep e x fuel₁ ≡ halt v ->
-        qStep e x fuel₂ ≡ halt v
       semanticsSMN :
         ∀ e idx x v ->
         AffPair
@@ -2004,7 +1866,7 @@ open CanonicalLearnerSemantics public
 
 canonicalLearnerSemantics : CanonicalLearnerSemantics
 canonicalLearnerSemantics =
-  mkCanonicalLearnerSemantics qStepStationary qStepSmn
+  mkCanonicalLearnerSemantics qStepSmn
 
 
 @0 split2Spec :
@@ -4630,9 +4492,6 @@ stepModelConnectedCRN = stepModelConnected
 {-# COMPILE AGDA2HS stepModelConnectedCRN #-}
 
 
-data DataKind : Set where
-  affineKind reusableDataKind : DataKind
-
 record BendManifest : Set where
   no-eta-equality
   constructor mkBendManifest
@@ -4641,6 +4500,7 @@ record BendManifest : Set where
     reusableDataTypes : List Name
     cotangentRoots : List Name
     trustedAxioms : List Name
+    trustedMetatheoryAxioms : List Name
     trustedPrimitives : List Name
     trustedInstances : List Name
     trustedUniverses : List Name
@@ -4667,6 +4527,7 @@ record BendCertificate : Set where
     @0 certifiedRuntimeClosure : List Name
     @0 certifiedCotangentClosure : List Name
     @0 certifiedRewriteRules : List Name
+    @0 certifiedMetatheoryAxioms : List Name
     @0 certifiedMetatheorySymbols : List Name
 
 
@@ -4714,6 +4575,10 @@ learnerBendManifest = record
   ; trustedAxioms =
       quote Haskell.Prelude.integerToWord
       ∷ quote unsafeIntToNat
+      ∷ []
+  ; trustedMetatheoryAxioms =
+      quote funext
+      ∷ quote smnOnCodes
       ∷ []
   ; trustedPrimitives =
       quote Haskell.Prelude.Num._+_
@@ -4924,19 +4789,6 @@ module ReflectionAudit where
   nameMember _ [] = False
   nameMember x (y ∷ ys) = primQNameEquality x y || nameMember x ys
 
-  {- Syntactic candidate only; the reflected validator checks actual Set₀ fields. -}
-  classifyDataKind : Name -> DataKind
-  classifyDataKind nm with
-    primQNameEquality nm (quote Level) ||
-    nameMember nm (trustedUniverses learnerBendManifest)
-  ... | True  = affineKind
-  ... | False = reusableDataKind
-
-  isContractionType : Name -> Bool
-  isContractionType nm with classifyDataKind nm
-  ... | reusableDataKind = True
-  ... | affineKind = False
-
   removeName : Name -> List Name -> List Name
   removeName _ [] = []
   removeName x (y ∷ ys) =
@@ -5008,103 +4860,162 @@ module ReflectionAudit where
   smallReverse : ∀ {A : Set} -> List A -> List A
   smallReverse xs = smallReverseAcc [] xs
 
-  isUniverseTypeParameterDomain : Term -> Bool
-  isUniverseTypeParameterDomain = isSortOrLevel
-
-  isSet0UniverseLevel : Term -> Bool
-  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
-  isSet0UniverseLevel
-    (def nm (arg _ left ∷ arg _ right ∷ [])) =
-      primQNameEquality nm (quote _⊔_) &&
-      isSet0UniverseLevel left && isSet0UniverseLevel right
-  isSet0UniverseLevel _ = False
-
-  isSet0TypeParameterDomain : Term -> Bool
-  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
-    isSet0UniverseLevel level
-  isSet0TypeParameterDomain _ = False
-
   {-
-    Small Π values are set-valued when every computational domain and
-    codomain is small. Universe-valued domains remain large. The environments
-    distinguish small type parameters from small data indices.
+    One hereditary occurrence scan defines the small/big frontier. Every
+    Set/Type sort is the same frontier, independent of universe index and
+    binder quantity. Prop and PropLit remain in the erased proof layer.
   -}
+  typeSortContainsType : Refl.Sort -> Bool
+  typeSortContainsType (Refl.set _) = True
+  typeSortContainsType (Refl.lit _) = True
+  typeSortContainsType (Refl.inf _) = True
+  typeSortContainsType (Refl.prop _) = False
+  typeSortContainsType (Refl.propLit _) = False
+  typeSortContainsType _ = True
+
   mutual
-    isCopyableDataType : Term -> Bool
-    isCopyableDataType = isCopyableDataTypeIn [] []
+    typeContainsTypeIn : List Nat -> List Nat -> Term -> Bool
+    typeContainsTypeIn largeVars conditionalVars (var index args) =
+      smallNatMember index largeVars ||
+      (not (smallNatMember index conditionalVars) &&
+       typeContainsTypeArgsIn largeVars conditionalVars args)
+    typeContainsTypeIn largeVars conditionalVars (def _ args) =
+      typeContainsTypeArgsIn largeVars conditionalVars args
+    typeContainsTypeIn largeVars conditionalVars (con _ args) =
+      typeContainsTypeArgsIn largeVars conditionalVars args
+    typeContainsTypeIn largeVars conditionalVars
+      (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+        let domainBig = typeContainsTypeIn largeVars conditionalVars dom
+            large′ =
+              if domainBig then zero ∷ smallShiftIndices largeVars
+              else smallShiftIndices largeVars
+            conditional′ = smallShiftIndices conditionalVars
+        in domainBig || typeContainsTypeIn large′ conditional′ cod
+    typeContainsTypeIn largeVars conditionalVars
+      (lam _ (Refl.abs _ body)) =
+        typeContainsTypeIn
+          (smallShiftIndices largeVars)
+          (zero ∷ smallShiftIndices conditionalVars) body
+    typeContainsTypeIn largeVars conditionalVars (pat-lam clauses args) =
+      typeContainsTypeArgsIn largeVars conditionalVars args ||
+      typeContainsTypeClauses largeVars conditionalVars clauses
+    typeContainsTypeIn _ _ (agda-sort sort) =
+      typeSortContainsType sort
+    typeContainsTypeIn _ _ (lit _) = False
+    typeContainsTypeIn _ _ (meta _ _) = True
+    typeContainsTypeIn _ _ unknown = True
 
-    isCopyableDataTypeIn : List Nat -> List Nat -> Term -> Bool
-    isCopyableDataTypeIn typeParams valueParams (def nm es) =
-      isContractionType nm &&
-      isCopyableDataTypeArgsIn typeParams valueParams es
-    isCopyableDataTypeIn typeParams valueParams (var index es) =
-      smallNatMember index typeParams &&
-      isCopyableDataTypeArgsIn typeParams valueParams es
-    isCopyableDataTypeIn typeParams valueParams (con nm es) =
-      (primQNameEquality nm (quote zero) ||
-       primQNameEquality nm (quote suc)) &&
-      isCopyableDataTypeArgsIn typeParams valueParams es
-    isCopyableDataTypeIn _ _ (lit _) = True
-    isCopyableDataTypeIn typeParams valueParams
-      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
-        ( isCopyableDataTypeIn typeParams valueParams dom ||
-          isErasedDomain (arg info dom) ) &&
-        isCopyableDataTypeIn
-          (if isSet0TypeParameterDomain dom
-            then zero ∷ smallShiftIndices typeParams
-            else smallShiftIndices typeParams)
-          (if isCopyableDataTypeIn typeParams valueParams dom ||
-              (isErasedDomain (arg info dom) &&
-               not (isUniverseTypeParameterDomain dom))
-            then zero ∷ smallShiftIndices valueParams
-            else smallShiftIndices valueParams) cod
-    isCopyableDataTypeIn _ _ _ = False
-
-    isCopyableDataTypeArgs : List (Arg Term) -> Bool
-    isCopyableDataTypeArgs = isCopyableDataTypeArgsIn [] []
-
-    isCopyableDataTypeArgsIn :
+    typeContainsTypeArgsIn :
       List Nat -> List Nat -> List (Arg Term) -> Bool
-    isCopyableDataTypeArgsIn _ _ [] = True
-    isCopyableDataTypeArgsIn typeParams valueParams (arg _ ty ∷ es) =
-      ( isUniverseLevelTerm ty ||
-        isSmallIndexArgument valueParams ty ||
-        isCopyableDataTypeIn typeParams valueParams ty ) &&
-      isCopyableDataTypeArgsIn typeParams valueParams es
+    typeContainsTypeArgsIn _ _ [] = False
+    typeContainsTypeArgsIn largeVars conditionalVars (arg _ term ∷ args) =
+      typeContainsTypeIn largeVars conditionalVars term ||
+      typeContainsTypeArgsIn largeVars conditionalVars args
 
-    isSmallIndexArgument : List Nat -> Term -> Bool
-    isSmallIndexArgument valueParams (var index []) =
-      smallNatMember index valueParams
-    isSmallIndexArgument _ _ = False
+    typeExtendTelescope :
+      List Nat -> List Nat ->
+      List (Σ ReflString (λ _ → Arg Refl.Type)) ->
+      List Nat × List Nat
+    typeExtendTelescope largeVars conditionalVars [] =
+      largeVars , conditionalVars
+    typeExtendTelescope largeVars conditionalVars
+      ((_ Σ, arg _ dom) ∷ tel) with
+        typeContainsTypeIn largeVars conditionalVars dom
+    ... | True =
+      typeExtendTelescope
+        (zero ∷ smallShiftIndices largeVars)
+        (smallShiftIndices conditionalVars) tel
+    ... | False =
+      typeExtendTelescope
+        (smallShiftIndices largeVars)
+        (zero ∷ smallShiftIndices conditionalVars) tel
 
-    isUniverseLevelTerm : Term -> Bool
-    isUniverseLevelTerm (def nm _) =
-      nameMember nm (trustedUniverses learnerBendManifest)
-    isUniverseLevelTerm _ = False
+    typeContainsTypeTelescope :
+      List Nat -> List Nat ->
+      List (Σ ReflString (λ _ → Arg Refl.Type)) -> Bool
+    typeContainsTypeTelescope _ _ [] = False
+    typeContainsTypeTelescope largeVars conditionalVars
+      ((_ Σ, arg _ dom) ∷ tel) with
+        typeContainsTypeIn largeVars conditionalVars dom
+    ... | True = True
+    ... | False =
+      typeContainsTypeTelescope
+        (smallShiftIndices largeVars)
+        (zero ∷ smallShiftIndices conditionalVars) tel
+
+    typeContainsTypePattern :
+      List Nat -> List Nat -> Refl.Pattern -> Bool
+    typeContainsTypePattern largeVars conditionalVars (Refl.con _ ps) =
+      typeContainsTypePatterns largeVars conditionalVars ps
+    typeContainsTypePattern largeVars conditionalVars (Refl.dot term) =
+      typeContainsTypeIn largeVars conditionalVars term
+    typeContainsTypePattern _ _ _ = False
+
+    typeContainsTypePatterns :
+      List Nat -> List Nat -> List (Arg Refl.Pattern) -> Bool
+    typeContainsTypePatterns _ _ [] = False
+    typeContainsTypePatterns largeVars conditionalVars (arg _ p ∷ ps) =
+      typeContainsTypePattern largeVars conditionalVars p ||
+      typeContainsTypePatterns largeVars conditionalVars ps
+
+    typeContainsTypeClauses :
+      List Nat -> List Nat -> List Clause -> Bool
+    typeContainsTypeClauses _ _ [] = False
+    typeContainsTypeClauses largeVars conditionalVars
+      (absurd-clause tel patterns ∷ clauses) =
+        let (large′ , conditional′) =
+              typeExtendTelescope largeVars conditionalVars tel
+        in typeContainsTypeTelescope largeVars conditionalVars tel ||
+           typeContainsTypePatterns large′ conditional′ patterns ||
+           typeContainsTypeClauses largeVars conditionalVars clauses
+    typeContainsTypeClauses largeVars conditionalVars
+      (clause tel patterns body ∷ clauses) =
+        let (large′ , conditional′) =
+              typeExtendTelescope largeVars conditionalVars tel
+        in typeContainsTypeTelescope largeVars conditionalVars tel ||
+           typeContainsTypePatterns large′ conditional′ patterns ||
+           typeContainsTypeIn large′ conditional′ body ||
+           typeContainsTypeClauses largeVars conditionalVars clauses
+
+  isCopyableDataTypeIn : List Nat -> List Nat -> Term -> Bool
+  isCopyableDataTypeIn largeVars conditionalVars ty =
+    not (typeContainsTypeIn largeVars conditionalVars ty)
+
+  isCopyableDataType : Term -> Bool
+  isCopyableDataType = isCopyableDataTypeIn [] []
+
+  isCopyableDataTypeArgs : List (Arg Term) -> Bool
+  isCopyableDataTypeArgs args =
+    not (typeContainsTypeArgsIn [] [] args)
+
+  isSmallIndexArgument : List Nat -> Term -> Bool
+  isSmallIndexArgument valueParams (var index []) =
+    smallNatMember index valueParams
+  isSmallIndexArgument _ _ = False
+
+  isUniverseLevelTerm : Term -> Bool
+  isUniverseLevelTerm (def nm _) =
+    nameMember nm (trustedUniverses learnerBendManifest)
+  isUniverseLevelTerm _ = False
 
   copyableTelDomainsAcc :
     List Nat -> List Nat ->
-    List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Bool
+    List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
   copyableTelDomainsAcc _ _ [] = []
-  copyableTelDomainsAcc typeParams valueParams
-    ((_ Σ, arg info dom) ∷ tel) =
-      let small = isCopyableDataTypeIn typeParams valueParams dom
-          erasedProof = not (isRuntimeArg info) && not (isSortOrLevel dom)
-          typeParams′ =
-            if isSet0TypeParameterDomain dom
-              then zero ∷ smallShiftIndices typeParams
-              else smallShiftIndices typeParams
-          valueParams′ =
-            if small || erasedProof
-              then zero ∷ smallShiftIndices valueParams
-              else smallShiftIndices valueParams
-      in small ∷ copyableTelDomainsAcc typeParams′ valueParams′ tel
+  copyableTelDomainsAcc largeVars conditionalVars
+    ((_ Σ, arg _ dom) ∷ tel) =
+      let small = isCopyableDataTypeIn largeVars conditionalVars dom
+          large′ =
+            if small then smallShiftIndices largeVars
+            else zero ∷ smallShiftIndices largeVars
+          conditional′ = smallShiftIndices conditionalVars
+      in small ∷ copyableTelDomainsAcc large′ conditional′ tel
 
   copyableTelDomains :
-    List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Bool
+    List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
   copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] [] tel)
 
-  auditNatEq : Nat -> Nat -> Bool
+    auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
   auditNatEq zero    (suc _) = False
   auditNatEq (suc _) zero    = False
@@ -5674,9 +5585,9 @@ module ReflectionAudit where
   isZeroSort (Refl.lit zero) = True
   isZeroSort _               = False
 
-  isSet0Sort : Term -> Bool
-  isSet0Sort (agda-sort s) = isZeroSort s
-  isSet0Sort _             = False
+  isTypeUniverseTerm : Term -> Bool
+  isTypeUniverseTerm (agda-sort s) = isZeroSort s
+  isTypeUniverseTerm _             = False
 
   mutual
     noOccIn : Name -> Term -> Bool
@@ -5736,48 +5647,12 @@ module ReflectionAudit where
     isDataTypeParameterDomain : Term -> Bool
     isDataTypeParameterDomain = isSortOrLevel
 
-    isUniverseLevelFieldArgument : List Nat -> Term -> Bool
-    isUniverseLevelFieldArgument levels (var index []) = natMem index levels
-    isUniverseLevelFieldArgument _ ty = isUniverseLevelTerm ty
-
     isCopyableDataFieldType :
       Name -> List Nat -> List Nat -> List Nat -> Term -> Bool
-    isCopyableDataFieldType owner typeParams levelParams valueParams
-      (var index es) =
-        natMem index typeParams &&
-        isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams es
-    isCopyableDataFieldType owner typeParams levelParams valueParams
-      (def nm es) =
-        (isContractionType nm || primQNameEquality nm owner) &&
-        isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams es
-    isCopyableDataFieldType owner typeParams levelParams valueParams
-      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
-        ( isCopyableDataFieldType
-            owner typeParams levelParams valueParams dom ||
-          isErasedDomain (arg info dom) ) &&
-        isCopyableDataFieldType owner
-          (if isSet0TypeParameterDomain dom
-            then zero ∷ shiftIdxs typeParams
-            else shiftIdxs typeParams)
-          (shiftIdxs levelParams)
-          (if isCopyableDataFieldType
-                owner typeParams levelParams valueParams dom ||
-              (isErasedDomain (arg info dom) &&
-               not (isUniverseTypeParameterDomain dom))
-            then zero ∷ shiftIdxs valueParams
-            else shiftIdxs valueParams) cod
-    isCopyableDataFieldType _ _ _ _ _ = False
-
-    isCopyableDataFieldTypeArgs :
-      Name -> List Nat -> List Nat -> List Nat -> List (Arg Term) -> Bool
-    isCopyableDataFieldTypeArgs _ _ _ _ [] = True
-    isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams
-      (arg _ ty ∷ es) =
-        ( isUniverseLevelFieldArgument levelParams ty ||
-          isSmallIndexArgument valueParams ty ||
-          isCopyableDataFieldType owner typeParams levelParams valueParams ty ) &&
-        isCopyableDataFieldTypeArgs owner
-          typeParams levelParams valueParams es
+    isCopyableDataFieldType _ typeParams levelParams valueParams ty =
+      not
+        (typeContainsTypeIn []
+          (appendNats typeParams (appendNats levelParams valueParams)) ty)
 
     {-
       Each runtime field of a reusable datatype must itself have a small type.
@@ -5849,14 +5724,6 @@ module ReflectionAudit where
     isCopyableDataType (def (quote Int) []) ≡ True
   intIsReusableData = refl
 
-  @0 intHasReusableDataKind :
-    classifyDataKind (quote Int) ≡ reusableDataKind
-  intHasReusableDataKind = refl
-
-  @0 reflectionTermsAreDataCandidates :
-    classifyDataKind (quote Term) ≡ reusableDataKind
-  reflectionTermsAreDataCandidates = refl
-
   @0 wordIsReusableData :
     isCopyableDataType (def (quote Word) []) ≡ True
   wordIsReusableData = refl
@@ -5901,6 +5768,35 @@ module ReflectionAudit where
               (def (quote Bool) []))
             (Refl.abs "y" (def (quote Integer) []))))) ≡ True
   higherOrderSmallPiIsReusable = refl
+
+  @0 IntFunctionToBoolIsSmall :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs "x" (def (quote Bool) []))) ≡ True
+  IntFunctionToBoolIsSmall = refl
+
+  @0 BoolFunctionToTypeIsBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Bool) []))
+        (Refl.abs "b"
+          (agda-sort (Refl.set (def (quote lzero) []))))) ≡ False
+  BoolFunctionToTypeIsBig = refl
+
+  @0 UniverseDomainMakesDependentFunctionBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A"
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (var zero []))
+            (Refl.abs "x" (def (quote Bool) []))))) ≡ False
+  UniverseDomainMakesDependentFunctionBig = refl
 
   @0 relevantUniverseDomainIsNotErased :
     isErasedDomain
@@ -5951,15 +5847,15 @@ module ReflectionAudit where
                 (arg (arg-info visible (modality relevant quantity-ω))
                   (var zero []) ∷ [])) ∷ [])))) ≡ True
   successorDependentSmallPiIndexIsReusable = refl
-  @0 erasedUniversePiIsReusable :
+  @0 erasedUniversePiStillMentionsType :
     isCopyableDataType
       (Refl.pi
         (arg (arg-info visible (modality relevant quantity-0))
           (agda-sort (Refl.set (def (quote lzero) []))))
-        (Refl.abs "A" (def (quote Int) []))) ≡ True
-  erasedUniversePiIsReusable = refl
+        (Refl.abs "A" (def (quote Int) []))) ≡ False
+  erasedUniversePiStillMentionsType = refl
 
-  @0 Set0TypeParameterKeepsItsElementsSmall :
+  @0 SetTypeParameterMakesDependentElementBig :
     copyableTelDomains
       ( ("A" ,
           arg (arg-info visible (modality relevant quantity-ω))
@@ -5967,10 +5863,10 @@ module ReflectionAudit where
       ∷ ("x" ,
           arg (arg-info visible (modality relevant quantity-ω))
             (var zero []))
-      ∷ []) ≡ False ∷ True ∷ []
-  Set0TypeParameterKeepsItsElementsSmall = refl
+      ∷ []) ≡ False ∷ False ∷ []
+  SetTypeParameterMakesDependentElementBig = refl
 
-  @0 Set1TypeParameterDoesNotMakeItsElementsSmall :
+  @0 LargerSetTypeUsesSameOccurrenceBoundary :
     copyableTelDomains
       ( ("A" ,
           arg (arg-info visible (modality relevant quantity-ω))
@@ -5983,7 +5879,7 @@ module ReflectionAudit where
           arg (arg-info visible (modality relevant quantity-ω))
             (var zero []))
       ∷ []) ≡ False ∷ False ∷ []
-  Set1TypeParameterDoesNotMakeItsElementsSmall = refl
+  LargerSetTypeUsesSameOccurrenceBoundary = refl
 
   @0 typeValuesAreNotReusableData :
     isCopyableDataType
@@ -6000,50 +5896,21 @@ module ReflectionAudit where
         (Refl.abs "type" (def (quote Int) []))) ≡ False
   typeValuedRuntimeFieldIsNotData = refl
 
-  {-
-    Universe-polymorphic containers may be instantiated at Set0. Track only
-    explicit Level binders and accept result levels built from those binders
-    using lzero and level join; lsuc cannot produce a Set0 instance.
-  -}
-  mutual
-    isUniverseLevelForSet0 : List Nat -> Term -> Bool
-    isUniverseLevelForSet0 levels (var index es) =
-      natMem index levels && isUniverseLevelForSet0Args levels es
-    isUniverseLevelForSet0 levels (def nm es) =
-      (primQNameEquality nm (quote lzero) ||
-       primQNameEquality nm (quote _⊔_)) &&
-      isUniverseLevelForSet0Args levels es
-    isUniverseLevelForSet0 _ _ = False
+  isTypeUniverseSort : Refl.Sort -> Bool
+  isTypeUniverseSort (Refl.set _) = True
+  isTypeUniverseSort (Refl.lit _) = True
+  isTypeUniverseSort (Refl.inf _) = True
+  isTypeUniverseSort _ = False
 
-    isUniverseLevelForSet0Args : List Nat -> List (Arg Term) -> Bool
-    isUniverseLevelForSet0Args _ [] = True
-    isUniverseLevelForSet0Args levels (arg _ level ∷ es) =
-      isUniverseLevelForSet0 levels level &&
-      isUniverseLevelForSet0Args levels es
+  isTypeUniverseTerm : Term -> Bool
+  isTypeUniverseTerm (agda-sort sort) = isTypeUniverseSort sort
+  isTypeUniverseTerm _ = False
 
-    isSet0DataSort : List Nat -> Refl.Sort -> Bool
-    isSet0DataSort _ (Refl.lit n) = auditNatEq n zero
-    isSet0DataSort levels (Refl.set level) =
-      isUniverseLevelForSet0 levels level
-    isSet0DataSort _ _ = False
-
-    isSet0DataDomain : List Nat -> Term -> Bool
-    isSet0DataDomain levels (agda-sort sort) = isSet0DataSort levels sort
-    isSet0DataDomain _ dom = auditValType dom
-
-    isSet0DataSigWith : List Nat -> Refl.Type -> Bool
-    isSet0DataSigWith levels (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-      isSet0DataDomain levels dom &&
-      isSet0DataSigWith
-        (if isLevelTypeDomain dom then zero ∷ shiftIdxs levels
-         else shiftIdxs levels)
-        cod
-    isSet0DataSigWith levels (agda-sort sort) =
-      isSet0DataSort levels sort
-    isSet0DataSigWith _ _ = False
-
-  isSet0DataSig : Refl.Type -> Bool
-  isSet0DataSig = isSet0DataSigWith []
+  isDataTypeSig : Refl.Type -> Bool
+  isDataTypeSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+    auditValType dom && isDataTypeSig cod
+  isDataTypeSig (agda-sort sort) = isTypeUniverseSort sort
+  isDataTypeSig _ = False
 
   typeParameterCount : Refl.Type -> Nat
   typeParameterCount (Refl.pi (arg _ dom) (Refl.abs _ cod)) with isLevelTypeDomain dom
@@ -6095,25 +5962,25 @@ module ReflectionAudit where
       caseDefinition (data-type parameters cs) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isSet0DataSig ty
+            if isDataTypeSig ty
               then validateCopyableDataConstructors fn parameters cs
               else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isSet0DataSig ty
+            if isDataTypeSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
               else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition axiom =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isContractionType fn && isSet0Sort ty
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
               else typeError (strErr "Reusable axiom is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition prim-fun =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if isContractionType fn && isSet0Sort ty
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
               else typeError (strErr "Reusable primitive is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (function _) =
@@ -6188,7 +6055,7 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
+            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
       caseDef prim-fun =
@@ -6196,7 +6063,7 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (isContractionType fn || isUniverseTypeName fn) && isSet0Sort ty
+            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
@@ -6265,6 +6132,19 @@ module ReflectionAudit where
             , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
             )
 
+  checkMetatheoryAxioms : List Name -> TC ⊤
+  checkMetatheoryAxioms [] = returnTC tt
+  checkMetatheoryAxioms (axiomName ∷ rest) =
+    Refl.withReconstructed True (getDefinition axiomName)
+      >>=TC λ definition -> checkMetatheoryAxiom axiomName definition
+
+  checkMetatheoryAxiom : Name -> Definition -> TC ⊤
+  checkMetatheoryAxiom _ axiom = returnTC tt
+  checkMetatheoryAxiom axiomName _ =
+    typeError
+      (strErr "Metatheory whitelist entry is not an axiom: " ∷
+       strErr (primShowQName axiomName) ∷ [])
+
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
   checkRewriteList (r ∷ rs) =
@@ -6275,6 +6155,7 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
+      checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
@@ -6283,6 +6164,7 @@ module ReflectionAudit where
         quoteTC closure >>=TC \ qClosure ->
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
         quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
+        quoteTC (trustedMetatheoryAxioms learnerBendManifest) >>=TC \ qAxioms ->
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
           unify hole
             (con (quote mkBendCertificate)
@@ -6290,6 +6172,7 @@ module ReflectionAudit where
                arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
+               arg (arg-info visible (modality relevant quantity-0)) qAxioms ∷
                arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
 open ReflectionAudit public
