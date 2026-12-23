@@ -53,6 +53,9 @@ module PublicThunk = Haskell.Prim.Thunk
   SECTION I. SHARED FOUNDATIONS + METAPROGRAMMING
   ============================================================================
 -}
+natLeBool : Nat -> Nat -> Bool
+natLeBool left right = not (right < left)
+
 {-# COMPILE AGDA2HS natLeBool #-}
 
 {-
