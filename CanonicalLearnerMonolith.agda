@@ -5256,6 +5256,15 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup o1 cs
     in (res , ok1 && okR)
 
+  mutual
+    refsPatAcc : Refl.Pattern -> List Name -> List Name
+    refsPatAcc (Refl.con c ps) rest = c ∷ refsPatsAcc ps rest
+    refsPatAcc _ rest = rest
+
+    refsPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
+    refsPatsAcc [] rest = rest
+    refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
+
     auditTermRefs :
       List Name -> List Nat -> Bool -> Term -> List Name ->
       List Nat × (Bool × List Name)
