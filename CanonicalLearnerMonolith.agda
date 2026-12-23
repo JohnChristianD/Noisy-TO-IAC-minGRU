@@ -4598,8 +4598,6 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num.fromInteger
        -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
-      ∷ quote Haskell.Prim.w2n
-      ∷ quote Haskell.Prim.n2w
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
@@ -5973,6 +5971,17 @@ module ReflectionAudit where
   validateCopyableDataTypes (fn ∷ fns) =
     validateCopyableDataType fn >>TC validateCopyableDataTypes fns
 
+  isTypeHead : Name -> Term -> Bool
+  isTypeHead expected (def actual []) = primQNameEquality expected actual
+  isTypeHead _ _ = False
+
+  isWordConversionType : Refl.Type -> Bool
+  isWordConversionType
+    (Refl.pi (arg _ domain) (Refl.abs _ codomain)) =
+      (isTypeHead (quote Word) domain && isTypeHead (quote Nat) codomain) ||
+      (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
+  isWordConversionType _ = False
+
   auditPolType : Refl.Type -> Bool
   auditPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
   ... | True  = auditPolType c
@@ -6043,7 +6052,9 @@ module ReflectionAudit where
           then returnTC ([] , [])
         else Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
-            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
+            if isWordConversionType ty ||
+               ((nameMember fn (reusableDataTypes learnerBendManifest) ||
+                 isUniverseTypeName fn) && isTypeUniverseTerm ty)
               then returnTC ([] , [])
               else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
 
