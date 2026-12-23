@@ -5069,7 +5069,7 @@ module ReflectionAudit where
 
   copyableTelDomainsAcc :
     List Nat -> List Nat ->
-    List (Σ ReflString (\\ _ -> Arg Refl.Type)) -> List Bool
+    List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Bool
   copyableTelDomainsAcc _ _ [] = []
   copyableTelDomainsAcc typeParams valueParams
     ((_ Σ, arg info dom) ∷ tel) =
@@ -5086,7 +5086,7 @@ module ReflectionAudit where
       in small ∷ copyableTelDomainsAcc typeParams′ valueParams′ tel
 
   copyableTelDomains :
-    List (Σ ReflString (\\ _ -> Arg Refl.Type)) -> List Bool
+    List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Bool
   copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] [] tel)
 
   auditNatEq : Nat -> Nat -> Bool
