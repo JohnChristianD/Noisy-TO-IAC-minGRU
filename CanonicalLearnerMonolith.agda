@@ -237,18 +237,32 @@ word64FromNat value =
 {-# COMPILE AGDA2HS word64ToNat #-}
 {-# COMPILE AGDA2HS word64FromNat #-}
 
-applyWordBitOp : Nat -> Bool -> Bool -> Bool
-applyWordBitOp zero left right =
+data BitOperation : Set where
+  bitAndOp bitOrOp bitXorOp : BitOperation
+
+data BitWidth : Set where
+  bits32 bits64 : BitWidth
+
+bitWidthNat : BitWidth -> Nat
+bitWidthNat bits32 = 32
+bitWidthNat bits64 = 64
+
+{-# COMPILE AGDA2HS BitOperation #-}
+{-# COMPILE AGDA2HS BitWidth #-}
+{-# COMPILE AGDA2HS bitWidthNat #-}
+
+applyWordBitOp : BitOperation -> Bool -> Bool -> Bool
+applyWordBitOp bitAndOp left right =
   if left then right else False
-applyWordBitOp (suc zero) left right =
+applyWordBitOp bitOrOp left right =
   if left then True else right
-applyWordBitOp _ left right =
+applyWordBitOp bitXorOp left right =
   if left then not right else right
 
 {-# COMPILE AGDA2HS applyWordBitOp #-}
 
 wordBitStep :
-  Nat ->
+  BitOperation ->
   Nat × (Nat × (Nat × Nat)) ->
   Nat ->
   Nat × (Nat × (Nat × Nat))
@@ -265,7 +279,7 @@ wordBitStep operation (acc , (left , (right , place))) _ =
 
 wordBitStepsFrom :
   ∀ {@0 count : Nat} ->
-  Nat ->
+  BitOperation ->
   NatRangeStream count ->
   Nat × (Nat × (Nat × Nat)) ->
   Nat × (Nat × (Nat × Nat))
@@ -276,23 +290,49 @@ wordBitStepsFrom operation (NatRangeYield remaining) state =
 
 {-# COMPILE AGDA2HS wordBitStepsFrom #-}
 
-wordBitwise : Nat -> Nat -> Word -> Word -> Word
+wordBitwise : BitOperation -> BitWidth -> Word -> Word -> Word
 wordBitwise operation width left right =
   let (result , _) =
-        wordBitStepsFrom operation (natRange width)
+        wordBitStepsFrom operation (natRange (bitWidthNat width))
           (zero , (word64ToNat left , (word64ToNat right , 1)))
   in word64FromNat result
 
 {-# COMPILE AGDA2HS wordBitwise #-}
 
+bitOperationName : BitOperation -> Name
+bitOperationName bitAndOp = quote bitAndOp
+bitOperationName bitOrOp  = quote bitOrOp
+bitOperationName bitXorOp = quote bitXorOp
+
+bitWidthName : BitWidth -> Name
+bitWidthName bits32 = quote bits32
+bitWidthName bits64 = quote bits64
+
+{-
+  Compile-time specializer: resolve operation and width in Agda reflection,
+  then replace the declaration body with the single generic kernel applied
+  to those closed indices. No runtime integer opcode or unbounded width
+  reaches the bit kernel.
+-}
+macro
+  specializeWordBitOperation :
+    BitOperation -> BitWidth -> Term -> TC ⊤
+  specializeWordBitOperation operation width hole =
+    unify hole
+      (def (quote wordBitwise)
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (con (bitOperationName operation) []) ∷
+         arg (arg-info visible (modality relevant quantity-ω))
+          (con (bitWidthName width) []) ∷ []))
+
 andWord64 : Word -> Word -> Word
-andWord64 left right = wordBitwise 0 64 left right
+andWord64 = specializeWordBitOperation bitAndOp bits64
 
 orWord64 : Word -> Word -> Word
-orWord64 left right = wordBitwise 1 64 left right
+orWord64 = specializeWordBitOperation bitOrOp bits64
 
 xorWord64 : Word -> Word -> Word
-xorWord64 left right = wordBitwise 2 64 left right
+xorWord64 = specializeWordBitOperation bitXorOp bits64
 
 complementWord64 : Word -> Word
 complementWord64 value =
@@ -1080,18 +1120,79 @@ module Metatheory where
 
     qStepZero    : ∀ e x -> qStep e x zero ↦ pending
     qStepSmnRule : ∀ e idx x fuel -> qStep (qSmn e idx) x (suc fuel) ↦ qStep e (qPair idx x) fuel
-    fixedLog1pIntegerRule :
-      (value : Int) ->
-      fixedLog1pFallback value ↦
-        fixedLog1pInteger value
 
-  {-# REWRITE qStepZero qStepSmnRule fixedLog1pIntegerRule #-}
+  {-# REWRITE qStepZero qStepSmnRule #-}
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
 
+  @0 qStepZeroCannotHalt :
+    ∀ e x v -> qStep e x zero ≡ halt v -> Bot
+  qStepZeroCannotHalt e x v impossible = pending≢halt impossible
+
   botElim : ∀ {@0 a : Set} -> Bot -> a
   botElim ()
+
+  {-
+    A concrete model for the explicitly encoded equational metatheory:
+    S, F and G are interpreted by the unit type; qStep is always pending;
+    the instantiated rewrite relation is equality. The DNC component reuses
+    the existing erased TypeTopology assumption. This is relative evidence
+    that these declarations are jointly satisfiable, not a consistency proof
+    for Agda itself or a replacement proof of the DNC theorem.
+  -}
+  record RewriteFragmentModel : Set₁ where
+    no-eta-equality
+    field
+      @0 modelDNC :
+        (f : CantorNatInfinity -> Nat) ->
+        DecidableNonContinuity f
+      @0 modelS : Set
+      @0 modelF : Set -> Set -> Set
+      @0 modelG : (Set -> Set) -> Set -> Set -> Set
+      @0 modelRewF : (A : Set) -> modelF A A ≡ modelS
+      @0 modelRewG :
+        (A : Set -> Set) (X Y : Set) ->
+        modelG A X Y ≡ modelF (A X) (A Y)
+      @0 modelRewriteRelation : {A : Set} -> A -> A -> Set
+      @0 modelQStep : Nat -> Nat -> Nat -> StepRes
+      @0 modelQSmn : Nat -> Nat -> Nat
+      @0 modelQPair : Nat -> Nat -> Nat
+      @0 modelQStepStationary :
+        ∀ e x fuel₁ fuel₂ v ->
+        LeNat fuel₁ fuel₂ ->
+        modelQStep e x fuel₁ ≡ halt v ->
+        modelQStep e x fuel₂ ≡ halt v
+      @0 modelQStepZero :
+        ∀ e x -> modelRewriteRelation (modelQStep e x zero) pending
+      @0 modelQStepSmnRule :
+        ∀ e idx x fuel ->
+        modelRewriteRelation
+          (modelQStep (modelQSmn e idx) x (suc fuel))
+          (modelQStep e (modelQPair idx x) fuel)
+      @0 modelFixedLog1pRule :
+        (value : Int) ->
+        modelRewriteRelation
+          (fixedLog1pFallback value)
+          (fixedLog1pInteger value)
+
+  @0 rewriteFragmentModel : RewriteFragmentModel
+  rewriteFragmentModel = record
+    { modelDNC = typeTopologyDecidabilityOfNonContinuity
+    ; modelS = ⊤
+    ; modelF = λ _ _ -> ⊤
+    ; modelG = λ _ _ _ -> ⊤
+    ; modelRewF = λ _ -> refl
+    ; modelRewG = λ _ _ _ -> refl
+    ; modelRewriteRelation = _≡_
+    ; modelQStep = λ _ _ _ -> pending
+    ; modelQSmn = λ _ _ -> zero
+    ; modelQPair = λ _ _ -> zero
+    ; modelQStepStationary = λ _ _ _ _ _ _ ()
+    ; modelQStepZero = λ _ _ -> refl
+    ; modelQStepSmnRule = λ _ _ _ _ -> refl
+    ; modelFixedLog1pRule = λ _ -> refl
+    }
 
   qStepSmn :
     ∀ e idx x v ->
@@ -1848,7 +1949,7 @@ word32Odd value = mod value 2 == 1
 {-# COMPILE AGDA2HS word32Odd #-}
 
 xorWord32 : Word -> Word -> Word
-xorWord32 left right = wordBitwise 2 32 left right
+xorWord32 = specializeWordBitOperation bitXorOp bits32
 
 philoxMulHiLo32 : Word -> Word -> Word × Word
 philoxMulHiLo32 left right =
@@ -4561,10 +4662,11 @@ learnerBendManifest = record
   ; rewriteRules =
       quote qStepZero
       ∷ quote qStepSmnRule
-      ∷ quote fixedLog1pIntegerRule
       ∷ []
   ; metatheorySymbols =
-      quote qStep
+      quote specializeWordBitOperation
+      ∷ quote wordBitwise
+      ∷ quote qStep
       ∷ quote qSmn
       ∷ quote qPair
       ∷ quote RunsTo
