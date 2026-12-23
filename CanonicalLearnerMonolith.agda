@@ -5402,8 +5402,7 @@ module ReflectionAudit where
       with isErasedDomain (arg info domain)
     ... | True = auditValTypeAndRefs codomain rest
     ... | False with auditValTypeAndRefs codomain rest
-    ...   | (okCodomain , refsCodomain)
-      with auditValTypeAndRefs domain refsCodomain
+    ...   | (okCodomain , refsCodomain) with auditValTypeAndRefs domain refsCodomain
     ...     | (okDomain , refsDomain) =
       (okDomain && okCodomain , refsDomain)
     auditValTypeAndRefs _ rest = (False , rest)
