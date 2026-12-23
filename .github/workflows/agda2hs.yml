@@ -43,19 +43,21 @@ jobs:
           check_dir="$(mktemp -d)"
           trap 'rm -rf "$check_dir"' EXIT
           cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
-          cd "$check_dir"
+          # Run inside the pinned toolchain. The temporary working directory
+          # keeps Agda interfaces and generated Haskell out of the checkout.
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
 
-          # This runs the real deriveBend macro and the Agda2HS backend.
-          # Output stays outside the checkout, so generated Haskell never
-          # becomes a repository artifact.
-          timeout -s INT -k 15s 2400s agda2hs CanonicalLearnerMonolith.agda
+            # Execute the real deriveBend macro and Agda2HS backend.
+            timeout -s INT -k 15s 2400s agda2hs CanonicalLearnerMonolith.agda
 
-          # The independent proof monolith is checked by stock Agda.
-          timeout -s INT -k 15s 900s agda TheoremsMonolith.agda
+            # Check the independent proof monolith with stock Agda.
+            timeout -s INT -k 15s 900s agda TheoremsMonolith.agda
 
-          test -f CanonicalLearnerMonolith.hs
-          echo "Generated Haskell files:"
-          find . -type f -name '*.hs' -print | sort
+            test -f CanonicalLearnerMonolith.hs
+            echo "Generated Haskell files:"
+            find . -type f -name "*.hs" -print | sort
+          ' check "$check_dir"
 
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
