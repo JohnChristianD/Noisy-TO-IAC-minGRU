@@ -5011,6 +5011,19 @@ module ReflectionAudit where
   isUniverseTypeParameterDomain : Term -> Bool
   isUniverseTypeParameterDomain = isSortOrLevel
 
+  isSet0UniverseLevel : Term -> Bool
+  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
+  isSet0UniverseLevel
+    (def nm (arg _ left ∷ arg _ right ∷ [])) =
+      primQNameEquality nm (quote _⊔_) &&
+      isSet0UniverseLevel left && isSet0UniverseLevel right
+  isSet0UniverseLevel _ = False
+
+  isSet0TypeParameterDomain : Term -> Bool
+  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
+    isSet0UniverseLevel level
+  isSet0TypeParameterDomain _ = False
+
   {-
     Small Π values are set-valued when every computational domain and
     codomain is small. Universe-valued domains remain large. The environments
@@ -5037,7 +5050,7 @@ module ReflectionAudit where
         ( isCopyableDataTypeIn typeParams valueParams dom ||
           isErasedDomain (arg info dom) ) &&
         isCopyableDataTypeIn
-          (if isUniverseTypeParameterDomain dom
+          (if isSet0TypeParameterDomain dom
             then zero ∷ smallShiftIndices typeParams
             else smallShiftIndices typeParams)
           (if isCopyableDataTypeIn typeParams valueParams dom ||
@@ -5078,7 +5091,7 @@ module ReflectionAudit where
       let small = isCopyableDataTypeIn typeParams valueParams dom
           erasedProof = not (isRuntimeArg info) && not (isSortOrLevel dom)
           typeParams′ =
-            if isUniverseTypeParameterDomain dom
+            if isSet0TypeParameterDomain dom
               then zero ∷ smallShiftIndices typeParams
               else smallShiftIndices typeParams
           valueParams′ =
@@ -5743,7 +5756,7 @@ module ReflectionAudit where
             owner typeParams levelParams valueParams dom ||
           isErasedDomain (arg info dom) ) &&
         isCopyableDataFieldType owner
-          (if isUniverseTypeParameterDomain dom
+          (if isSet0TypeParameterDomain dom
             then zero ∷ shiftIdxs typeParams
             else shiftIdxs typeParams)
           (shiftIdxs levelParams)
