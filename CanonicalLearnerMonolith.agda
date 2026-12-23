@@ -4345,7 +4345,6 @@ record BendManifest : Set where
     trustedInstances : List Name
     trustedUniverses : List Name
     erasedConstraints : List Name
-    rewriteRules : List Name
     metatheorySymbols : List Name
     copyPolicy : List (Name × Name)
 
@@ -4366,7 +4365,6 @@ record BendCertificate : Set where
     @0 certifiedRoots : List BendFunctionCertificate
     @0 certifiedRuntimeClosure : List Name
     @0 certifiedCotangentClosure : List Name
-    @0 certifiedRewriteRules : List Name
     @0 certifiedMetatheoryAxioms : List Name
     @0 certifiedMetatheorySymbols : List Name
 
@@ -4469,7 +4467,6 @@ learnerBendManifest = record
   ; erasedConstraints =
       quote IsTrue
       ∷ []
-  ; rewriteRules = []
   ; metatheorySymbols =
       quote specializeWordBitOperation
       ∷ quote wordBitwise
@@ -4883,9 +4880,6 @@ module ReflectionAudit where
 
   isAgda2HsErasedConstraint : Name -> Bool
   isAgda2HsErasedConstraint nm = nameMember nm (erasedConstraints learnerBendManifest)
-
-  isAllowedRewriteRule : Name -> Bool
-  isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
 
 
   isLeafAllowed : List Name -> Name -> Name -> Bool
@@ -5893,26 +5887,16 @@ module ReflectionAudit where
             (strErr "Metatheory whitelist entry is not an axiom: " ∷
              strErr (primShowQName axiomName) ∷ [])
 
-  checkRewriteList : List Name -> TC ⊤
-  checkRewriteList [] = returnTC tt
-  checkRewriteList (r ∷ rs) =
-    if not (isAllowedRewriteRule r)
-      then typeError (strErr "Un-whitelisted rewrite rule: " ∷ strErr (primShowQName r) ∷ [])
-      else Refl.withReconstructed True (getType r) >>TC checkRewriteList rs
-
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
       Refl.debugPrint "deriveBend" 0 (strErr "stage: metatheory axioms" ∷ []) >>TC
       checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
-      Refl.debugPrint "deriveBend" 0 (strErr "stage: rewrite rules" ∷ []) >>TC
-      checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
-        quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
         quoteTC (trustedMetatheoryAxioms learnerBendManifest) >>=TC \ qAxioms ->
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
           unify hole
@@ -5920,7 +5904,6 @@ module ReflectionAudit where
               (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
                arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
                arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
-               arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
                arg (arg-info visible (modality relevant quantity-0)) qAxioms ∷
                arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
 
