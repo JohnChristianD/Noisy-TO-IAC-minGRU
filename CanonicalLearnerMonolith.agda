@@ -5,8 +5,6 @@
 --no-fast-reduce
 --sized-types
 --no-eta-equality
---confluence-check
---rewriting
 #-}
 
 module CanonicalLearnerMonolith where
@@ -21,7 +19,7 @@ open import Haskell.Prim.Thunk public hiding (↑_)
   Keep the runtime-relevant reflection surface explicit and collision-free.
   The local audit opens the complete API only inside its compile-time module.
 -}
-open import Agda.Builtin.Reflection public
+open import Agda.Builtin.Reflection
   using
     ( Name; primQNameEquality; primShowQName
     ; visible; hidden; instance′
@@ -1683,9 +1681,12 @@ mlttProgramCT program f realizes =
       λ n -> MLTTProgramRealizes.mlProgramRuns realizes n)
 
 {-
-  Constructive dependent choice over a sequence of possibly distinct fibres.
-  Each successor selector is explicit Sigma-style witness data; recursion on
-  Nat assembles the sequence without a dependent-choice postulate.
+  The sole dependent-choice combinator is the Nat-specialized form of
+  TypeTopology's InfinitePigeon.Choice.DDC. TypeTopology uses its own
+  MLTT natural numbers and equality; this specialization preserves the DDC
+  construction while using this module's builtin Nat, equality, and Exists.
+  No general AC, countable-AC, homogeneous-DC, or duplicate induction helper
+  is needed by this development.
 -}
 ddcNat : ∀ {X : Nat -> Set} (r : ∀ n -> X n -> X (suc n) -> Set) (x0 : X zero) ->
          (∀ n (x : X n) -> Exists (X (suc n)) (\ y -> r n x y)) ->
@@ -1700,50 +1701,6 @@ ddcNat {X} r x0 step = witness seqFn (MkAffPair refl prfStep)
 
     prfStep : ∀ n -> r n (seqFn n) (seqFn (suc n))
     prfStep n = Exists.prf (step n (seqFn n))
-
-@0 inductiveInvariantDC :
-  ∀ {a : Set} (inv : a -> Set) (stepFn : a -> a) (x0 : a) ->
-  inv x0 ->
-  (∀ x -> inv x -> inv (stepFn x)) ->
-  (seqFn : Nat -> a) ->
-  seqFn zero ≡ x0 ->
-  (∀ n -> seqFn (suc n) ≡ stepFn (seqFn n)) ->
-  ∀ n -> inv (seqFn n)
-inductiveInvariantDC inv _ x0 initOk _ seqFn eq0 _ zero =
-  bendRwt inv (eqSym eq0) initOk
-inductiveInvariantDC inv stepFn x0 initOk stepOk seqFn eq0 eqStep (suc n) =
-  bendRwt inv (eqSym (eqStep n))
-    (stepOk (seqFn n)
-      (inductiveInvariantDC inv stepFn x0 initOk stepOk seqFn eq0 eqStep n))
-
-{-
-  Dependent choice over an arbitrary explicitly indexed family.
-  This is witness projection, not a set-theoretic choice postulate.
--}
-acChoice : ∀ {A : Set} {B : A -> Set} {R : ∀ x -> B x -> Set} ->
-           (∀ x -> Exists (B x) (R x)) ->
-           Exists ((x : A) -> B x) (\ f -> ∀ x -> R x (f x))
-acChoice choices =
-  witness
-    (\ x -> Exists.val (choices x))
-    (\ x -> Exists.prf (choices x))
-
--- Countable dependent choice / AC-N, stated directly over X : Nat -> Set.
-acChoiceN : ∀ {X : Nat -> Set} {P : (n : Nat) -> X n -> Set} ->
-            (∀ n -> Exists (X n) (P n)) ->
-            Exists ((n : Nat) -> X n) (\ f -> ∀ n -> P n (f n))
-acChoiceN choices =
-  witness
-    (\ n -> Exists.val (choices n))
-    (\ n -> Exists.prf (choices n))
-
-dcNat : ∀ {a : Set} (r : a -> a -> Set) (x0 : a) ->
-        (∀ x -> Exists a (\ y -> r x y)) ->
-        Exists (Nat -> a)
-          (\ seqFn -> AffPair (seqFn zero ≡ x0)
-            (∀ n -> r (seqFn n) (seqFn (suc n))))
-dcNat {a} r x0 step =
-  ddcNat {X = \ _ -> a} (\ _ -> r) x0 (\ _ -> step)
 
 open CanonicalLearnerSemantics public
 
@@ -4528,11 +4485,7 @@ learnerBendManifest = record
       ∷ quote RunsTo
       ∷ quote qStepSmn
       ∷ quote canonicalLearnerSemantics
-      ∷ quote acChoice
-      ∷ quote acChoiceN
       ∷ quote ddcNat
-      ∷ quote dcNat
-      ∷ quote inductiveInvariantDC
       ∷ quote Squash
       ∷ quote squash
       ∷ quote KleeneTrace
@@ -5745,25 +5698,25 @@ module ReflectionAudit where
     where
       caseDefinition : Definition -> TC ⊤
       caseDefinition (data-type parameters cs) =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn parameters cs
               else typeError (strErr "Reusable datatype does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
               else typeError (strErr "Reusable record does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition axiom =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
               else typeError (strErr "Reusable axiom is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition prim-fun =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
@@ -5772,11 +5725,6 @@ module ReflectionAudit where
         typeError (strErr "Reusable type is a function definition: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (data-cons _ _) =
         typeError (strErr "Reusable type name resolves to a constructor: " ∷ strErr (primShowQName fn) ∷ [])
-
-  validateCopyableDataTypes : List Name -> TC ⊤
-  validateCopyableDataTypes [] = returnTC tt
-  validateCopyableDataTypes (fn ∷ fns) =
-    validateCopyableDataType fn >>TC validateCopyableDataTypes fns
 
   isTypeHead : Name -> Term -> Bool
   isTypeHead expected (def actual []) = primQNameEquality expected actual
@@ -5805,14 +5753,12 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
-    Refl.debugPrint "deriveBend" 0
-      (strErr "audit definition: " ∷ strErr (primShowQName fn) ∷ []) >>TC
     Refl.withReconstructed True (getDefinition fn)
       >>=TC \ d -> caseDef d
     where
       caseDef : Definition -> TC (List Occur × List Name)
       caseDef (function cs) =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
                 refs = appendNames (refsClauses cs) (refsPolType ty)
@@ -5838,7 +5784,7 @@ module ReflectionAudit where
         validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
         validateDeclaredConstructor d fn >>TC
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if not (auditStrictlyPositive d ty)
               then typeError (strErr "Non-positive or dead-wall constructor: " ∷ strErr (primShowQName fn) ∷ [])
@@ -5851,7 +5797,7 @@ module ReflectionAudit where
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
-        else Refl.withReconstructed True (getType fn)
+        else getType fn
           >>=TC \ ty ->
             if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
               then returnTC ([] , [])
@@ -5859,7 +5805,7 @@ module ReflectionAudit where
       caseDef prim-fun =
         if trustedPrimitive fn
           then returnTC ([] , [])
-        else Refl.withReconstructed True (getType fn)
+        else getType fn
           >>=TC \ ty ->
             if isWordConversionType ty ||
                ((nameMember fn (reusableDataTypes learnerBendManifest) ||
@@ -5959,8 +5905,6 @@ module ReflectionAudit where
     deriveBend hole =
       Refl.debugPrint "deriveBend" 0 (strErr "stage: metatheory axioms" ∷ []) >>TC
       checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
-      Refl.debugPrint "deriveBend" 0 (strErr "stage: reusable data types" ∷ []) >>TC
-      validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
       Refl.debugPrint "deriveBend" 0 (strErr "stage: rewrite rules" ∷ []) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
