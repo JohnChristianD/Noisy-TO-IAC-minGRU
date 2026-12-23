@@ -5570,14 +5570,6 @@ module ReflectionAudit where
 
 
 
-  isZeroSort : Refl.Sort -> Bool
-  isZeroSort (Refl.lit zero) = True
-  isZeroSort _               = False
-
-  isTypeUniverseTerm : Term -> Bool
-  isTypeUniverseTerm (agda-sort s) = isZeroSort s
-  isTypeUniverseTerm _             = False
-
   mutual
     noOccIn : Name -> Term -> Bool
     noOccIn d (var _ es) = noOccInArgs d es
