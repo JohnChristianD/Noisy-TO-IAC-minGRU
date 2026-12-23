@@ -5,6 +5,8 @@
 --no-fast-reduce
 --sized-types
 --no-eta-equality
+--confluence-check
+--rewriting
 #-}
 
 module CanonicalLearnerMonolith where
