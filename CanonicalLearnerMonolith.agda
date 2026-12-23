@@ -1,8 +1,6 @@
 {-# OPTIONS
 --erasure
 --prop
---no-projection-like
---no-fast-reduce
 --sized-types
 --no-eta-equality
 #-}
