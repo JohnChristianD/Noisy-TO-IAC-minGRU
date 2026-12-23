@@ -5492,6 +5492,9 @@ module ReflectionAudit where
         then auditValType t && auditValTypeArgs es
         else auditValTypeArgs es
 
+    prependNameRef : Name -> Bool × List Name -> Bool × List Name
+    prependNameRef name (ok , refs) = (ok , name ∷ refs)
+
     auditValTypeArgsAndRefs : List (Arg Term) -> List Name -> Bool × List Name
     auditValTypeArgsAndRefs [] rest = (True , rest)
     auditValTypeArgsAndRefs (arg info term ∷ args) rest
@@ -5856,9 +5859,6 @@ module ReflectionAudit where
       (isTypeHead (quote Word) domain && isTypeHead (quote Nat) codomain) ||
       (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
   isWordConversionType _ = False
-
-  prependNameRef : Name -> Bool × List Name -> Bool × List Name
-  prependNameRef name (ok , refs) = (ok , name ∷ refs)
 
   auditPolTypeAndRefs : Refl.Type -> List Name -> Bool × List Name
   auditPolTypeAndRefs
