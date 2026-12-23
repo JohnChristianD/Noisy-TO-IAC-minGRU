@@ -2342,7 +2342,7 @@ withModel (MkModel shape params frames hasPending action) k =
 {-# COMPILE AGDA2HS withModel #-}
 
 modelAction : Model -> Nat
-modelAction (MkModel _ _ _ _ _ _ action) = action
+modelAction (MkModel _ _ _ _ action) = action
 
 {-# COMPILE AGDA2HS modelAction #-}
 
@@ -2635,7 +2635,7 @@ paramWeights _ = []
 {-# COMPILE AGDA2HS paramWeights #-}
 
 modelSelectedWeights : Model -> List Int
-modelSelectedWeights (MkModel _ params _ _ _ _ _) = paramWeights params
+modelSelectedWeights (MkModel _ params _ _ _) = paramWeights params
 
 {-# COMPILE AGDA2HS modelSelectedWeights #-}
 
