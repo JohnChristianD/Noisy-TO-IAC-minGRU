@@ -5281,8 +5281,7 @@ module ReflectionAudit where
     auditTermRefs _ _ _ (pat-lam [] _) rest = ([] , (False , rest))
     auditTermRefs wl erasedIdxs _ (pat-lam (clause ∷ clauses) args) rest
       with auditClausesRefs wl erasedIdxs False (clause ∷ clauses) rest
-    ... | (clauseCounts , (clausesOK , clauseRefs))
-      with auditElimsRefs wl erasedIdxs False args clauseRefs
+    ... | (clauseCounts , (clausesOK , clauseRefs)) with auditElimsRefs wl erasedIdxs False args clauseRefs
     ...   | (argCounts , (argsOK , refs)) =
       (vecAdd argCounts clauseCounts , (argsOK && clausesOK , refs))
     auditTermRefs _ _ _ (lit _) rest = ([] , (True , rest))
@@ -5309,8 +5308,7 @@ module ReflectionAudit where
       List Nat × (Bool × List Name)
     auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
       with auditElimsRefs wl erasedIdxs allowDup args rest
-    ... | (tailCounts , (tailOK , tailRefs))
-      with auditTermRefs wl erasedIdxs allowDup term tailRefs
+    ... | (tailCounts , (tailOK , tailRefs)) with auditTermRefs wl erasedIdxs allowDup term tailRefs
     ...   | (headCounts , (headOK , refs)) =
       (vecAdd headCounts tailCounts , (headOK && tailOK , refs))
 
@@ -5326,9 +5324,8 @@ module ReflectionAudit where
     ...     | True = auditCopySpineRefs wl erasedIdxs args rest
     ...     | False = ([] , (False , rest))
     ...   | True with auditElimsRefs wl erasedIdxs False args rest
-    ...     | (tailCounts , (tailOK , tailRefs))
-      with auditCopyArgRefs wl erasedIdxs term tailRefs
-    ...       | (headCounts , (headOK , refs)) =
+    ...   | (tailCounts , (tailOK , tailRefs)) with auditCopyArgRefs wl erasedIdxs term tailRefs
+    ...     | (headCounts , (headOK , refs)) =
       (vecAdd headCounts tailCounts , (headOK && tailOK , refs))
 
     auditCopyArgRefs :
@@ -5353,11 +5350,7 @@ module ReflectionAudit where
       ([] , (False , refsPatsAcc patterns rest))
     auditClausesRefs wl outerErased allowDup (clause tel patterns body ∷ clauses) rest
       with auditClausesRefs wl outerErased allowDup clauses rest
-    ... | (tailCounts , (tailOK , tailRefs))
-      with auditTermRefs wl
-        (appendNats (collectErasedIdxs zero (reverseList tel))
-          (shiftNIdxs (listLen tel) outerErased))
-        allowDup body tailRefs
+    ... | (tailCounts , (tailOK , tailRefs)) with auditTermRefs wl (appendNats (collectErasedIdxs zero (reverseList tel)) (shiftNIdxs (listLen tel) outerErased)) allowDup body tailRefs
     ...   | (bodyCounts , (bodyOK , bodyRefs)) =
       let reverseTel = reverseList tel
           copyFlags = copyableTelDomains tel
@@ -5393,8 +5386,7 @@ module ReflectionAudit where
       ([] , (False , refsPatsAcc patterns rest))
     auditTopTailRefs wl allowDup (clause tel patterns body ∷ clauses) rest
       with auditTopTailRefs wl allowDup clauses rest
-    ... | (tailOccurrences , (tailOK , tailRefs))
-      with auditClauseRefs wl allowDup tel patterns body tailRefs
+    ... | (tailOccurrences , (tailOK , tailRefs)) with auditClauseRefs wl allowDup tel patterns body tailRefs
     ...   | (occurrences , (ok , refs)) =
       (lubOccsFlex occurrences tailOccurrences , (ok && tailOK , refs))
 
@@ -5901,8 +5893,7 @@ module ReflectionAudit where
     with isErasedDomain (arg info domain)
   ... | True = auditPolTypeAndRefs codomain rest
   ... | False with auditPolTypeAndRefs codomain rest
-  ...   | (okCodomain , refsCodomain)
-    with auditValTypeAndRefs domain refsCodomain
+  ...   | (okCodomain , refsCodomain) with auditValTypeAndRefs domain refsCodomain
   ...     | (okDomain , refsDomain) =
     (okDomain && okCodomain , refsDomain)
   auditPolTypeAndRefs (var _ args) rest =
