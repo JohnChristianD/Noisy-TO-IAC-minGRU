@@ -11,12 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  # Keep only latest revision for each PR/branch; stale revisions waste the
+  # single expensive Agda2HS check and can contend for runner resources.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
-    name: Agda2HS and proof typecheck
+    name: Agda2HS real compile and proof check
     runs-on: ubuntu-22.04
     timeout-minutes: 70
     steps:
