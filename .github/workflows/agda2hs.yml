@@ -55,6 +55,8 @@ jobs:
             timeout -s INT -k 30s 1200s agda TheoremsMonolith.agda
 
             test -s CanonicalLearnerMonolith.hs
+            echo "First 65 generated Haskell lines:"
+            sed -n 1,65p CanonicalLearnerMonolith.hs
             mapfile -t generated_hs < <(find . -type f -name "*.hs" -print | sort)
             test "${#generated_hs[@]}" -gt 0
             total_lines=0
@@ -72,7 +74,7 @@ jobs:
               echo "- Total lines: $total_lines"
               for source in "${generated_hs[@]}"; do
                 line_count="$(wc -l < "$source" | tr -d " ")"
-                printf -- "- %s: %s lines\\n" "$source" "$line_count"
+                printf -- "- %s: %s lines\n" "$source" "$line_count"
               done
               echo
               echo "### Readability sample"
