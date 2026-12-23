@@ -4728,10 +4728,6 @@ module ReflectionAudit where
   isCopyableDataType : Term -> Bool
   isCopyableDataType = isCopyableDataTypeIn []
 
-  isCopyableDataTypeArgs : List (Arg Term) -> Bool
-  isCopyableDataTypeArgs args =
-    not (typeContainsTypeArgsIn [] args)
-
   isSmallIndexArgument : List Nat -> Term -> Bool
   isSmallIndexArgument valueParams (var index []) =
     smallNatMember index valueParams
@@ -5879,7 +5875,7 @@ module ReflectionAudit where
   checkMetatheoryAxioms : List Name -> TC ⊤
   checkMetatheoryAxioms [] = returnTC tt
   checkMetatheoryAxioms (axiomName ∷ rest) =
-    Refl.withReconstructed True (getDefinition axiomName)
+    getDefinition axiomName
       >>=TC λ definition ->
         if isAxiomDefinition definition
           then checkMetatheoryAxioms rest
