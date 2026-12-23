@@ -28,7 +28,7 @@ open import Agda.Builtin.Reflection public
   using
     ( Name; primQNameEquality; primShowQName
     ; visible; hidden; instance′
-    ; relevant; irrelevant
+    ; relevant
     ; ArgInfo; arg-info; Arg; arg
     ; modality; Quantity; quantity-0; quantity-ω
     ; Term; var; con; def; lam; pat-lam; lit; meta; unknown; agda-sort
@@ -4974,7 +4974,7 @@ module ReflectionAudit where
   isSortOrLevel _ = False
 
   isErasedDomain : Arg Refl.Type -> Bool
-  isErasedDomain (arg (arg-info _ (modality irrelevant _)) _) = True
+  isErasedDomain (arg (arg-info _ (modality Refl.irrelevant _)) _) = True
   isErasedDomain (arg (arg-info _ (modality relevant q)) _) =
     not (isQuantityRuntime q)
 
@@ -5886,6 +5886,12 @@ module ReflectionAudit where
       (arg (arg-info visible (modality relevant quantity-0))
         (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
   erasedUniverseDomainIsErased = refl
+
+  @0 irrelevantUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality Refl.irrelevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  irrelevantUniverseDomainIsErased = refl
 
   @0 universePiRemainsAffine :
     isCopyableDataType
