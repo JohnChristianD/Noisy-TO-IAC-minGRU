@@ -5265,6 +5265,60 @@ module ReflectionAudit where
     refsPatsAcc [] rest = rest
     refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
 
+    refsOnlyTermAcc : Term -> List Name -> List Name
+    refsOnlyTermAcc (var _ args) rest = refsOnlyElimsAcc args rest
+    refsOnlyTermAcc (con name args) rest = name ∷ refsOnlyElimsAcc args rest
+    refsOnlyTermAcc (def name args) rest = name ∷ refsOnlyElimsAcc args rest
+    refsOnlyTermAcc (lam _ (Refl.abs _ body)) rest =
+      refsOnlyTermAcc body rest
+    refsOnlyTermAcc (pat-lam clauses args) rest =
+      refsOnlyElimsAcc args (refsOnlyClausesAcc clauses rest)
+    refsOnlyTermAcc (meta _ args) rest = refsOnlyElimsAcc args rest
+    refsOnlyTermAcc _ rest = rest
+
+    refsOnlyElimsAcc : List (Arg Term) -> List Name -> List Name
+    refsOnlyElimsAcc [] rest = rest
+    refsOnlyElimsAcc (arg info term ∷ args) rest =
+      if isRuntimeArg info
+        then refsOnlyTermAcc term (refsOnlyElimsAcc args rest)
+        else refsOnlyElimsAcc args rest
+
+    refsOnlyPatAcc : Refl.Pattern -> List Name -> List Name
+    refsOnlyPatAcc (Refl.con name patterns) rest =
+      name ∷ refsOnlyPatsAcc patterns rest
+    refsOnlyPatAcc (Refl.dot term) rest = refsOnlyTermAcc term rest
+    refsOnlyPatAcc (Refl.proj name) rest = name ∷ rest
+    refsOnlyPatAcc _ rest = rest
+
+    refsOnlyPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
+    refsOnlyPatsAcc [] rest = rest
+    refsOnlyPatsAcc (arg _ pattern ∷ patterns) rest =
+      refsOnlyPatAcc pattern (refsOnlyPatsAcc patterns rest)
+
+    refsOnlyClausesAcc : List Clause -> List Name -> List Name
+    refsOnlyClausesAcc [] rest = rest
+    refsOnlyClausesAcc (absurd-clause _ patterns ∷ clauses) rest =
+      refsOnlyPatsAcc patterns (refsOnlyClausesAcc clauses rest)
+    refsOnlyClausesAcc (clause _ patterns body ∷ clauses) rest =
+      refsOnlyPatsAcc patterns
+        (refsOnlyTermAcc body (refsOnlyClausesAcc clauses rest))
+
+    auditElimsRefsTypeOnly :
+      List Name -> List Nat -> Bool -> Term -> List (Arg Term) -> List Name ->
+      List Nat × (Bool × List Name)
+    auditElimsRefsTypeOnly wl erasedIdxs allowDup term args rest
+      with auditElimsRefs wl erasedIdxs allowDup args rest
+    ... | (counts , (ok , refs)) =
+      (counts , (ok , refsOnlyTermAcc term refs))
+
+    auditCopySpineRefsTypeOnly :
+      List Name -> List Nat -> Term -> List (Arg Term) -> List Name ->
+      List Nat × (Bool × List Name)
+    auditCopySpineRefsTypeOnly wl erasedIdxs term args rest
+      with auditCopySpineRefs wl erasedIdxs args rest
+    ... | (counts , (ok , refs)) =
+      (counts , (ok , refsOnlyTermAcc term refs))
+
     auditTermRefs :
       List Name -> List Nat -> Bool -> Term -> List Name ->
       List Nat × (Bool × List Name)
@@ -5307,7 +5361,7 @@ module ReflectionAudit where
     ... | False = auditElimsRefs wl erasedIdxs allowDup args rest
     ... | True with isVisibleArg info
     ...   | False with isTypeLevelArg erasedIdxs term
-    ...     | True = auditElimsRefs wl erasedIdxs allowDup args rest
+    ...     | True = auditElimsRefsTypeOnly wl erasedIdxs allowDup term args rest
     ...     | False = auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
     ...   | True = auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
 
@@ -5329,7 +5383,7 @@ module ReflectionAudit where
     ... | False = auditCopySpineRefs wl erasedIdxs args rest
     ... | True with isVisibleArg info
     ...   | False with isTypeLevelArg erasedIdxs term
-    ...     | True = auditCopySpineRefs wl erasedIdxs args rest
+    ...     | True = auditCopySpineRefsTypeOnly wl erasedIdxs term args rest
     ...     | False = ([] , (False , rest))
     ...   | True with auditElimsRefs wl erasedIdxs False args rest
     ...   | (tailCounts , (tailOK , tailRefs)) with auditCopyArgRefs wl erasedIdxs term tailRefs
