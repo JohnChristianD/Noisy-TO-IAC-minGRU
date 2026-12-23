@@ -1570,8 +1570,10 @@ mlFindKleeneRun program input (suc bound)
 mlNoRunBeforeFirstStep :
   (program input : Nat) ->
   mlFindKleeneRun program input (suc zero) ≡ mlNone
-mlNoRunBeforeFirstStep program input with qStepZero program input
-... | refl = refl
+mlNoRunBeforeFirstStep program input
+  with qStep program input zero | qStepZero program input
+... | pending | refl = refl
+... | halt output | ()
 
 mlPartialNatType : MLTTTerm
 mlPartialNatType = mlProd mlNatTy (mlShift mlNatTy)
