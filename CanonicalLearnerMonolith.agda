@@ -585,17 +585,6 @@ fixedAdd left right = left + right
 fixedSub : Int -> Int -> Int
 fixedSub left right = left - right
 
-fixedMulSaturating : Int -> Int -> Int
-fixedMulSaturating left right =
-  let result = quot (toInteger left * toInteger right) fixedScale
-  in if result > fixedMaxInteger
-     then Haskell.Prelude.fromInteger fixedMaxInteger
-     else if result < fixedMinInteger
-          then Haskell.Prelude.fromInteger fixedMinInteger
-          else Haskell.Prelude.fromInteger result
-
-{-# COMPILE AGDA2HS fixedMulSaturating #-}
-
 {-
   Pure integer logarithm through the classical log1p series.
 
@@ -607,9 +596,8 @@ fixedMulSaturating left right =
 
   The same series computes ln(2) at 2^256 precision with 300 terms.
   Its tail is below one 2^256 unit and term truncation is below 300 units.
-  The two Q128 interval endpoints reduce to the same integer, checked by
-  definitional equality below. Both fixedLog and fixedLog1pInteger share
-  this positive-log kernel.
+  fixedLn2Guard uses the resulting lower Q128 integer approximation.
+  Both fixedLog and fixedLog1pInteger share this positive-log kernel.
 -}
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
