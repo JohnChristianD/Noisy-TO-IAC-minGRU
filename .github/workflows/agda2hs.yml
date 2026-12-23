@@ -73,7 +73,8 @@ jobs:
             fi
             base_root="$(dirname "$base_lib_file")"
 
-            ghc -fno-code -fforce-recomp -fno-write-interface \
+            mkdir -p ghc-build
+            ghc --make -no-link -fforce-recomp -outputdir ghc-build \
               -i. -i"$base_root" "$generated"
 
             agda TheoremsMonolith.agda
