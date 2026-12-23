@@ -63,9 +63,9 @@ jobs:
               lines="$(wc -l < "$source" | tr -d " ")"
               bytes="$(wc -c < "$source" | tr -d " ")"
               total_lines="$((total_lines + lines))"
-              printf "  %s: %s lines, %s bytes\\n" "$source" "$lines" "$bytes"
+              printf "  %s: %s lines, %s bytes\n" "$source" "$lines" "$bytes"
             done
-            printf "TOTAL GENERATED HASKELL: %s lines across %s files\\n" "$total_lines" "${#generated_hs[@]}"
+            printf "TOTAL GENERATED HASKELL: %s lines across %s files\n" "$total_lines" "${#generated_hs[@]}"
             {
               echo "## Generated Haskell"
               echo "- Files: ${#generated_hs[@]}"
@@ -75,9 +75,9 @@ jobs:
               done
               echo
               echo "### Readability sample"
-              echo ' ```haskell'
-              sed -n '1,65p' CanonicalLearnerMonolith.hs
-              echo ' ```'
+              echo "Haskell excerpt begins"
+              sed -n 1,65p CanonicalLearnerMonolith.hs
+              echo "Haskell excerpt ends"
             } >> "$GITHUB_STEP_SUMMARY"
           ' check "$check_dir"
 
