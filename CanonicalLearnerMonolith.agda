@@ -5676,7 +5676,7 @@ module ReflectionAudit where
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
-    Refl.withReconstructed True (getType ctor)
+    getType ctor
       >>=TC \ ty ->
         if auditStrictlyPositive owner ty &&
            auditCopyableDataFields owner parameters [] [] ty
