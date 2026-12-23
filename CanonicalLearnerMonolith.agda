@@ -5027,6 +5027,9 @@ module ReflectionAudit where
     isCopyableDataTypeIn typeParams valueParams (var index es) =
       smallNatMember index typeParams &&
       isCopyableDataTypeArgsIn typeParams valueParams es
+    isCopyableDataTypeIn typeParams valueParams (con _ es) =
+      isCopyableDataTypeArgsIn typeParams valueParams es
+    isCopyableDataTypeIn _ _ (lit _) = True
     isCopyableDataTypeIn typeParams valueParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         ( isCopyableDataTypeIn typeParams valueParams dom ||
@@ -5911,6 +5914,19 @@ module ReflectionAudit where
             (arg (arg-info visible (modality relevant quantity-0))
               (var zero []) ∷ [])))) ≡ True
   dependentSmallPiIndexIsReusable = refl
+
+  @0 successorDependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "count"
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (con (quote suc)
+                (arg (arg-info visible (modality relevant quantity-ω))
+                  (var zero []) ∷ [])) ∷ [])))) ≡ True
+  successorDependentSmallPiIndexIsReusable = refl
   @0 erasedUniversePiIsReusable :
     isCopyableDataType
       (Refl.pi
