@@ -764,8 +764,8 @@ fixedLogPositiveFromLog2 raw binaryExponent =
   let exponent = toInteger binaryExponent - 36
       normalized =
         if binaryExponent < 36
-        then raw * integerPowerOfTwo (36 - binaryExponent)
-        else quot raw (integerPowerOfTwo (binaryExponent - 36))
+        then raw * integerPowerOfTwo (natSubZeroClamp 36 binaryExponent)
+        else quot raw (integerPowerOfTwo (natSubZeroClamp binaryExponent 36))
       mantissaLog = toInteger (fixedLogMantissaRaw normalized)
       exponentLog =
         quot (exponent * fixedLn2Guard * fixedScale)
