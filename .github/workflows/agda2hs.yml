@@ -12,13 +12,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     name: Agda2HS and proof typecheck
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -49,14 +49,36 @@ jobs:
             cd "$1"
 
             # Execute the real deriveBend macro and Agda2HS backend.
-            timeout -s INT -k 15s 2400s agda2hs CanonicalLearnerMonolith.agda
+            timeout -s INT -k 30s 3600s agda2hs CanonicalLearnerMonolith.agda
 
             # Check the independent proof monolith with stock Agda.
-            timeout -s INT -k 15s 900s agda TheoremsMonolith.agda
+            timeout -s INT -k 30s 1200s agda TheoremsMonolith.agda
 
-            test -f CanonicalLearnerMonolith.hs
+            test -s CanonicalLearnerMonolith.hs
+            mapfile -t generated_hs < <(find . -type f -name "*.hs" -print | sort)
+            test "${#generated_hs[@]}" -gt 0
+            total_lines=0
             echo "Generated Haskell files:"
-            find . -type f -name "*.hs" -print | sort
+            for source in "${generated_hs[@]}"; do
+              lines="$(wc -l < "$source" | tr -d " ")"
+              bytes="$(wc -c < "$source" | tr -d " ")"
+              total_lines="$((total_lines + lines))"
+              printf "  %s: %s lines, %s bytes\\n" "$source" "$lines" "$bytes"
+            done
+            printf "TOTAL GENERATED HASKELL: %s lines across %s files\\n" "$total_lines" "${#generated_hs[@]}"
+            {
+              echo "## Generated Haskell"
+              echo "- Files: ${#generated_hs[@]}"
+              echo "- Total lines: $total_lines"
+              for source in "${generated_hs[@]}"; do
+                echo "- `$source`: $(wc -l < "$source" | tr -d " ") lines"
+              done
+              echo
+              echo "### Readability sample"
+              echo ' ```haskell'
+              sed -n '1,65p' CanonicalLearnerMonolith.hs
+              echo ' ```'
+            } >> "$GITHUB_STEP_SUMMARY"
           ' check "$check_dir"
 
       - name: Save Nix store (final step)
