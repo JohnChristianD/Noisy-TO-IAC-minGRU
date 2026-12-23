@@ -5027,7 +5027,9 @@ module ReflectionAudit where
     isCopyableDataTypeIn typeParams valueParams (var index es) =
       smallNatMember index typeParams &&
       isCopyableDataTypeArgsIn typeParams valueParams es
-    isCopyableDataTypeIn typeParams valueParams (con _ es) =
+    isCopyableDataTypeIn typeParams valueParams (con nm es) =
+      (primQNameEquality nm (quote zero) ||
+       primQNameEquality nm (quote suc)) &&
       isCopyableDataTypeArgsIn typeParams valueParams es
     isCopyableDataTypeIn _ _ (lit _) = True
     isCopyableDataTypeIn typeParams valueParams
