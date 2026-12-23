@@ -6110,18 +6110,20 @@ module ReflectionAudit where
             , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
             )
 
+  isAxiomDefinition : Definition -> Bool
+  isAxiomDefinition axiom = True
+  isAxiomDefinition _ = False
+
   checkMetatheoryAxioms : List Name -> TC ⊤
   checkMetatheoryAxioms [] = returnTC tt
   checkMetatheoryAxioms (axiomName ∷ rest) =
     Refl.withReconstructed True (getDefinition axiomName)
-      >>=TC λ definition -> checkMetatheoryAxiom axiomName definition
-
-  checkMetatheoryAxiom : Name -> Definition -> TC ⊤
-  checkMetatheoryAxiom _ axiom = returnTC tt
-  checkMetatheoryAxiom axiomName _ =
-    typeError
-      (strErr "Metatheory whitelist entry is not an axiom: " ∷
-       strErr (primShowQName axiomName) ∷ [])
+      >>=TC λ definition ->
+        if isAxiomDefinition definition
+          then checkMetatheoryAxioms rest
+          else typeError
+            (strErr "Metatheory whitelist entry is not an axiom: " ∷
+             strErr (primShowQName axiomName) ∷ [])
 
   checkRewriteList : List Name -> TC ⊤
   checkRewriteList [] = returnTC tt
