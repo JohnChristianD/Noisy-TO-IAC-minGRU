@@ -598,13 +598,26 @@ integerLog2FromFuel (suc fuel) bits value =
   then bits
   else integerLog2FromFuel fuel (suc bits) (quot value 2)
 
-integerLog2 : Integer -> Nat
-integerLog2 value =
+integerLog2Kernel : Integer -> Nat
+integerLog2Kernel value =
   integerLog2FromFuel 130 zero value
+
+{-
+  Reflection specialization makes the bounded fuel and initial accumulator
+  closed at the call site. The data argument remains a normal runtime input.
+-}
+macro
+  specializeIntegerLog2 : Term -> TC ⊤
+  specializeIntegerLog2 hole =
+    unify hole (def (quote integerLog2Kernel) [])
+
+integerLog2 : Integer -> Nat
+integerLog2 = specializeIntegerLog2
 
 {-# COMPILE AGDA2HS integerPowerOfTwo #-}
 {-# COMPILE AGDA2HS integerPower #-}
 {-# COMPILE AGDA2HS integerLog2FromFuel #-}
+{-# COMPILE AGDA2HS integerLog2Kernel #-}
 {-# COMPILE AGDA2HS integerLog2 #-}
 
 intLog2 : Int -> Int
@@ -625,6 +638,23 @@ fixedLogGuardScale = 340282366920938463463374607431768211456
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
+
+{-
+  Erased specification retained from the Cayley/quadrance formulation:
+  the Lorentzian quadrance of (fixedScale, tangent) is S² - tangent².
+  This is not in the current integer-log runtime path.
+-}
+fixedLorentzianQuadranceKernel : Int -> Integer
+fixedLorentzianQuadranceKernel tangent =
+  fixedScaleSquared - toInteger tangent * toInteger tangent
+
+macro
+  specializeLorentzianQuadrance : Term -> TC ⊤
+  specializeLorentzianQuadrance hole =
+    unify hole (def (quote fixedLorentzianQuadranceKernel) [])
+
+@0 fixedLorentzianQuadrance : Int -> Integer
+fixedLorentzianQuadrance = specializeLorentzianQuadrance
 
 fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
@@ -747,23 +777,26 @@ fixedLn2Guard = fixedLn2GuardLower
 
 {-# COMPILE AGDA2HS fixedLn2Guard #-}
 
+fixedLogPositiveFromLog2 : Integer -> Nat -> Int
+fixedLogPositiveFromLog2 raw binaryExponent =
+  let exponent = toInteger binaryExponent - 36
+      normalized =
+        if binaryExponent < 36
+        then raw * integerPowerOfTwo (36 - binaryExponent)
+        else quot raw (integerPowerOfTwo (binaryExponent - 36))
+      mantissaLog = toInteger (fixedLogMantissaRaw normalized)
+      exponentLog =
+        quot (exponent * fixedLn2Guard * fixedScale)
+             (integerPowerOfTwo 128)
+  in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
+
 fixedLogPositive : Integer -> Int
 fixedLogPositive raw =
   if raw <= 0
   then Haskell.Prelude.fromInteger fixedMinInteger
-  else
-    let binaryExponent = integerLog2 raw
-        exponent = toInteger binaryExponent - 36
-        normalized =
-          if binaryExponent < 36
-          then raw * integerPowerOfTwo (36 - binaryExponent)
-          else quot raw (integerPowerOfTwo (binaryExponent - 36))
-        mantissaLog = toInteger (fixedLogMantissaRaw normalized)
-        exponentLog =
-          quot (exponent * fixedLn2Guard * fixedScale)
-               (integerPowerOfTwo 128)
-    in Haskell.Prelude.fromInteger (mantissaLog + exponentLog)
+  else fixedLogPositiveFromLog2 raw (integerLog2 raw)
 
+{-# COMPILE AGDA2HS fixedLogPositiveFromLog2 #-}
 {-# COMPILE AGDA2HS fixedLogPositive #-}
 
 fixedLog : Int -> Int
@@ -788,8 +821,8 @@ fixedLog1pFallback = fixedLog1pInteger
 {-# COMPILE AGDA2HS fixedLog1pFallback #-}
 
 -- atanh(y) = (log1p(y) - log1p(-y)) / 2, for |y| < 1.
-fixedAtanhLog1p : Int -> Int
-fixedAtanhLog1p value =
+fixedAtanhLog1pKernel : Int -> Int
+fixedAtanhLog1pKernel value =
   if value <= (0 - fixedOne) || value >= fixedOne
   then Haskell.Prelude.fromInteger fixedMinInteger
   else
@@ -798,7 +831,105 @@ fixedAtanhLog1p value =
                 (fixedLog1pInteger (0 - value)))
       (fixedRatio 2 1)
 
+macro
+  specializeAtanhFromIntegerLogs : Term -> TC ⊤
+  specializeAtanhFromIntegerLogs hole =
+    unify hole (def (quote fixedAtanhLog1pKernel) [])
+
+fixedAtanhLog1p : Int -> Int
+fixedAtanhLog1p = specializeAtanhFromIntegerLogs
+
+{-# COMPILE AGDA2HS fixedAtanhLog1pKernel #-}
 {-# COMPILE AGDA2HS fixedAtanhLog1p #-}
+
+{-
+  Numeric rewrite/specification equations. These are ordinary Agda equality
+  proofs, not axioms for the global rewrite relation. The reflected macros
+  above select the shared kernels; these proofs certify their exact expansions.
+-}
+@0 integerLog2FuelExpansion :
+  (value : Integer) ->
+  integerLog2 value ≡ integerLog2Kernel value
+integerLog2FuelExpansion value = refl
+
+@0 fixedLogPositiveIntegerLog2Expansion :
+  (raw : Integer) ->
+  fixedLogPositive raw ≡
+    (if raw <= 0
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedLogPositiveFromLog2 raw (integerLog2 raw))
+fixedLogPositiveIntegerLog2Expansion raw = refl
+
+@0 fixedLorentzianQuadranceExpansion :
+  (tangent : Int) ->
+  fixedLorentzianQuadrance tangent ≡
+    (fixedScaleSquared - toInteger tangent * toInteger tangent)
+fixedLorentzianQuadranceExpansion tangent = refl
+
+@0 fixedLog1pIntegerExpansion :
+  (value : Int) ->
+  fixedLog1pFallback value ≡ fixedLog1pInteger value
+fixedLog1pIntegerExpansion value = refl
+
+@0 fixedAtanhLog1pIntegerExpansion :
+  (value : Int) ->
+  fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
+fixedAtanhLog1pIntegerExpansion value = refl
+
+@0 fixedAtanhLog1pLogDifference :
+  (value : Int) ->
+  fixedAtanhLog1p value ≡
+    (if value <= (0 - fixedOne) || value >= fixedOne
+     then Haskell.Prelude.fromInteger fixedMinInteger
+     else fixedDiv
+       (fixedSub (fixedLog1pInteger value)
+                 (fixedLog1pInteger (0 - value)))
+       (fixedRatio 2 1))
+fixedAtanhLog1pLogDifference value = refl
+
+@0 fixedLog1pAtanhArgument : Int -> Int
+fixedLog1pAtanhArgument value =
+  fixedDiv value (fixedAdd (fixedRatio 2 1) value)
+
+@0 fixedLog1pAtanhArgumentExpansion :
+  (value : Int) ->
+  fixedLog1pAtanhArgument value ≡
+    fixedDiv value (fixedAdd (fixedRatio 2 1) value)
+fixedLog1pAtanhArgumentExpansion value = refl
+
+record NumericKernelEquivalenceCertificate : Set₁ where
+  no-eta-equality
+  field
+    @0 integerLog2FuelLaw :
+      (value : Integer) ->
+      integerLog2 value ≡ integerLog2Kernel value
+    @0 fixedLogNormalizationLaw :
+      (raw : Integer) ->
+      fixedLogPositive raw ≡
+        (if raw <= 0
+         then Haskell.Prelude.fromInteger fixedMinInteger
+         else fixedLogPositiveFromLog2 raw (integerLog2 raw))
+    @0 linearQuadranceLaw :
+      (tangent : Int) ->
+      fixedLorentzianQuadrance tangent ≡
+        (fixedScaleSquared - toInteger tangent * toInteger tangent)
+    @0 log1pAliasLaw :
+      (value : Int) ->
+      fixedLog1pFallback value ≡ fixedLog1pInteger value
+    @0 atanhFromIntegerLogsLaw :
+      (value : Int) ->
+      fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
+
+@0 numericKernelEquivalenceCertificate :
+  NumericKernelEquivalenceCertificate
+numericKernelEquivalenceCertificate = record
+  { integerLog2FuelLaw = integerLog2FuelExpansion
+  ; fixedLogNormalizationLaw = fixedLogPositiveIntegerLog2Expansion
+  ; linearQuadranceLaw = fixedLorentzianQuadranceExpansion
+  ; log1pAliasLaw = fixedLog1pIntegerExpansion
+  ; atanhFromIntegerLogsLaw = fixedAtanhLog1pIntegerExpansion
+  }
+
 
 {- 
   Pure Agda floor square root over Integer. The initial interval has width
@@ -4666,6 +4797,23 @@ learnerBendManifest = record
   ; metatheorySymbols =
       quote specializeWordBitOperation
       ∷ quote wordBitwise
+      ∷ quote specializeIntegerLog2
+      ∷ quote integerLog2Kernel
+      ∷ quote fixedLogPositiveFromLog2
+      ∷ quote specializeLorentzianQuadrance
+      ∷ quote fixedLorentzianQuadranceKernel
+      ∷ quote specializeAtanhFromIntegerLogs
+      ∷ quote fixedAtanhLog1pKernel
+      ∷ quote integerLog2FuelExpansion
+      ∷ quote fixedLogPositiveIntegerLog2Expansion
+      ∷ quote fixedLorentzianQuadranceExpansion
+      ∷ quote fixedLog1pIntegerExpansion
+      ∷ quote fixedAtanhLog1pIntegerExpansion
+      ∷ quote fixedAtanhLog1pLogDifference
+      ∷ quote fixedLog1pAtanhArgument
+      ∷ quote fixedLog1pAtanhArgumentExpansion
+      ∷ quote NumericKernelEquivalenceCertificate
+      ∷ quote numericKernelEquivalenceCertificate
       ∷ quote qStep
       ∷ quote qSmn
       ∷ quote qPair
