@@ -50,12 +50,12 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          needle = "\\n@0 learnerBendCertificate : BendCertificate"
+          needle = "\n@0 learnerBendCertificate : BendCertificate"
           if source.count(needle) != 1:
               raise SystemExit("Expected unique deriveBend invocation boundary; refusing probe")
           marker = (
-              "\\nprobeBeforeDeriveBend : Nat\\n"
-              "probeBeforeDeriveBend = PROBE_BEFORE_DERIVE_BEND\\n"
+              "\nprobeBeforeDeriveBend : Nat\n"
+              "probeBeforeDeriveBend = PROBE_BEFORE_DERIVE_BEND\n"
           )
           path.write_text(source.replace(needle, marker + needle, 1))
           PY
