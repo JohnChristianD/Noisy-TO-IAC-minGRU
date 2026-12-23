@@ -5959,6 +5959,32 @@ module ReflectionAudit where
         (Refl.abs "A" (def (quote Int) []))) ≡ True
   erasedUniversePiIsReusable = refl
 
+  @0 Set0TypeParameterKeepsItsElementsSmall :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort (Refl.set (def (quote lzero) []))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ True ∷ []
+  Set0TypeParameterKeepsItsElementsSmall = refl
+
+  @0 Set1TypeParameterDoesNotMakeItsElementsSmall :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort
+              (Refl.set
+                (def (quote lsuc)
+                  (arg (arg-info visible (modality relevant quantity-ω))
+                    (def (quote lzero) []) ∷ [])))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ False ∷ []
+  Set1TypeParameterDoesNotMakeItsElementsSmall = refl
+
   @0 typeValuesAreNotReusableData :
     isCopyableDataType
       (def (quote List)
