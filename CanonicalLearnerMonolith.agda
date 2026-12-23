@@ -1,7 +1,6 @@
 {-# OPTIONS
 --rewriting
 --confluence-check
---erased-funext
 --erasure
 --prop
 --no-projection-like
@@ -17,7 +16,6 @@ open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public hiding (Double)
-open import Agda.Builtin.Erased.Funext public
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 {-
@@ -44,7 +42,6 @@ module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
-module PublicErasedFunext = Agda.Builtin.Erased.Funext
 module PublicThunk = Haskell.Prim.Thunk
 
 
@@ -528,17 +525,8 @@ integerLog2Kernel : Integer -> Nat
 integerLog2Kernel value =
   integerLog2FromFuel 130 zero value
 
-{-
-  Reflection specialization makes the bounded fuel and initial accumulator
-  closed at the call site. The data argument remains a normal runtime input.
--}
-macro
-  specializeIntegerLog2 : Term -> TC ⊤
-  specializeIntegerLog2 hole =
-    unify hole (def (quote integerLog2Kernel) [])
-
 integerLog2 : Integer -> Nat
-integerLog2 = specializeIntegerLog2
+integerLog2 = integerLog2Kernel
 
 {-# COMPILE AGDA2HS integerPowerOfTwo #-}
 {-# COMPILE AGDA2HS integerPower #-}
@@ -620,8 +608,8 @@ fixedMulSaturating left right =
   The same series computes ln(2) at 2^256 precision with 300 terms.
   Its tail is below one 2^256 unit and term truncation is below 300 units.
   The two Q128 interval endpoints reduce to the same integer, checked by
-  definitional equality below. The logarithm uses this rational-series path;
-  the separate atanh helper is derived from the integer log1p operation.
+  definitional equality below. Both fixedLog and fixedLog1pInteger share
+  this positive-log kernel.
 -}
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
@@ -715,126 +703,7 @@ fixedLog1pInteger value =
      then Haskell.Prelude.fromInteger fixedMinInteger
      else fixedLogPositive argument
 
-fixedLog1pFallback : Int -> Int
-fixedLog1pFallback = fixedLog1pInteger
-
 {-# COMPILE AGDA2HS fixedLog1pInteger #-}
-{-# COMPILE AGDA2HS fixedLog1pFallback #-}
-
--- atanh(y) = (log1p(y) - log1p(-y)) / 2, for |y| < 1.
-fixedAtanhLog1pKernel : Int -> Int
-fixedAtanhLog1pKernel value =
-  if value <= (0 - fixedOne) || value >= fixedOne
-  then Haskell.Prelude.fromInteger fixedMinInteger
-  else
-    fixedDiv
-      (fixedSub (fixedLog1pInteger value)
-                (fixedLog1pInteger (0 - value)))
-      (fixedRatio 2 1)
-
-macro
-  specializeAtanhFromIntegerLogs : Term -> TC ⊤
-  specializeAtanhFromIntegerLogs hole =
-    unify hole (def (quote fixedAtanhLog1pKernel) [])
-
-fixedAtanhLog1p : Int -> Int
-fixedAtanhLog1p = specializeAtanhFromIntegerLogs
-
-{-# COMPILE AGDA2HS fixedAtanhLog1pKernel #-}
-{-# COMPILE AGDA2HS fixedAtanhLog1p #-}
-
-{-
-  Numeric rewrite/specification equations. These are ordinary Agda equality
-  proofs, not axioms for the global rewrite relation. The reflected macros
-  above select the shared kernels; these proofs certify their exact expansions.
--}
-@0 integerLog2FuelExpansion :
-  (value : Integer) ->
-  integerLog2 value ≡ integerLog2Kernel value
-integerLog2FuelExpansion value = refl
-
-@0 fixedLogPositiveIntegerLog2Expansion :
-  (raw : Integer) ->
-  fixedLogPositive raw ≡
-    (if raw <= 0
-     then Haskell.Prelude.fromInteger fixedMinInteger
-     else fixedLogPositiveFromLog2 raw (integerLog2 raw))
-fixedLogPositiveIntegerLog2Expansion raw = refl
-
-@0 fixedLog1pIntegerExpansion :
-  (value : Int) ->
-  fixedLog1pFallback value ≡ fixedLog1pInteger value
-fixedLog1pIntegerExpansion value = refl
-
-@0 fixedAtanhLog1pIntegerExpansion :
-  (value : Int) ->
-  fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
-fixedAtanhLog1pIntegerExpansion value = refl
-
-@0 fixedAtanhLog1pLogDifference :
-  (value : Int) ->
-  fixedAtanhLog1p value ≡
-    (if value <= (0 - fixedOne) || value >= fixedOne
-     then Haskell.Prelude.fromInteger fixedMinInteger
-     else fixedDiv
-       (fixedSub (fixedLog1pInteger value)
-                 (fixedLog1pInteger (0 - value)))
-       (fixedRatio 2 1))
-fixedAtanhLog1pLogDifference value = refl
-
-@0 fixedLog1pAtanhArgument : Int -> Int
-fixedLog1pAtanhArgument value =
-  fixedDiv value (fixedAdd (fixedRatio 2 1) value)
-
-@0 fixedLog1pAtanhArgumentExpansion :
-  (value : Int) ->
-  fixedLog1pAtanhArgument value ≡
-    fixedDiv value (fixedAdd (fixedRatio 2 1) value)
-fixedLog1pAtanhArgumentExpansion value = refl
-
-record NumericKernelEquivalenceCertificate : Set₁ where
-  no-eta-equality
-  field
-    @0 integerLog2FuelLaw :
-      (value : Integer) ->
-      integerLog2 value ≡ integerLog2Kernel value
-    @0 fixedLogNormalizationLaw :
-      (raw : Integer) ->
-      fixedLogPositive raw ≡
-        (if raw <= 0
-         then Haskell.Prelude.fromInteger fixedMinInteger
-         else fixedLogPositiveFromLog2 raw (integerLog2 raw))
-    @0 log1pAliasLaw :
-      (value : Int) ->
-      fixedLog1pFallback value ≡ fixedLog1pInteger value
-    @0 atanhFromIntegerLogsLaw :
-      (value : Int) ->
-      fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
-    @0 atanhLogDifferenceLaw :
-      (value : Int) ->
-      fixedAtanhLog1p value ≡
-        (if value <= (0 - fixedOne) || value >= fixedOne
-         then Haskell.Prelude.fromInteger fixedMinInteger
-         else fixedDiv
-           (fixedSub (fixedLog1pInteger value)
-                     (fixedLog1pInteger (0 - value)))
-           (fixedRatio 2 1))
-    @0 log1pAtanhArgumentLaw :
-      (value : Int) ->
-      fixedLog1pAtanhArgument value ≡
-        fixedDiv value (fixedAdd (fixedRatio 2 1) value)
-
-@0 numericKernelEquivalenceCertificate :
-  NumericKernelEquivalenceCertificate
-numericKernelEquivalenceCertificate = record
-  { integerLog2FuelLaw = integerLog2FuelExpansion
-  ; fixedLogNormalizationLaw = fixedLogPositiveIntegerLog2Expansion
-  ; log1pAliasLaw = fixedLog1pIntegerExpansion
-  ; atanhFromIntegerLogsLaw = fixedAtanhLog1pIntegerExpansion
-  ; atanhLogDifferenceLaw = fixedAtanhLog1pLogDifference
-  ; log1pAtanhArgumentLaw = fixedLog1pAtanhArgumentExpansion
-  }
-
 
 {- 
   Pure Agda floor square root over Integer. The initial interval has width
@@ -2504,7 +2373,7 @@ kellyReturnAdmissible fraction simpleReturn =
 
 kellyLogGrowth : Int -> Int -> Int
 kellyLogGrowth fraction simpleReturn =
-  fixedLog1pFallback (fixedMul fraction simpleReturn)
+  fixedLog1pInteger (fixedMul fraction simpleReturn)
 
 {-# COMPILE AGDA2HS sigmoidAff #-}
 {-# COMPILE AGDA2HS sigmoidSlopeAff #-}
@@ -4577,8 +4446,7 @@ learnerBendManifest = record
       ∷ []
   ; trustedAxioms = []
   ; trustedMetatheoryAxioms =
-      quote funext
-      ∷ quote smnOnCodes
+      quote smnOnCodes
       ∷ []
   ; trustedPrimitives =
       quote Haskell.Prelude.Num._+_
@@ -4640,23 +4508,10 @@ learnerBendManifest = record
   ; metatheorySymbols =
       quote specializeWordBitOperation
       ∷ quote wordBitwise
-      ∷ quote specializeIntegerLog2
       ∷ quote integerLog2Kernel
       ∷ quote integerLog2
       ∷ quote fixedLogPositiveFromLog2
       ∷ quote fixedLogPositive
-      ∷ quote specializeAtanhFromIntegerLogs
-      ∷ quote fixedAtanhLog1pKernel
-      ∷ quote fixedAtanhLog1p
-      ∷ quote integerLog2FuelExpansion
-      ∷ quote fixedLogPositiveIntegerLog2Expansion
-      ∷ quote fixedLog1pIntegerExpansion
-      ∷ quote fixedAtanhLog1pIntegerExpansion
-      ∷ quote fixedAtanhLog1pLogDifference
-      ∷ quote fixedLog1pAtanhArgument
-      ∷ quote fixedLog1pAtanhArgumentExpansion
-      ∷ quote NumericKernelEquivalenceCertificate
-      ∷ quote numericKernelEquivalenceCertificate
       ∷ quote SMNOnCodes
       ∷ quote smnOnCodes
       ∷ quote qStep
