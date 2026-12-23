@@ -5145,7 +5145,8 @@ module ReflectionAudit where
   peelTel :
     List (Σ ReflString (\ _ -> Arg Refl.Type)) ->
     List Bool -> List Nat -> (List Occur × (Bool × List Nat))
-  peelTel [] _ bcs = ([] , (True , bcs))
+  peelTel [] [] bcs = ([] , (True , bcs))
+  peelTel [] (_ ∷ _) bcs = ([] , (False , bcs))
   peelTel (_ ∷ tel) [] _ = ([] , (False , []))
   peelTel (_ ∷ tel) (_ ∷ flags) [] with peelTel tel flags []
   ... | (occs , (ok , remCs)) = (□ ∷ occs , (ok , remCs))
