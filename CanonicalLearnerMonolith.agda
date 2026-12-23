@@ -6092,15 +6092,10 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
-      Refl.debugPrint "lambda-q: checking metatheory whitelist" 1 [] >>TC
       checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
-      Refl.debugPrint "lambda-q: validating reusable data declarations" 1 [] >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
-      Refl.debugPrint "lambda-q: validating rewrite declarations" 1 [] >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
-      Refl.debugPrint "lambda-q: auditing neural-network runtime closure" 1 [] >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
-        Refl.debugPrint "lambda-q: auditing cotangent closure" 1 [] >>TC
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
