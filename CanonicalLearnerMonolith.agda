@@ -694,8 +694,8 @@ fixedMulSaturating left right =
   The same series computes ln(2) at 2^256 precision with 300 terms.
   Its tail is below one 2^256 unit and term truncation is below 300 units.
   The two Q128 interval endpoints reduce to the same integer, checked by
-  definitional equality below. No Cayley transform or atanh approximation
-  occurs in the logarithm implementation.
+  definitional equality below. The logarithm uses this rational-series path;
+  the separate atanh helper is derived from the integer log1p operation.
 -}
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
