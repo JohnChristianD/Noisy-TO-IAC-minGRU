@@ -5257,42 +5257,176 @@ module ReflectionAudit where
     in (res , ok1 && okR)
 
   mutual
-    refsTermAcc : Term -> List Name -> List Name
-    refsTermAcc (var _ es) rest = refsElimsAcc es rest
-    refsTermAcc (con c es) rest = c ∷ refsElimsAcc es rest
-    refsTermAcc (def f es) rest = f ∷ refsElimsAcc es rest
-    refsTermAcc (lam _ (Refl.abs _ body)) rest = refsTermAcc body rest
-    refsTermAcc (pat-lam cs es) rest =
-      refsElimsAcc es (refsClausesAcc cs rest)
-    refsTermAcc (meta _ es) rest = refsElimsAcc es rest
-    refsTermAcc _ rest = rest
+    auditTermRefs :
+      List Name -> List Nat -> Bool -> Term -> List Name ->
+      List Nat × (Bool × List Name)
+    auditTermRefs wl erasedIdxs _ (var index args) rest
+      with auditElimsRefs wl erasedIdxs False args rest
+    ... | (counts , (ok , refs)) =
+      (if natMem index erasedIdxs then counts else incAt index counts , (ok , refs))
+    auditTermRefs wl erasedIdxs _ (con name args) rest =
+      auditElimsRefs wl erasedIdxs False args (name ∷ rest)
+    auditTermRefs wl erasedIdxs allowDup (def name args) rest
+      with isPrimitiveCopyBoundary name
+    ... | True = auditCopySpineRefs wl erasedIdxs args (name ∷ rest)
+    ... | False with isRawDup name
+    ...   | True = ([] , (False , name ∷ rest))
+    ...   | False = auditElimsRefs wl erasedIdxs False args (name ∷ rest)
+    auditTermRefs wl erasedIdxs _ (lam _ (Refl.abs _ body)) rest
+      with auditTermRefs wl (shiftIdxs erasedIdxs) False body rest
+    ... | (counts , (ok , refs)) with popLam0 (counts , ok)
+    ...   | (counts′ , ok′) = (counts′ , (ok′ , refs))
+    auditTermRefs _ _ _ (pat-lam [] _) rest = ([] , (False , rest))
+    auditTermRefs wl erasedIdxs _ (pat-lam (clause ∷ clauses) args) rest
+      with auditClausesRefs wl erasedIdxs False (clause ∷ clauses) rest
+    ... | (clauseCounts , (clausesOK , clauseRefs))
+      with auditElimsRefs wl erasedIdxs False args clauseRefs
+    ...   | (argCounts , (argsOK , refs)) =
+      (vecAdd argCounts clauseCounts , (argsOK && clausesOK , refs))
+    auditTermRefs _ _ _ (lit _) rest = ([] , (True , rest))
+    auditTermRefs _ _ _ (meta _ _) rest = ([] , (False , rest))
+    auditTermRefs _ _ _ unknown rest = ([] , (False , rest))
+    auditTermRefs _ _ _ (Refl.pi _ _) rest = ([] , (False , rest))
+    auditTermRefs _ _ _ (agda-sort _) rest = ([] , (False , rest))
 
-    refsElimsAcc : List (Arg Term) -> List Name -> List Name
-    refsElimsAcc [] rest = rest
-    refsElimsAcc (arg info term ∷ es) rest =
-      if isRuntimeArg info
-        then refsTermAcc term (refsElimsAcc es rest)
-        else refsElimsAcc es rest
+    auditElimsRefs :
+      List Name -> List Nat -> Bool -> List (Arg Term) -> List Name ->
+      List Nat × (Bool × List Name)
+    auditElimsRefs _ _ _ [] rest = ([] , (True , rest))
+    auditElimsRefs wl erasedIdxs allowDup (arg info term ∷ args) rest
+      with isRuntimeArg info
+    ... | False = auditElimsRefs wl erasedIdxs allowDup args rest
+    ... | True with isVisibleArg info
+    ...   | False with isTypeLevelArg erasedIdxs term
+    ...     | True = auditElimsRefs wl erasedIdxs allowDup args rest
+    ...     | False = auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
+    ...   | True = auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
 
+    auditElimsRefsAndHead :
+      List Name -> List Nat -> Bool -> Term -> List (Arg Term) -> List Name ->
+      List Nat × (Bool × List Name)
+    auditElimsRefsAndHead wl erasedIdxs allowDup term args rest
+      with auditElimsRefs wl erasedIdxs allowDup args rest
+    ... | (tailCounts , (tailOK , tailRefs))
+      with auditTermRefs wl erasedIdxs allowDup term tailRefs
+    ...   | (headCounts , (headOK , refs)) =
+      (vecAdd headCounts tailCounts , (headOK && tailOK , refs))
+
+    auditCopySpineRefs :
+      List Name -> List Nat -> List (Arg Term) -> List Name ->
+      List Nat × (Bool × List Name)
+    auditCopySpineRefs _ _ [] rest = ([] , (False , rest))
+    auditCopySpineRefs wl erasedIdxs (arg info term ∷ args) rest
+      with isRuntimeArg info
+    ... | False = auditCopySpineRefs wl erasedIdxs args rest
+    ... | True with isVisibleArg info
+    ...   | False with isTypeLevelArg erasedIdxs term
+    ...     | True = auditCopySpineRefs wl erasedIdxs args rest
+    ...     | False = ([] , (False , rest))
+    ...   | True with auditElimsRefs wl erasedIdxs False args rest
+    ...     | (tailCounts , (tailOK , tailRefs))
+      with auditCopyArgRefs wl erasedIdxs term tailRefs
+    ...       | (headCounts , (headOK , refs)) =
+      (vecAdd headCounts tailCounts , (headOK && tailOK , refs))
+
+    auditCopyArgRefs :
+      List Name -> List Nat -> Term -> List Name ->
+      List Nat × (Bool × List Name)
+    auditCopyArgRefs wl erasedIdxs (def adapter args) rest
+      with auditElimsRefs wl erasedIdxs False args (adapter ∷ rest)
+    ... | (counts , (ok , refs)) =
+      (counts , (ok && nameMember adapter wl && isRawDup adapter , refs))
+    auditCopyArgRefs _ _ _ rest = ([] , (False , rest))
+
+    auditClausesRefs :
+      List Name -> List Nat -> Bool -> List Clause -> List Name ->
+      List Nat × (Bool × List Name)
+    auditClausesRefs _ _ _ [] rest = ([] , (True , rest))
+    auditClausesRefs _ _ _ (absurd-clause _ patterns ∷ _) rest =
+      ([] , (False , refsPatsAcc patterns rest))
+    auditClausesRefs wl outerErased allowDup (clause tel patterns body ∷ clauses) rest
+      with auditClausesRefs wl outerErased allowDup clauses rest
+    ... | (tailCounts , (tailOK , tailRefs))
+      with auditTermRefs wl
+        (appendNats (collectErasedIdxs zero (reverseList tel))
+          (shiftNIdxs (listLen tel) outerErased))
+        allowDup body tailRefs
+    ...   | (bodyCounts , (bodyOK , bodyRefs)) =
+      let reverseTel = reverseList tel
+          copyFlags = copyableTelDomains tel
+          (_ , (inOK , outerCounts)) = peelTel reverseTel copyFlags bodyCounts
+      in ( vecMax outerCounts tailCounts
+         , (auditPatterns wl patterns && bodyOK && inOK && tailOK
+           , refsPatsAcc patterns bodyRefs)
+         )
+
+    auditClauseRefs :
+      List Name -> Bool -> List (Σ ReflString (\ _ -> Arg Refl.Type)) ->
+      List (Arg Refl.Pattern) -> Term -> List Name ->
+      List Occur × (Bool × List Name)
+    auditClauseRefs wl allowDup tel patterns body rest
+      with auditTermRefs wl (collectErasedIdxs zero (reverseList tel))
+        allowDup body rest
+    ... | (bodyCounts , (bodyOK , bodyRefs)) =
+      let reverseTel = reverseList tel
+          copyFlags = copyableTelDomains tel
+          (occurrences , (inOK , remaining)) =
+            peelTel reverseTel copyFlags bodyCounts
+      in ( reverseList occurrences
+         , ( auditPatterns wl patterns && bodyOK && inOK && allZeroCounts remaining
+           , refsPatsAcc patterns bodyRefs
+           )
+         )
+
+    auditTopTailRefs :
+      List Name -> Bool -> List Clause -> List Name ->
+      List Occur × (Bool × List Name)
+    auditTopTailRefs _ _ [] rest = ([] , (True , rest))
+    auditTopTailRefs _ _ (absurd-clause _ patterns ∷ _) rest =
+      ([] , (False , refsPatsAcc patterns rest))
+    auditTopTailRefs wl allowDup (clause tel patterns body ∷ clauses) rest
+      with auditTopTailRefs wl allowDup clauses rest
+    ... | (tailOccurrences , (tailOK , tailRefs))
+      with auditClauseRefs wl allowDup tel patterns body tailRefs
+    ...   | (occurrences , (ok , refs)) =
+      (lubOccsFlex occurrences tailOccurrences , (ok && tailOK , refs))
+
+    auditTopClausesRefs :
+      List Name -> Bool -> List Clause -> List Name ->
+      List Occur × (Bool × List Name)
+    auditTopClausesRefs _ _ [] rest = ([] , (False , rest))
+    auditTopClausesRefs _ _ (absurd-clause _ patterns ∷ _) rest =
+      ([] , (False , refsPatsAcc patterns rest))
+    auditTopClausesRefs wl allowDup (clause tel patterns body ∷ clauses) rest
+      with auditTopTailRefs wl allowDup clauses rest
+    ... | (tailOccurrences , (tailOK , tailRefs))
+      with auditClauseRefs wl allowDup tel patterns body tailRefs
+    ...   | (occurrences , (ok , refs)) =
+      (lubOccsFlex occurrences tailOccurrences , (ok && tailOK , refs))
+
+    auditTermVec : List Name -> List Nat -> Bool -> Term -> List Nat × Bool
+    auditTermVec wl erasedIdxs allowDup term with auditTermRefs wl erasedIdxs allowDup term []
+    ... | (counts , (ok , _)) = (counts , ok)
+
+    auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> List Nat × Bool
+    auditElimsVec wl erasedIdxs allowDup args with auditElimsRefs wl erasedIdxs allowDup args []
+    ... | (counts , (ok , _)) = (counts , ok)
+
+    auditCopyArgument : List Name -> List Nat -> Term -> List Nat × Bool
+    auditCopyArgument wl erasedIdxs term with auditCopyArgRefs wl erasedIdxs term []
+    ... | (counts , (ok , _)) = (counts , ok)
+
+  mutual
+    -- Successful pattern audits admit constructor, variable and literal
+    -- patterns only. Dot/projection patterns are rejected before a certificate
+    -- can be produced, so they carry no dependency edges in an accepted audit.
     refsPatAcc : Refl.Pattern -> List Name -> List Name
     refsPatAcc (Refl.con c ps) rest = c ∷ refsPatsAcc ps rest
-    refsPatAcc (Refl.dot t) rest = refsTermAcc t rest
-    refsPatAcc (Refl.proj f) rest = f ∷ rest
     refsPatAcc _ rest = rest
 
     refsPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
     refsPatsAcc [] rest = rest
     refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
-
-    refsClausesAcc : List Clause -> List Name -> List Name
-    refsClausesAcc [] rest = rest
-    refsClausesAcc (absurd-clause _ ps ∷ cs) rest =
-      refsPatsAcc ps (refsClausesAcc cs rest)
-    refsClausesAcc (clause _ ps body ∷ cs) rest =
-      refsPatsAcc ps (refsTermAcc body (refsClausesAcc cs rest))
-
-  refsClauses : List Clause -> List Name
-  refsClauses clauses = refsClausesAcc clauses []
 
   @0 intCopyAdapterAccepted :
     auditCopyArgument (quote dupInt ∷ []) [] (def (quote dupInt) []) ≡ ([] , True)
@@ -5795,9 +5929,10 @@ module ReflectionAudit where
       caseDef (function cs) =
         getType fn
           >>=TC \ ty ->
-            let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
+            let (occs , (affineOK , clauseRefs)) =
+                  auditTopClausesRefs wl (isPrimitiveCopyBoundary fn) cs []
                 (polOK , typeRefs) = auditPolTypeAndRefs ty []
-                refs = appendNames (refsClauses cs) typeRefs
+                refs = appendNames clauseRefs typeRefs
             in if not polOK then
                  typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
                else if not affineOK then
