@@ -4925,10 +4925,13 @@ module ReflectionAudit where
   nameMember _ [] = False
   nameMember x (y ∷ ys) = primQNameEquality x y || nameMember x ys
 
+  {- Syntactic candidate only; the reflected validator checks actual Set₀ fields. -}
   classifyDataKind : Name -> DataKind
-  classifyDataKind nm with nameMember nm (reusableDataTypes learnerBendManifest)
-  ... | True  = reusableDataKind
-  ... | False = affineKind
+  classifyDataKind nm with
+    primQNameEquality nm (quote Level) ||
+    nameMember nm (trustedUniverses learnerBendManifest)
+  ... | True  = affineKind
+  ... | False = reusableDataKind
 
   isContractionType : Name -> Bool
   isContractionType nm with classifyDataKind nm
@@ -4984,30 +4987,86 @@ module ReflectionAudit where
   isVisibleArg (arg-info instance′ _) = False
 
   {-
-    Bend-style Data boundary: a whitelisted immutable type is reusable.
-    Parameterized containers are reusable only when every type argument is
-    itself whitelisted Data. Function values remain affine; the optimizer
-    stream uses the ordinary lazy List spine with reusable Int elements.
+    Small Π values are set-valued when every computational domain and
+    codomain is small. Universe-valued domains remain large. The environments
+    distinguish small type parameters from small data indices.
   -}
   mutual
     isCopyableDataType : Term -> Bool
-    isCopyableDataType (def nm es) =
-      isContractionType nm && isCopyableDataTypeArgs es
-    isCopyableDataType _ = False
+    isCopyableDataType = isCopyableDataTypeIn [] []
+
+    isCopyableDataTypeIn : List Nat -> List Nat -> Term -> Bool
+    isCopyableDataTypeIn typeParams valueParams (def nm es) =
+      isContractionType nm &&
+      isCopyableDataTypeArgsIn typeParams valueParams es
+    isCopyableDataTypeIn typeParams valueParams (var index es) =
+      natMem index typeParams &&
+      isCopyableDataTypeArgsIn typeParams valueParams es
+    isCopyableDataTypeIn typeParams valueParams
+      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+        ( isCopyableDataTypeIn typeParams valueParams dom ||
+          (isErasedDomain (arg info dom) && not (isSortOrLevel dom)) ) &&
+        isCopyableDataTypeIn
+          (shiftIdxs typeParams)
+          (zero ∷ shiftIdxs valueParams) cod
+    isCopyableDataTypeIn _ _ _ = False
 
     isCopyableDataTypeArgs : List (Arg Term) -> Bool
-    isCopyableDataTypeArgs [] = True
-    isCopyableDataTypeArgs (arg _ ty ∷ es) =
-      (isUniverseLevelTerm ty || isCopyableDataType ty) &&
-      isCopyableDataTypeArgs es
+    isCopyableDataTypeArgs = isCopyableDataTypeArgsIn [] []
+
+    isCopyableDataTypeArgsIn :
+      List Nat -> List Nat -> List (Arg Term) -> Bool
+    isCopyableDataTypeArgsIn _ _ [] = True
+    isCopyableDataTypeArgsIn typeParams valueParams (arg _ ty ∷ es) =
+      ( isUniverseLevelTerm ty ||
+        isSmallIndexArgument valueParams ty ||
+        isCopyableDataTypeIn typeParams valueParams ty ) &&
+      isCopyableDataTypeArgsIn typeParams valueParams es
+
+    isSmallIndexArgument : List Nat -> Term -> Bool
+    isSmallIndexArgument valueParams (var index []) =
+      natMem index valueParams
+    isSmallIndexArgument _ _ = False
 
     isUniverseLevelTerm : Term -> Bool
     isUniverseLevelTerm (def nm _) =
       nameMember nm (trustedUniverses learnerBendManifest)
     isUniverseLevelTerm _ = False
 
-  isCopyableDomain : Arg Refl.Type -> Bool
-  isCopyableDomain (arg _ ty) = isCopyableDataType ty
+  isSet0UniverseLevel : Term -> Bool
+  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
+  isSet0UniverseLevel
+    (def nm (arg _ left ∷ arg _ right ∷ [])) =
+      primQNameEquality nm (quote _⊔_) &&
+      isSet0UniverseLevel left && isSet0UniverseLevel right
+  isSet0UniverseLevel _ = False
+
+  isSet0TypeParameterDomain : Term -> Bool
+  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
+    isSet0UniverseLevel level
+  isSet0TypeParameterDomain _ = False
+
+  copyableTelDomainsAcc :
+    List Nat -> List Nat ->
+    List (Σ ReflString (\\ _ -> Arg Refl.Type)) -> List Bool
+  copyableTelDomainsAcc _ _ [] = []
+  copyableTelDomainsAcc typeParams valueParams
+    ((_ Σ, arg info dom) ∷ tel) =
+      let small = isCopyableDataTypeIn typeParams valueParams dom
+          erasedProof = not (isRuntimeArg info) && not (isSortOrLevel dom)
+          typeParams′ =
+            if isSet0TypeParameterDomain dom
+              then zero ∷ shiftIdxs typeParams
+              else shiftIdxs typeParams
+          valueParams′ =
+            if small || erasedProof
+              then zero ∷ shiftIdxs valueParams
+              else shiftIdxs valueParams
+      in small ∷ copyableTelDomainsAcc typeParams′ valueParams′ tel
+
+  copyableTelDomains :
+    List (Σ ReflString (\\ _ -> Arg Refl.Type)) -> List Bool
+  copyableTelDomains tel = reverseList (copyableTelDomainsAcc [] [] tel)
 
   auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
@@ -5083,14 +5142,18 @@ module ReflectionAudit where
   popLam0 ([]      , ok) = ([] , ok)
   popLam0 (c0 ∷ cs , ok) = (cs , ok && natLe c0 (suc zero))
 
-  peelTel : List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List Nat -> (List Occur × (Bool × List Nat))
-  peelTel [] bcs = ([] , (True , bcs))
-  peelTel ((_ Σ, dom) ∷ ts) [] with peelTel ts []
+  peelTel :
+    List (Σ ReflString (\ _ -> Arg Refl.Type)) ->
+    List Bool -> List Nat -> (List Occur × (Bool × List Nat))
+  peelTel [] _ bcs = ([] , (True , bcs))
+  peelTel (_ ∷ tel) [] _ = ([] , (False , []))
+  peelTel (_ ∷ tel) (_ ∷ flags) [] with peelTel tel flags []
   ... | (occs , (ok , remCs)) = (□ ∷ occs , (ok , remCs))
-  peelTel ((_ Σ, dom) ∷ ts) (c ∷ cs) with peelTel ts cs
-  ... | (occs , (okRest , remCs)) with isErasedDomain dom
+  peelTel ((Σ , arg info dom) ∷ tel) (copyable ∷ flags) (c ∷ cs)
+    with peelTel tel flags cs
+  ... | (occs , (okRest , remCs)) with isErasedDomain (arg info dom)
   ...   | True  = (□ ∷ occs , (okRest && auditNatEq c zero , remCs))
-  ...   | False with isCopyableDomain dom
+  ...   | False with copyable
   ...     | True  = (□ ∷ occs , (okRest , remCs))
   ...     | False =
         ((if auditNatEq c (suc zero) then ■ else □) ∷ occs ,
@@ -5237,7 +5300,8 @@ module ReflectionAudit where
           revTel                 = reverseList tel
           innerErased            = appendNats (collectErasedIdxs zero revTel) (shiftNIdxs (listLen tel) outerErased)
           (bcs , bok)            = auditTermVec wl innerErased allowDup body
-          (_ , (inOk , outerCs)) = peelTel revTel bcs
+          copyFlags              = copyableTelDomains tel
+          (_ , (inOk , outerCs)) = peelTel revTel copyFlags bcs
           (ccs , cok)            = auditClausesVec wl outerErased allowDup cs
       in (vecMax outerCs ccs , pok && bok && inOk && cok)
 
@@ -5438,7 +5502,8 @@ module ReflectionAudit where
         revTel                 = reverseList tel
         erasedIdxs             = collectErasedIdxs zero revTel
         (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
-        (occs , (inOk , remCs)) = peelTel revTel bcs
+        copyFlags              = copyableTelDomains tel
+        (occs , (inOk , remCs)) = peelTel revTel copyFlags bcs
     in (reverseList occs , pok && bok && inOk && allZeroCounts remCs)
 
   clauseAuditStatus : List Name -> Bool -> Clause -> Nat
@@ -5447,9 +5512,10 @@ module ReflectionAudit where
         revTel                 = reverseList tel
         erasedIdxs             = collectErasedIdxs zero revTel
         (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
+        copyFlags              = copyableTelDomains tel
         shapeOK                = auditTermShape wl erasedIdxs body
         nestedPatternsOK       = patternAuditTerm wl body
-        (_ , (inOk , remCs))   = peelTel revTel bcs
+        (_ , (inOk , remCs))   = peelTel revTel copyFlags bcs
     in if not pok then suc zero
        else if not bok then
          if not nestedPatternsOK then
@@ -5639,22 +5705,35 @@ module ReflectionAudit where
     isUniverseLevelFieldArgument _ ty = isUniverseLevelTerm ty
 
     isCopyableDataFieldType :
-      Name -> List Nat -> List Nat -> Term -> Bool
-    isCopyableDataFieldType owner typeParams levelParams (var index es) =
-      natMem index typeParams &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
-    isCopyableDataFieldType owner typeParams levelParams (def nm es) =
-      (isContractionType nm || primQNameEquality nm owner) &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
-    isCopyableDataFieldType _ _ _ _ = False
+      Name -> List Nat -> List Nat -> List Nat -> Term -> Bool
+    isCopyableDataFieldType owner typeParams levelParams valueParams
+      (var index es) =
+        natMem index typeParams &&
+        isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams es
+    isCopyableDataFieldType owner typeParams levelParams valueParams
+      (def nm es) =
+        (isContractionType nm || primQNameEquality nm owner) &&
+        isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams es
+    isCopyableDataFieldType owner typeParams levelParams valueParams
+      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+        ( isCopyableDataFieldType
+            owner typeParams levelParams valueParams dom ||
+          (isErasedDomain (arg info dom) && not (isSortOrLevel dom)) ) &&
+        isCopyableDataFieldType owner
+          (shiftIdxs typeParams) (shiftIdxs levelParams)
+          (zero ∷ shiftIdxs valueParams) cod
+    isCopyableDataFieldType _ _ _ _ _ = False
 
     isCopyableDataFieldTypeArgs :
-      Name -> List Nat -> List Nat -> List (Arg Term) -> Bool
-    isCopyableDataFieldTypeArgs _ _ _ [] = True
-    isCopyableDataFieldTypeArgs owner typeParams levelParams (arg _ ty ∷ es) =
-      (isUniverseLevelFieldArgument levelParams ty ||
-       isCopyableDataFieldType owner typeParams levelParams ty) &&
-      isCopyableDataFieldTypeArgs owner typeParams levelParams es
+      Name -> List Nat -> List Nat -> List Nat -> List (Arg Term) -> Bool
+    isCopyableDataFieldTypeArgs _ _ _ _ [] = True
+    isCopyableDataFieldTypeArgs owner typeParams levelParams valueParams
+      (arg _ ty ∷ es) =
+        ( isUniverseLevelFieldArgument levelParams ty ||
+          isSmallIndexArgument valueParams ty ||
+          isCopyableDataFieldType owner typeParams levelParams valueParams ty ) &&
+        isCopyableDataFieldTypeArgs owner
+          typeParams levelParams valueParams es
 
     {-
       Each runtime field of a reusable datatype must itself have a Data type.
@@ -5676,7 +5755,7 @@ module ReflectionAudit where
     auditCopyableDataFields owner zero typeParams levelParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         if isRuntimeArg info
-          then isCopyableDataFieldType owner typeParams levelParams dom &&
+          then isCopyableDataFieldType owner typeParams levelParams [] dom &&
                auditCopyableDataFields owner zero
                  (shiftIdxs typeParams) (shiftIdxs levelParams) cod
           else auditCopyableDataFields owner zero
@@ -5729,9 +5808,9 @@ module ReflectionAudit where
     classifyDataKind (quote Int) ≡ reusableDataKind
   intHasReusableDataKind = refl
 
-  @0 reflectionTermsRemainAffineByDefault :
-    classifyDataKind (quote Term) ≡ affineKind
-  reflectionTermsRemainAffineByDefault = refl
+  @0 reflectionTermsAreDataCandidates :
+    classifyDataKind (quote Term) ≡ reusableDataKind
+  reflectionTermsAreDataCandidates = refl
 
   @0 wordIsReusableData :
     isCopyableDataType (def (quote Word) []) ≡ True
@@ -5748,23 +5827,43 @@ module ReflectionAudit where
           (def (quote Int) []) ∷ [])) ≡ True
   listOfIntsIsReusableData = refl
 
-  @0 listOfFunctionsAreNotReusableData :
+  @0 listOfSmallFunctionsIsReusableData :
     isCopyableDataType
       (def (quote List)
         (arg (arg-info hidden (modality relevant quantity-0))
           (Refl.pi
             (arg (arg-info visible (modality relevant quantity-ω))
               (def (quote Int) []))
-            (Refl.abs "x" (def (quote Int) []))) ∷ [])) ≡ False
-  listOfFunctionsAreNotReusableData = refl
+            (Refl.abs "x" (def (quote Bool) []))) ∷ [])) ≡ True
+  listOfSmallFunctionsIsReusableData = refl
 
-  @0 functionValuedFieldIsNotData :
-    isCopyableDataFieldType (quote Int) [] []
+  @0 smallFunctionValuedFieldIsData :
+    isCopyableDataFieldType (quote Int) [] [] []
       (Refl.pi
         (arg (arg-info visible (modality relevant quantity-ω))
           (def (quote Int) []))
-        (Refl.abs "x" (def (quote Int) []))) ≡ False
-  functionValuedFieldIsNotData = refl
+        (Refl.abs "x" (def (quote Bool) []))) ≡ True
+  smallFunctionValuedFieldIsData = refl
+
+  @0 higherOrderSmallPiIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs "x"
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (def (quote Bool) []))
+            (Refl.abs "y" (def (quote Integer) []))))) ≡ True
+  higherOrderSmallPiIsReusable = refl
+
+  @0 universePiRemainsAffine :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A" (def (quote Int) []))) ≡ False
+  universePiRemainsAffine = refl
 
   @0 typeValuesAreNotReusableData :
     isCopyableDataType
@@ -5949,17 +6048,9 @@ module ReflectionAudit where
       caseDef (data-type _ cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
-        else Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            if not (isSet0DataSig ty)
-              then typeError (strErr "Non-Set0 datatype in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-              else returnTC ([] , cs)
+          else validateCopyableDataType fn >>TC returnTC ([] , cs)
       caseDef (record-type c _) =
-        Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            if not (isSet0DataSig ty)
-              then typeError (strErr "Non-Set0 record in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
-              else returnTC ([] , c ∷ [])
+        validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
         validateDeclaredConstructor d fn >>TC
         Refl.withReconstructed True (getType fn)
