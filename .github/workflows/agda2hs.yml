@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep only latest revision for each PR/branch; stale revisions waste the
-  # single expensive Agda2HS check and can contend for runner resources.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Isolate revisions so a runner shutdown cannot strand later PR commits
+  # behind an abandoned in-progress run. Duplicate runs for one SHA coalesce.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
