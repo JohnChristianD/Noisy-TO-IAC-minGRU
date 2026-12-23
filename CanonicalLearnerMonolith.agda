@@ -336,7 +336,7 @@ xorWord64 = specializeWordBitOperation bitXorOp bits64
 
 complementWord64 : Word -> Word
 complementWord64 value =
-  word64FromNat (word64Mask - word64ToNat value)
+  xorWord64 value (word64FromNat word64Mask)
 
 shiftLWord64 : Word -> Nat -> Word
 shiftLWord64 value amount =
