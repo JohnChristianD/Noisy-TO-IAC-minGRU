@@ -1,7 +1,6 @@
 {-# OPTIONS
 --erasure
 --no-projection-like
---no-fast-reduce
 --type-in-type
 --no-termination-check
 --no-positivity-check
