@@ -1012,12 +1012,17 @@ module Metatheory where
   RunsTo : Nat -> Nat -> Nat -> Set
   RunsTo e x v = Exists Nat (λ fuel → qStep e x fuel ≡ halt v)
 
-  qStepZero : ∀ e x -> qStep e x zero ≡ pending
+  qStepZero :
+    ∀ e x ->
+    SMNOnCodes.codeStep smnOnCodes e x zero ≡ pending
   qStepZero = SMNOnCodes.codeZero smnOnCodes
 
   qStepSmnRule :
     ∀ e idx x fuel ->
-    qStep (qSmn e idx) x (suc fuel) ≡ qStep e (qPair idx x) fuel
+    SMNOnCodes.codeStep smnOnCodes
+      (SMNOnCodes.codeSMN smnOnCodes e idx) x (suc fuel) ≡
+    SMNOnCodes.codeStep smnOnCodes e
+      (SMNOnCodes.codePair smnOnCodes idx x) fuel
   qStepSmnRule = SMNOnCodes.codeSMNRule smnOnCodes
 
   {-# REWRITE qStepZero qStepSmnRule #-}
