@@ -5149,7 +5149,7 @@ module ReflectionAudit where
   peelTel (_ ∷ tel) [] _ = ([] , (False , []))
   peelTel (_ ∷ tel) (_ ∷ flags) [] with peelTel tel flags []
   ... | (occs , (ok , remCs)) = (□ ∷ occs , (ok , remCs))
-  peelTel ((Σ , arg info dom) ∷ tel) (copyable ∷ flags) (c ∷ cs)
+  peelTel ((_ Σ, arg info dom) ∷ tel) (copyable ∷ flags) (c ∷ cs)
     with peelTel tel flags cs
   ... | (occs , (okRest , remCs)) with isErasedDomain (arg info dom)
   ...   | True  = (□ ∷ occs , (okRest && auditNatEq c zero , remCs))
