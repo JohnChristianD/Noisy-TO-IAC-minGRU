@@ -5040,7 +5040,11 @@ module ReflectionAudit where
           (if isUniverseTypeParameterDomain dom
             then zero ∷ smallShiftIndices typeParams
             else smallShiftIndices typeParams)
-          (zero ∷ smallShiftIndices valueParams) cod
+          (if isCopyableDataTypeIn typeParams valueParams dom ||
+              (isErasedDomain (arg info dom) &&
+               not (isUniverseTypeParameterDomain dom))
+            then zero ∷ smallShiftIndices valueParams
+            else smallShiftIndices valueParams) cod
     isCopyableDataTypeIn _ _ _ = False
 
     isCopyableDataTypeArgs : List (Arg Term) -> Bool
@@ -5743,7 +5747,12 @@ module ReflectionAudit where
             then zero ∷ shiftIdxs typeParams
             else shiftIdxs typeParams)
           (shiftIdxs levelParams)
-          (zero ∷ shiftIdxs valueParams) cod
+          (if isCopyableDataFieldType
+                owner typeParams levelParams valueParams dom ||
+              (isErasedDomain (arg info dom) &&
+               not (isUniverseTypeParameterDomain dom))
+            then zero ∷ shiftIdxs valueParams
+            else shiftIdxs valueParams) cod
     isCopyableDataFieldType _ _ _ _ _ = False
 
     isCopyableDataFieldTypeArgs :
