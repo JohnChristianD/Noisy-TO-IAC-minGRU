@@ -1037,20 +1037,32 @@ module Metatheory where
        RunsTo (qSmn e idx) x v)
   qStepSmn e idx x v = MkAffPair fwd bwd
     where
+      eqSymRelevant : ∀ {a : Set} {left right : a} ->
+        left ≡ right -> right ≡ left
+      eqSymRelevant refl = refl
+
+      eqTransRelevant :
+        ∀ {a : Set} {left middle right : a} ->
+        left ≡ middle -> middle ≡ right -> left ≡ right
+      eqTransRelevant refl next = next
+
       fwd : RunsTo (qSmn e idx) x v -> RunsTo e (qPair idx x) v
       fwd p with Exists.val p | Exists.prf p
       ... | zero | eq =
         botElim
           (pending≢halt
-            (eqTrans (eqSym (qStepZero (qSmn e idx) x)) eq))
+            (eqTransRelevant
+              (eqSymRelevant (qStepZero (qSmn e idx) x)) eq))
       ... | suc k | eq =
-        witness k (eqTrans (eqSym (qStepSmnRule e idx x k)) eq)
+        witness k
+          (eqTransRelevant
+            (eqSymRelevant (qStepSmnRule e idx x k)) eq)
 
       bwd : RunsTo e (qPair idx x) v -> RunsTo (qSmn e idx) x v
       bwd p =
         witness
           (suc (Exists.val p))
-          (eqTrans
+          (eqTransRelevant
             (qStepSmnRule e idx x (Exists.val p))
             (Exists.prf p))
 
