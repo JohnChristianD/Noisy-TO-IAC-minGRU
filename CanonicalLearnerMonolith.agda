@@ -639,23 +639,6 @@ fixedLogGuardScale = 340282366920938463463374607431768211456
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
 
-{-
-  Erased specification retained from the Cayley/quadrance formulation:
-  the Lorentzian quadrance of (fixedScale, tangent) is S² - tangent².
-  This is not in the current integer-log runtime path.
--}
-fixedLorentzianQuadranceKernel : Int -> Integer
-fixedLorentzianQuadranceKernel tangent =
-  fixedScaleSquared - toInteger tangent * toInteger tangent
-
-macro
-  specializeLorentzianQuadrance : Term -> TC ⊤
-  specializeLorentzianQuadrance hole =
-    unify hole (def (quote fixedLorentzianQuadranceKernel) [])
-
-@0 fixedLorentzianQuadrance : Int -> Integer
-fixedLorentzianQuadrance = specializeLorentzianQuadrance
-
 fixedMaxInteger : Integer
 fixedMaxInteger = 9223372036854775807
 
@@ -860,12 +843,6 @@ integerLog2FuelExpansion value = refl
      else fixedLogPositiveFromLog2 raw (integerLog2 raw))
 fixedLogPositiveIntegerLog2Expansion raw = refl
 
-@0 fixedLorentzianQuadranceExpansion :
-  (tangent : Int) ->
-  fixedLorentzianQuadrance tangent ≡
-    (fixedScaleSquared - toInteger tangent * toInteger tangent)
-fixedLorentzianQuadranceExpansion tangent = refl
-
 @0 fixedLog1pIntegerExpansion :
   (value : Int) ->
   fixedLog1pFallback value ≡ fixedLog1pInteger value
@@ -909,10 +886,6 @@ record NumericKernelEquivalenceCertificate : Set₁ where
         (if raw <= 0
          then Haskell.Prelude.fromInteger fixedMinInteger
          else fixedLogPositiveFromLog2 raw (integerLog2 raw))
-    @0 linearQuadranceLaw :
-      (tangent : Int) ->
-      fixedLorentzianQuadrance tangent ≡
-        (fixedScaleSquared - toInteger tangent * toInteger tangent)
     @0 log1pAliasLaw :
       (value : Int) ->
       fixedLog1pFallback value ≡ fixedLog1pInteger value
@@ -938,7 +911,6 @@ record NumericKernelEquivalenceCertificate : Set₁ where
 numericKernelEquivalenceCertificate = record
   { integerLog2FuelLaw = integerLog2FuelExpansion
   ; fixedLogNormalizationLaw = fixedLogPositiveIntegerLog2Expansion
-  ; linearQuadranceLaw = fixedLorentzianQuadranceExpansion
   ; log1pAliasLaw = fixedLog1pIntegerExpansion
   ; atanhFromIntegerLogsLaw = fixedAtanhLog1pIntegerExpansion
   ; atanhLogDifferenceLaw = fixedAtanhLog1pLogDifference
@@ -1316,12 +1288,6 @@ module Metatheory where
         modelRewriteRelation
           (modelQStep (modelQSmn e idx) x (suc fuel))
           (modelQStep e (modelQPair idx x) fuel)
-      @0 modelFixedLog1pRule :
-        (value : Int) ->
-        modelRewriteRelation
-          (fixedLog1pFallback value)
-          (fixedLog1pInteger value)
-
   @0 rewriteFragmentModel : RewriteFragmentModel
   rewriteFragmentModel = record
     { modelDNC = typeTopologyDecidabilityOfNonContinuity
@@ -1337,7 +1303,6 @@ module Metatheory where
     ; modelQStepStationary = λ _ _ _ _ _ _ ()
     ; modelQStepZero = λ _ _ -> refl
     ; modelQStepSmnRule = λ _ _ _ _ -> refl
-    ; modelFixedLog1pRule = λ _ -> refl
     }
 
   qStepSmn :
@@ -4817,15 +4782,12 @@ learnerBendManifest = record
       ∷ quote integerLog2
       ∷ quote fixedLogPositiveFromLog2
       ∷ quote fixedLogPositive
-      ∷ quote specializeLorentzianQuadrance
-      ∷ quote fixedLorentzianQuadranceKernel
       ∷ quote fixedLorentzianQuadrance
       ∷ quote specializeAtanhFromIntegerLogs
       ∷ quote fixedAtanhLog1pKernel
       ∷ quote fixedAtanhLog1p
       ∷ quote integerLog2FuelExpansion
       ∷ quote fixedLogPositiveIntegerLog2Expansion
-      ∷ quote fixedLorentzianQuadranceExpansion
       ∷ quote fixedLog1pIntegerExpansion
       ∷ quote fixedAtanhLog1pIntegerExpansion
       ∷ quote fixedAtanhLog1pLogDifference
