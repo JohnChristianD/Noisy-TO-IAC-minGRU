@@ -919,6 +919,19 @@ record NumericKernelEquivalenceCertificate : Set₁ where
     @0 atanhFromIntegerLogsLaw :
       (value : Int) ->
       fixedAtanhLog1p value ≡ fixedAtanhLog1pKernel value
+    @0 atanhLogDifferenceLaw :
+      (value : Int) ->
+      fixedAtanhLog1p value ≡
+        (if value <= (0 - fixedOne) || value >= fixedOne
+         then Haskell.Prelude.fromInteger fixedMinInteger
+         else fixedDiv
+           (fixedSub (fixedLog1pInteger value)
+                     (fixedLog1pInteger (0 - value)))
+           (fixedRatio 2 1))
+    @0 log1pAtanhArgumentLaw :
+      (value : Int) ->
+      fixedLog1pAtanhArgument value ≡
+        fixedDiv value (fixedAdd (fixedRatio 2 1) value)
 
 @0 numericKernelEquivalenceCertificate :
   NumericKernelEquivalenceCertificate
@@ -928,6 +941,8 @@ numericKernelEquivalenceCertificate = record
   ; linearQuadranceLaw = fixedLorentzianQuadranceExpansion
   ; log1pAliasLaw = fixedLog1pIntegerExpansion
   ; atanhFromIntegerLogsLaw = fixedAtanhLog1pIntegerExpansion
+  ; atanhLogDifferenceLaw = fixedAtanhLog1pLogDifference
+  ; log1pAtanhArgumentLaw = fixedLog1pAtanhArgumentExpansion
   }
 
 
@@ -4799,11 +4814,15 @@ learnerBendManifest = record
       ∷ quote wordBitwise
       ∷ quote specializeIntegerLog2
       ∷ quote integerLog2Kernel
+      ∷ quote integerLog2
       ∷ quote fixedLogPositiveFromLog2
+      ∷ quote fixedLogPositive
       ∷ quote specializeLorentzianQuadrance
       ∷ quote fixedLorentzianQuadranceKernel
+      ∷ quote fixedLorentzianQuadrance
       ∷ quote specializeAtanhFromIntegerLogs
       ∷ quote fixedAtanhLog1pKernel
+      ∷ quote fixedAtanhLog1p
       ∷ quote integerLog2FuelExpansion
       ∷ quote fixedLogPositiveIntegerLog2Expansion
       ∷ quote fixedLorentzianQuadranceExpansion
