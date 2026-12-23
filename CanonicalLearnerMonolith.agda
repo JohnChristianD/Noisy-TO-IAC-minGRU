@@ -4658,6 +4658,8 @@ learnerBendManifest = record
       ∷ quote fixedLog1pAtanhArgumentExpansion
       ∷ quote NumericKernelEquivalenceCertificate
       ∷ quote numericKernelEquivalenceCertificate
+      ∷ quote SMNOnCodes
+      ∷ quote smnOnCodes
       ∷ quote qStep
       ∷ quote qSmn
       ∷ quote qPair
@@ -4864,6 +4866,7 @@ module ReflectionAudit where
     One hereditary occurrence scan defines the small/big frontier. Every
     Set/Type sort is the same frontier, independent of universe index and
     binder quantity. Prop and PropLit remain in the erased proof layer.
+    A variable is large exactly when its binder domain crossed that frontier.
   -}
   typeSortContainsType : Refl.Sort -> Bool
   typeSortContainsType (Refl.set _) = True
@@ -4874,119 +4877,104 @@ module ReflectionAudit where
   typeSortContainsType _ = True
 
   mutual
-    typeContainsTypeIn : List Nat -> List Nat -> Term -> Bool
-    typeContainsTypeIn largeVars conditionalVars (var index args) =
+    typeContainsTypeIn : List Nat -> Term -> Bool
+    typeContainsTypeIn largeVars (var index args) =
       smallNatMember index largeVars ||
-      (not (smallNatMember index conditionalVars) &&
-       typeContainsTypeArgsIn largeVars conditionalVars args)
-    typeContainsTypeIn largeVars conditionalVars (def _ args) =
-      typeContainsTypeArgsIn largeVars conditionalVars args
-    typeContainsTypeIn largeVars conditionalVars (con _ args) =
-      typeContainsTypeArgsIn largeVars conditionalVars args
-    typeContainsTypeIn largeVars conditionalVars
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (def nm args) =
+      primQNameEquality nm (quote Level) ||
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (con _ args) =
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars
       (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
-        let domainBig = typeContainsTypeIn largeVars conditionalVars dom
+        let domainBig = typeContainsTypeIn largeVars dom
             large′ =
               if domainBig then zero ∷ smallShiftIndices largeVars
               else smallShiftIndices largeVars
-            conditional′ = smallShiftIndices conditionalVars
-        in domainBig || typeContainsTypeIn large′ conditional′ cod
-    typeContainsTypeIn largeVars conditionalVars
+        in domainBig || typeContainsTypeIn large′ cod
+    typeContainsTypeIn largeVars
       (lam _ (Refl.abs _ body)) =
-        typeContainsTypeIn
-          (smallShiftIndices largeVars)
-          (zero ∷ smallShiftIndices conditionalVars) body
-    typeContainsTypeIn largeVars conditionalVars (pat-lam clauses args) =
-      typeContainsTypeArgsIn largeVars conditionalVars args ||
-      typeContainsTypeClauses largeVars conditionalVars clauses
-    typeContainsTypeIn _ _ (agda-sort sort) =
+        typeContainsTypeIn (smallShiftIndices largeVars) body
+    typeContainsTypeIn largeVars (pat-lam clauses args) =
+      typeContainsTypeArgsIn largeVars args ||
+      typeContainsTypeClauses largeVars clauses
+    typeContainsTypeIn _ (agda-sort sort) =
       typeSortContainsType sort
-    typeContainsTypeIn _ _ (lit _) = False
-    typeContainsTypeIn _ _ (meta _ _) = True
-    typeContainsTypeIn _ _ unknown = True
+    typeContainsTypeIn _ (lit _) = False
+    typeContainsTypeIn _ (meta _ _) = True
+    typeContainsTypeIn _ unknown = True
 
-    typeContainsTypeArgsIn :
-      List Nat -> List Nat -> List (Arg Term) -> Bool
-    typeContainsTypeArgsIn _ _ [] = False
-    typeContainsTypeArgsIn largeVars conditionalVars (arg _ term ∷ args) =
-      typeContainsTypeIn largeVars conditionalVars term ||
-      typeContainsTypeArgsIn largeVars conditionalVars args
+    typeContainsTypeArgsIn : List Nat -> List (Arg Term) -> Bool
+    typeContainsTypeArgsIn _ [] = False
+    typeContainsTypeArgsIn largeVars (arg _ term ∷ args) =
+      typeContainsTypeIn largeVars term ||
+      typeContainsTypeArgsIn largeVars args
 
     typeExtendTelescope :
-      List Nat -> List Nat ->
+      List Nat ->
       List (Σ ReflString (λ _ → Arg Refl.Type)) ->
-      List Nat × List Nat
-    typeExtendTelescope largeVars conditionalVars [] =
-      largeVars , conditionalVars
-    typeExtendTelescope largeVars conditionalVars
-      ((_ Σ, arg _ dom) ∷ tel) with
-        typeContainsTypeIn largeVars conditionalVars dom
+      List Nat
+    typeExtendTelescope largeVars [] = largeVars
+    typeExtendTelescope largeVars ((_ Σ, arg _ dom) ∷ tel)
+      with typeContainsTypeIn largeVars dom
     ... | True =
-      typeExtendTelescope
-        (zero ∷ smallShiftIndices largeVars)
-        (smallShiftIndices conditionalVars) tel
+      typeExtendTelescope (zero ∷ smallShiftIndices largeVars) tel
     ... | False =
-      typeExtendTelescope
-        (smallShiftIndices largeVars)
-        (zero ∷ smallShiftIndices conditionalVars) tel
+      typeExtendTelescope (smallShiftIndices largeVars) tel
 
     typeContainsTypeTelescope :
-      List Nat -> List Nat ->
+      List Nat ->
       List (Σ ReflString (λ _ → Arg Refl.Type)) -> Bool
-    typeContainsTypeTelescope _ _ [] = False
-    typeContainsTypeTelescope largeVars conditionalVars
-      ((_ Σ, arg _ dom) ∷ tel) with
-        typeContainsTypeIn largeVars conditionalVars dom
+    typeContainsTypeTelescope _ [] = False
+    typeContainsTypeTelescope largeVars ((_ Σ, arg _ dom) ∷ tel)
+      with typeContainsTypeIn largeVars dom
     ... | True = True
     ... | False =
       typeContainsTypeTelescope
-        (smallShiftIndices largeVars)
-        (zero ∷ smallShiftIndices conditionalVars) tel
+        (smallShiftIndices largeVars) tel
 
     typeContainsTypePattern :
-      List Nat -> List Nat -> Refl.Pattern -> Bool
-    typeContainsTypePattern largeVars conditionalVars (Refl.con _ ps) =
-      typeContainsTypePatterns largeVars conditionalVars ps
-    typeContainsTypePattern largeVars conditionalVars (Refl.dot term) =
-      typeContainsTypeIn largeVars conditionalVars term
-    typeContainsTypePattern _ _ _ = False
+      List Nat -> Refl.Pattern -> Bool
+    typeContainsTypePattern largeVars (Refl.con _ ps) =
+      typeContainsTypePatterns largeVars ps
+    typeContainsTypePattern largeVars (Refl.dot term) =
+      typeContainsTypeIn largeVars term
+    typeContainsTypePattern _ _ = False
 
     typeContainsTypePatterns :
-      List Nat -> List Nat -> List (Arg Refl.Pattern) -> Bool
-    typeContainsTypePatterns _ _ [] = False
-    typeContainsTypePatterns largeVars conditionalVars (arg _ p ∷ ps) =
-      typeContainsTypePattern largeVars conditionalVars p ||
-      typeContainsTypePatterns largeVars conditionalVars ps
+      List Nat -> List (Arg Refl.Pattern) -> Bool
+    typeContainsTypePatterns _ [] = False
+    typeContainsTypePatterns largeVars (arg _ p ∷ ps) =
+      typeContainsTypePattern largeVars p ||
+      typeContainsTypePatterns largeVars ps
 
-    typeContainsTypeClauses :
-      List Nat -> List Nat -> List Clause -> Bool
-    typeContainsTypeClauses _ _ [] = False
-    typeContainsTypeClauses largeVars conditionalVars
+    typeContainsTypeClauses : List Nat -> List Clause -> Bool
+    typeContainsTypeClauses _ [] = False
+    typeContainsTypeClauses largeVars
       (absurd-clause tel patterns ∷ clauses) =
-        let (large′ , conditional′) =
-              typeExtendTelescope largeVars conditionalVars tel
-        in typeContainsTypeTelescope largeVars conditionalVars tel ||
-           typeContainsTypePatterns large′ conditional′ patterns ||
-           typeContainsTypeClauses largeVars conditionalVars clauses
-    typeContainsTypeClauses largeVars conditionalVars
+        let large′ = typeExtendTelescope largeVars tel
+        in typeContainsTypeTelescope largeVars tel ||
+           typeContainsTypePatterns large′ patterns ||
+           typeContainsTypeClauses largeVars clauses
+    typeContainsTypeClauses largeVars
       (clause tel patterns body ∷ clauses) =
-        let (large′ , conditional′) =
-              typeExtendTelescope largeVars conditionalVars tel
-        in typeContainsTypeTelescope largeVars conditionalVars tel ||
-           typeContainsTypePatterns large′ conditional′ patterns ||
-           typeContainsTypeIn large′ conditional′ body ||
-           typeContainsTypeClauses largeVars conditionalVars clauses
+        let large′ = typeExtendTelescope largeVars tel
+        in typeContainsTypeTelescope largeVars tel ||
+           typeContainsTypePatterns large′ patterns ||
+           typeContainsTypeIn large′ body ||
+           typeContainsTypeClauses largeVars clauses
 
-  isCopyableDataTypeIn : List Nat -> List Nat -> Term -> Bool
-  isCopyableDataTypeIn largeVars conditionalVars ty =
-    not (typeContainsTypeIn largeVars conditionalVars ty)
+  isCopyableDataTypeIn : List Nat -> Term -> Bool
+  isCopyableDataTypeIn largeVars ty =
+    not (typeContainsTypeIn largeVars ty)
 
   isCopyableDataType : Term -> Bool
-  isCopyableDataType = isCopyableDataTypeIn [] []
+  isCopyableDataType = isCopyableDataTypeIn []
 
   isCopyableDataTypeArgs : List (Arg Term) -> Bool
   isCopyableDataTypeArgs args =
-    not (typeContainsTypeArgsIn [] [] args)
+    not (typeContainsTypeArgsIn [] args)
 
   isSmallIndexArgument : List Nat -> Term -> Bool
   isSmallIndexArgument valueParams (var index []) =
@@ -4999,23 +4987,21 @@ module ReflectionAudit where
   isUniverseLevelTerm _ = False
 
   copyableTelDomainsAcc :
-    List Nat -> List Nat ->
+    List Nat ->
     List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
-  copyableTelDomainsAcc _ _ [] = []
-  copyableTelDomainsAcc largeVars conditionalVars
-    ((_ Σ, arg _ dom) ∷ tel) =
-      let small = isCopyableDataTypeIn largeVars conditionalVars dom
-          large′ =
-            if small then smallShiftIndices largeVars
-            else zero ∷ smallShiftIndices largeVars
-          conditional′ = smallShiftIndices conditionalVars
-      in small ∷ copyableTelDomainsAcc large′ conditional′ tel
+  copyableTelDomainsAcc _ [] = []
+  copyableTelDomainsAcc largeVars ((_ Σ, arg _ dom) ∷ tel) =
+    let small = isCopyableDataTypeIn largeVars dom
+        large′ =
+          if small then smallShiftIndices largeVars
+          else zero ∷ smallShiftIndices largeVars
+    in small ∷ copyableTelDomainsAcc large′ tel
 
   copyableTelDomains :
     List (Σ ReflString (λ _ → Arg Refl.Type)) -> List Bool
-  copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] [] tel)
+  copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] tel)
 
-    auditNatEq : Nat -> Nat -> Bool
+  auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
   auditNatEq zero    (suc _) = False
   auditNatEq (suc _) zero    = False
@@ -5649,16 +5635,13 @@ module ReflectionAudit where
 
     isCopyableDataFieldType :
       Name -> List Nat -> List Nat -> List Nat -> Term -> Bool
-    isCopyableDataFieldType _ typeParams levelParams valueParams ty =
-      not
-        (typeContainsTypeIn []
-          (appendNats typeParams (appendNats levelParams valueParams)) ty)
+    isCopyableDataFieldType _ _ _ _ ty =
+      not (typeContainsTypeIn [] ty)
 
     {-
-      Each runtime field of a reusable datatype must itself have a small type.
-      Small Π fields are admitted when their domains and codomains stay small;
-      large universe domains remain affine. Type and data-index parameters are
-      tracked separately by de Bruijn index.
+      Each runtime field is checked by the same hereditary Type-occurrence scan.
+      Generic parameters are conditional in the datatype declaration; each
+      instantiated use is checked again in its actual binder context.
     -}
     auditCopyableDataFields :
       Name -> Nat -> List Nat -> List Nat -> Refl.Type -> Bool
@@ -5964,25 +5947,25 @@ module ReflectionAudit where
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn parameters cs
-              else typeError (strErr "Reusable datatype is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable datatype does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (record-type ctor _) =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
-              else typeError (strErr "Reusable record is not Set0: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable record does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition axiom =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
-              else typeError (strErr "Reusable axiom is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable axiom is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition prim-fun =
         Refl.withReconstructed True (getType fn)
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
-              else typeError (strErr "Reusable primitive is not an atomic Set0 type: " ∷ strErr (primShowQName fn) ∷ [])
+              else typeError (strErr "Reusable primitive is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (function _) =
         typeError (strErr "Reusable type is a function definition: " ∷ strErr (primShowQName fn) ∷ [])
       caseDefinition (data-cons _ _) =
