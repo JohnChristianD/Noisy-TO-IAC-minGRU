@@ -38,14 +38,18 @@ jobs:
       - name: Add temporary swap for Agda reflection audit
         run: |
           set -euo pipefail
-          sudo fallocate -l 12G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          swapfile="$RUNNER_TEMP/agda-reflection-$GITHUB_RUN_ID.swap"
+          swapon --show
+          if [ ! -e "$swapfile" ]; then
+            sudo fallocate -l 12G "$swapfile"
+            sudo chmod 600 "$swapfile"
+            sudo mkswap "$swapfile"
+            sudo swapon "$swapfile"
+          fi
           sudo sysctl -w vm.swappiness=80
           free -h
           swapon --show
-          df -h /
+          df -h "$RUNNER_TEMP"
 
       - name: Run deriveBend, generate Haskell, and typecheck it
         env:
