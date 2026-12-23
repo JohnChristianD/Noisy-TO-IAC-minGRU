@@ -67,11 +67,13 @@ jobs:
             heartbeat_pid=$!
             trap "kill $heartbeat_pid 2>/dev/null || true; wait $heartbeat_pid 2>/dev/null || true" EXIT
 
-            # Execute the real deriveBend macro and Agda2HS backend.
-            timeout -s INT -k 30s 3600s agda2hs -j4 -v deriveBend:1 -v tc.decl:10 CanonicalLearnerMonolith.agda
+            # Agda parallelism is module-granular and trades memory for time.
+            # These two root targets are monoliths, so keep checking sequential.
+            # Profile definitions rather than pretty-printing every declaration.
+            timeout -s INT -k 30s 3600s agda2hs -v deriveBend:1 --profile=definitions CanonicalLearnerMonolith.agda
 
             # Check the independent proof monolith with stock Agda.
-            timeout -s INT -k 30s 1200s agda -j4 TheoremsMonolith.agda
+            timeout -s INT -k 30s 1200s agda --profile=definitions TheoremsMonolith.agda
 
             test -s CanonicalLearnerMonolith.hs
             echo "First 65 generated Haskell lines:"
