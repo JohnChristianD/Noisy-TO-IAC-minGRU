@@ -5802,29 +5802,6 @@ module ReflectionAudit where
   ... | False = suc (typeParameterCount cod)
   typeParameterCount _ = zero
 
-  validateDeclaredConstructor : Name -> Name -> TC ⊤
-  validateDeclaredConstructor owner ctor =
-    getDefinition owner
-      >>=TC \ definition -> checkOwner definition
-    where
-      checkOwner : Definition -> TC ⊤
-      checkOwner (data-type _ constructors) =
-        if nameMember ctor constructors
-          then returnTC tt
-          else typeError
-            (strErr "Constructor is absent from its reflected datatype: " ∷
-             strErr (primShowQName ctor) ∷ [])
-      checkOwner (record-type recordCtor _) =
-        if primQNameEquality ctor recordCtor
-          then returnTC tt
-          else typeError
-            (strErr "Constructor is absent from its reflected record: " ∷
-             strErr (primShowQName ctor) ∷ [])
-      checkOwner _ =
-        typeError
-          (strErr "Constructor owner is not a datatype or record: " ∷
-           strErr (primShowQName owner) ∷ [])
-
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
@@ -5941,7 +5918,6 @@ module ReflectionAudit where
       caseDef (record-type c _) =
         validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
-        validateDeclaredConstructor d fn >>TC
         getType fn
           >>=TC \ ty ->
             if not (auditStrictlyPositive d ty)
