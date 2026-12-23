@@ -4895,9 +4895,7 @@ module ReflectionAudit where
     typeContainsTypeIn largeVars
       (lam _ (Refl.abs _ body)) =
         typeContainsTypeIn (smallShiftIndices largeVars) body
-    typeContainsTypeIn largeVars (pat-lam clauses args) =
-      typeContainsTypeArgsIn largeVars args ||
-      typeContainsTypeClauses largeVars clauses
+    typeContainsTypeIn _ (pat-lam _ _) = True
     typeContainsTypeIn _ (agda-sort sort) =
       typeSortContainsType sort
     typeContainsTypeIn _ (lit _) = False
@@ -4909,60 +4907,6 @@ module ReflectionAudit where
     typeContainsTypeArgsIn largeVars (arg _ term ∷ args) =
       typeContainsTypeIn largeVars term ||
       typeContainsTypeArgsIn largeVars args
-
-    typeExtendTelescope :
-      List Nat ->
-      List (Σ ReflString (λ _ → Arg Refl.Type)) ->
-      List Nat
-    typeExtendTelescope largeVars [] = largeVars
-    typeExtendTelescope largeVars ((_ Σ, arg _ dom) ∷ tel)
-      with typeContainsTypeIn largeVars dom
-    ... | True =
-      typeExtendTelescope (zero ∷ smallShiftIndices largeVars) tel
-    ... | False =
-      typeExtendTelescope (smallShiftIndices largeVars) tel
-
-    typeContainsTypeTelescope :
-      List Nat ->
-      List (Σ ReflString (λ _ → Arg Refl.Type)) -> Bool
-    typeContainsTypeTelescope _ [] = False
-    typeContainsTypeTelescope largeVars ((_ Σ, arg _ dom) ∷ tel)
-      with typeContainsTypeIn largeVars dom
-    ... | True = True
-    ... | False =
-      typeContainsTypeTelescope
-        (smallShiftIndices largeVars) tel
-
-    typeContainsTypePattern :
-      List Nat -> Refl.Pattern -> Bool
-    typeContainsTypePattern largeVars (Refl.con _ ps) =
-      typeContainsTypePatterns largeVars ps
-    typeContainsTypePattern largeVars (Refl.dot term) =
-      typeContainsTypeIn largeVars term
-    typeContainsTypePattern _ _ = False
-
-    typeContainsTypePatterns :
-      List Nat -> List (Arg Refl.Pattern) -> Bool
-    typeContainsTypePatterns _ [] = False
-    typeContainsTypePatterns largeVars (arg _ p ∷ ps) =
-      typeContainsTypePattern largeVars p ||
-      typeContainsTypePatterns largeVars ps
-
-    typeContainsTypeClauses : List Nat -> List Clause -> Bool
-    typeContainsTypeClauses _ [] = False
-    typeContainsTypeClauses largeVars
-      (absurd-clause tel patterns ∷ clauses) =
-        let large′ = typeExtendTelescope largeVars tel
-        in typeContainsTypeTelescope largeVars tel ||
-           typeContainsTypePatterns large′ patterns ||
-           typeContainsTypeClauses largeVars clauses
-    typeContainsTypeClauses largeVars
-      (clause tel patterns body ∷ clauses) =
-        let large′ = typeExtendTelescope largeVars tel
-        in typeContainsTypeTelescope largeVars tel ||
-           typeContainsTypePatterns large′ patterns ||
-           typeContainsTypeIn large′ body ||
-           typeContainsTypeClauses largeVars clauses
 
   isCopyableDataTypeIn : List Nat -> Term -> Bool
   isCopyableDataTypeIn largeVars ty =
