@@ -222,6 +222,12 @@ twoPowNat (suc n) =
   let half = twoPowNat n
   in half + half
 
+natSubZeroClamp : Nat -> Nat -> Nat
+natSubZeroClamp value zero = value
+natSubZeroClamp zero (suc _) = zero
+natSubZeroClamp (suc value) (suc amount) =
+  natSubZeroClamp value amount
+
 word64ToNat : Word -> Nat
 word64ToNat value =
   unsafeIntToNat
@@ -358,7 +364,7 @@ rotateLWord64 value amount =
      then value
      else orWord64
        (shiftLWord64 value offset)
-       (shiftRWord64 value (64 - offset))
+       (shiftRWord64 value (natSubZeroClamp 64 offset))
 
 rotateRWord64 : Word -> Nat -> Word
 rotateRWord64 value amount =
@@ -367,7 +373,7 @@ rotateRWord64 value amount =
      then value
      else orWord64
        (shiftRWord64 value offset)
-       (shiftLWord64 value (64 - offset))
+       (shiftLWord64 value (natSubZeroClamp 64 offset))
 
 bitWord64 : Nat -> Word
 bitWord64 index =
