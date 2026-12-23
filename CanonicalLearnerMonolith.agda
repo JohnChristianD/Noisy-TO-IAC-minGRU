@@ -4575,10 +4575,7 @@ learnerBendManifest = record
       quote minGruSequenceCotangents
       ∷ quote pufferEncoderCotangents
       ∷ []
-  ; trustedAxioms =
-      quote Haskell.Prelude.integerToWord
-      ∷ quote unsafeIntToNat
-      ∷ []
+  ; trustedAxioms = []
   ; trustedMetatheoryAxioms =
       quote funext
       ∷ quote smnOnCodes
@@ -4601,7 +4598,8 @@ learnerBendManifest = record
       ∷ quote Haskell.Prelude.Num.fromInteger
        -- Philox retains the local native-word xor adapter.
       ∷ quote xorWord32
-      ∷ quote Haskell.Prelude.wordToInteger
+      ∷ quote Agda.Builtin.Word.primWord64ToNat
+      ∷ quote Agda.Builtin.Word.primWord64FromNat
       -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
       ∷ quote Haskell.Prim.Thunk.Thunk
       ∷ quote Haskell.Prim.Thunk.delay
