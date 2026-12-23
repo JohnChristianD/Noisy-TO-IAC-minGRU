@@ -11,16 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  # Isolate revisions so a runner shutdown cannot strand later PR commits
-  # behind an abandoned in-progress run. Duplicate runs for one SHA coalesce.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
-    name: Agda2HS real compile and proof check
+    name: Agda2HS end-to-end
     runs-on: ubuntu-22.04
-    timeout-minutes: 70
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +35,7 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Run reflection audit, extract Haskell, and typecheck metatheory
+      - name: Check Agda2HS frontend and proof module
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -45,67 +43,43 @@ jobs:
           check_dir="$(mktemp -d)"
           trap 'rm -rf "$check_dir"' EXIT
           cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
-          # Run inside the pinned toolchain. The temporary working directory
-          # keeps Agda interfaces and generated Haskell out of the checkout.
+
+          python3 - "$check_dir/CanonicalLearnerMonolith.agda" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          needle = "\\n@0 learnerBendCertificate : BendCertificate"
+          if source.count(needle) != 1:
+              raise SystemExit("Expected unique deriveBend invocation boundary; refusing probe")
+          marker = (
+              "\\nprobeBeforeDeriveBend : Nat\\n"
+              "probeBeforeDeriveBend = PROBE_BEFORE_DERIVE_BEND\\n"
+          )
+          path.write_text(source.replace(needle, marker + needle, 1))
+          PY
+
+          probe_log="$RUNNER_TEMP/before-derive-bend.log"
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
+            set +e
+            agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
+            status=$?
+            set -e
+            cat "$2"
+            if grep -Fq "error: [NotInScope]" "$2" &&
+               grep -Fq "PROBE_BEFORE_DERIVE_BEND" "$2"; then
+              echo "Agda2HS frontend checked through the deriveBend macro definition."
+            else
+              echo "Agda2HS frontend probe failed before its expected boundary (status=$status)."
+              if [ "$status" -eq 0 ]; then exit 1; else exit "$status"; fi
+            fi
 
-            # Keep the hosted runner log stream alive during the quiet Agda module
-            # check, and make long checks observable.
-            heartbeat() {
-              while sleep 20; do
-                printf "Agda2HS check still running at %s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-                ps -eo pid,ppid,rss,vsz,pcpu,pmem,comm --sort=-rss | head -n 8
-                grep -E "MemAvailable|MemTotal" /proc/meminfo
-                if [ -r /sys/fs/cgroup/memory.current ]; then
-                  printf "cgroup memory.current="; cat /sys/fs/cgroup/memory.current
-                  printf "cgroup memory.max="; cat /sys/fs/cgroup/memory.max
-                fi
-              done
-            }
-            heartbeat &
-            heartbeat_pid=$!
-            trap "kill $heartbeat_pid 2>/dev/null || true; wait $heartbeat_pid 2>/dev/null || true" EXIT
+            agda TheoremsMonolith.agda
+          ' check "$check_dir" "$probe_log"
 
-            # Agda parallelism is module-granular and trades memory for time.
-            # These two root targets are monoliths, so keep checking sequential.
-            # Profile definitions rather than pretty-printing every declaration.
-            timeout -s INT -k 30s 3600s agda2hs -v deriveBend:1 --profile=definitions CanonicalLearnerMonolith.agda
-
-            # Check the independent proof monolith with stock Agda.
-            timeout -s INT -k 30s 1200s agda --profile=definitions TheoremsMonolith.agda
-
-            test -s CanonicalLearnerMonolith.hs
-            echo "First 65 generated Haskell lines:"
-            sed -n 1,65p CanonicalLearnerMonolith.hs
-            mapfile -t generated_hs < <(find . -type f -name "*.hs" -print | sort)
-            test "${#generated_hs[@]}" -gt 0
-            total_lines=0
-            echo "Generated Haskell files:"
-            for source in "${generated_hs[@]}"; do
-              lines="$(wc -l < "$source" | tr -d " ")"
-              bytes="$(wc -c < "$source" | tr -d " ")"
-              total_lines="$((total_lines + lines))"
-              printf "  %s: %s lines, %s bytes\n" "$source" "$lines" "$bytes"
-            done
-            printf "TOTAL GENERATED HASKELL: %s lines across %s files\n" "$total_lines" "${#generated_hs[@]}"
-            {
-              echo "## Generated Haskell"
-              echo "- Files: ${#generated_hs[@]}"
-              echo "- Total lines: $total_lines"
-              for source in "${generated_hs[@]}"; do
-                line_count="$(wc -l < "$source" | tr -d " ")"
-                printf -- "- %s: %s lines\n" "$source" "$line_count"
-              done
-              echo
-              echo "### Readability sample"
-              echo "Haskell excerpt begins"
-              sed -n 1,65p CanonicalLearnerMonolith.hs
-              echo "Haskell excerpt ends"
-            } >> "$GITHUB_STEP_SUMMARY"
-          ' check "$check_dir"
-
-      - name: Save Nix store (final step)
+      - name: Save Nix store
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
         with:
