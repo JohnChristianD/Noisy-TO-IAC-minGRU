@@ -5014,18 +5014,8 @@ module ReflectionAudit where
   smallReverse : ∀ {A : Set} -> List A -> List A
   smallReverse xs = smallReverseAcc [] xs
 
-  isSet0UniverseLevel : Term -> Bool
-  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
-  isSet0UniverseLevel
-    (def nm (arg _ left ∷ arg _ right ∷ [])) =
-      primQNameEquality nm (quote _⊔_) &&
-      isSet0UniverseLevel left && isSet0UniverseLevel right
-  isSet0UniverseLevel _ = False
-
-  isSet0TypeParameterDomain : Term -> Bool
-  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
-    isSet0UniverseLevel level
-  isSet0TypeParameterDomain _ = False
+  isUniverseTypeParameterDomain : Term -> Bool
+  isUniverseTypeParameterDomain = isSortOrLevel
 
   {-
     Small Π values are set-valued when every computational domain and
@@ -5048,7 +5038,7 @@ module ReflectionAudit where
         ( isCopyableDataTypeIn typeParams valueParams dom ||
           isErasedDomain (arg info dom) ) &&
         isCopyableDataTypeIn
-          (if isSet0TypeParameterDomain dom
+          (if isUniverseTypeParameterDomain dom
             then zero ∷ smallShiftIndices typeParams
             else smallShiftIndices typeParams)
           (zero ∷ smallShiftIndices valueParams) cod
@@ -5085,7 +5075,7 @@ module ReflectionAudit where
       let small = isCopyableDataTypeIn typeParams valueParams dom
           erasedProof = not (isRuntimeArg info) && not (isSortOrLevel dom)
           typeParams′ =
-            if isSet0TypeParameterDomain dom
+            if isUniverseTypeParameterDomain dom
               then zero ∷ smallShiftIndices typeParams
               else smallShiftIndices typeParams
           valueParams′ =
@@ -5728,9 +5718,7 @@ module ReflectionAudit where
     isLevelTypeDomain _ = False
 
     isDataTypeParameterDomain : Term -> Bool
-    isDataTypeParameterDomain (agda-sort (Refl.lit zero)) = True
-    isDataTypeParameterDomain (agda-sort (Refl.set _)) = True
-    isDataTypeParameterDomain _ = False
+    isDataTypeParameterDomain = isSortOrLevel
 
     isUniverseLevelFieldArgument : List Nat -> Term -> Bool
     isUniverseLevelFieldArgument levels (var index []) = natMem index levels
@@ -5752,7 +5740,7 @@ module ReflectionAudit where
             owner typeParams levelParams valueParams dom ||
           isErasedDomain (arg info dom) ) &&
         isCopyableDataFieldType owner
-          (if isSet0TypeParameterDomain dom
+          (if isUniverseTypeParameterDomain dom
             then zero ∷ shiftIdxs typeParams
             else shiftIdxs typeParams)
           (shiftIdxs levelParams)
@@ -5893,6 +5881,18 @@ module ReflectionAudit where
             (Refl.abs "y" (def (quote Integer) []))))) ≡ True
   higherOrderSmallPiIsReusable = refl
 
+  @0 relevantUniverseDomainIsNotErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ False
+  relevantUniverseDomainIsNotErased = refl
+
+  @0 erasedUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-0))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  erasedUniverseDomainIsErased = refl
+
   @0 universePiRemainsAffine :
     isCopyableDataType
       (Refl.pi
@@ -5901,6 +5901,16 @@ module ReflectionAudit where
         (Refl.abs "A" (def (quote Int) []))) ≡ False
   universePiRemainsAffine = refl
 
+  @0 dependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "count"
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (var zero []) ∷ [])))) ≡ True
+  dependentSmallPiIndexIsReusable = refl
   @0 erasedUniversePiIsReusable :
     isCopyableDataType
       (Refl.pi
