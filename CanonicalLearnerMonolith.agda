@@ -2627,8 +2627,8 @@ data MinGruFrameCache : Set where
 paramWeights : List ParamState -> List Int
 paramWeights [] = []
 paramWeights (mu ∷ sigma ∷ rest) =
-  withParam mu (λ wMu _ _ _ ->
-    withParam sigma (λ wSigma _ _ _ ->
+  withParam mu (λ wMu _ _ ->
+    withParam sigma (λ wSigma _ _ ->
       wMu ∷ wSigma ∷ paramWeights rest))
 paramWeights _ = []
 
