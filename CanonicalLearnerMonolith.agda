@@ -4782,7 +4782,6 @@ learnerBendManifest = record
       ∷ quote integerLog2
       ∷ quote fixedLogPositiveFromLog2
       ∷ quote fixedLogPositive
-      ∷ quote fixedLorentzianQuadrance
       ∷ quote specializeAtanhFromIntegerLogs
       ∷ quote fixedAtanhLog1pKernel
       ∷ quote fixedAtanhLog1p
