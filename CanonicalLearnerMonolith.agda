@@ -5404,18 +5404,6 @@ module ReflectionAudit where
     ...   | (occurrences , (ok , refs)) =
       (lubOccsFlex occurrences tailOccurrences , (ok && tailOK , refs))
 
-    auditTermVec : List Name -> List Nat -> Bool -> Term -> List Nat × Bool
-    auditTermVec wl erasedIdxs allowDup term with auditTermRefs wl erasedIdxs allowDup term []
-    ... | (counts , (ok , _)) = (counts , ok)
-
-    auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> List Nat × Bool
-    auditElimsVec wl erasedIdxs allowDup args with auditElimsRefs wl erasedIdxs allowDup args []
-    ... | (counts , (ok , _)) = (counts , ok)
-
-    auditCopyArgument : List Name -> List Nat -> Term -> List Nat × Bool
-    auditCopyArgument wl erasedIdxs term with auditCopyArgRefs wl erasedIdxs term []
-    ... | (counts , (ok , _)) = (counts , ok)
-
   mutual
     -- Successful pattern audits admit constructor, variable and literal
     -- patterns only. Dot/projection patterns are rejected before a certificate
