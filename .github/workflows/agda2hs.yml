@@ -56,7 +56,7 @@ jobs:
               while sleep 20; do
                 printf "Agda2HS check still running at %s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
                 ps -eo pid,ppid,rss,vsz,pcpu,pmem,comm --sort=-rss | head -n 8
-                awk '/MemAvailable|MemTotal/ { print }' /proc/meminfo
+                grep -E "MemAvailable|MemTotal" /proc/meminfo
                 if [ -r /sys/fs/cgroup/memory.current ]; then
                   printf "cgroup memory.current="; cat /sys/fs/cgroup/memory.current
                   printf "cgroup memory.max="; cat /sys/fs/cgroup/memory.max
