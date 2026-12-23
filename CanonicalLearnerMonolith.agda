@@ -5265,13 +5265,15 @@ module ReflectionAudit where
     ... | (counts , (ok , refs)) =
       (if natMem index erasedIdxs then counts else incAt index counts , (ok , refs))
     auditTermRefs wl erasedIdxs _ (con name args) rest =
-      auditElimsRefs wl erasedIdxs False args (name ∷ rest)
+      prependTermRef name (auditElimsRefs wl erasedIdxs False args rest)
     auditTermRefs wl erasedIdxs allowDup (def name args) rest
       with isPrimitiveCopyBoundary name
-    ... | True = auditCopySpineRefs wl erasedIdxs args (name ∷ rest)
+    ... | True =
+      prependTermRef name (auditCopySpineRefs wl erasedIdxs args rest)
     ... | False with isRawDup name
     ...   | True = ([] , (False , name ∷ rest))
-    ...   | False = auditElimsRefs wl erasedIdxs False args (name ∷ rest)
+    ...   | False =
+      prependTermRef name (auditElimsRefs wl erasedIdxs False args rest)
     auditTermRefs wl erasedIdxs _ (lam _ (Refl.abs _ body)) rest
       with auditTermRefs wl (shiftIdxs erasedIdxs) False body rest
     ... | (counts , (ok , refs)) with popLam0 (counts , ok)
@@ -5333,10 +5335,15 @@ module ReflectionAudit where
       List Name -> List Nat -> Term -> List Name ->
       List Nat × (Bool × List Name)
     auditCopyArgRefs wl erasedIdxs (def adapter args) rest
-      with auditElimsRefs wl erasedIdxs False args (adapter ∷ rest)
+      with auditElimsRefs wl erasedIdxs False args rest
     ... | (counts , (ok , refs)) =
-      (counts , (ok && nameMember adapter wl && isRawDup adapter , refs))
+      (counts , (ok && nameMember adapter wl && isRawDup adapter , adapter ∷ refs))
     auditCopyArgRefs _ _ _ rest = ([] , (False , rest))
+
+    prependTermRef :
+      Name -> List Nat × (Bool × List Name) -> List Nat × (Bool × List Name)
+    prependTermRef name (counts , (ok , refs)) =
+      (counts , (ok , name ∷ refs))
 
     auditClausesRefs :
       List Name -> List Nat -> Bool -> List Clause -> List Name ->
@@ -5512,9 +5519,9 @@ module ReflectionAudit where
     auditValTypeAndRefs (var _ args) rest =
       auditValTypeArgsAndRefs args rest
     auditValTypeAndRefs (def name args) rest =
-      auditValTypeArgsAndRefs args (name ∷ rest)
+      prependNameRef name (auditValTypeArgsAndRefs args rest)
     auditValTypeAndRefs (con name args) rest =
-      auditValTypeArgsAndRefs args (name ∷ rest)
+      prependNameRef name (auditValTypeArgsAndRefs args rest)
     auditValTypeAndRefs (lam _ (Refl.abs _ body)) rest =
       (auditValType body , rest)
     auditValTypeAndRefs (lit _) rest = (True , rest)
@@ -5885,6 +5892,9 @@ module ReflectionAudit where
       (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
   isWordConversionType _ = False
 
+  prependNameRef : Name -> Bool × List Name -> Bool × List Name
+  prependNameRef name (ok , refs) = (ok , name ∷ refs)
+
   auditPolTypeAndRefs : Refl.Type -> List Name -> Bool × List Name
   auditPolTypeAndRefs
     (Refl.pi (arg info domain) (Refl.abs _ codomain)) rest
@@ -5898,9 +5908,9 @@ module ReflectionAudit where
   auditPolTypeAndRefs (var _ args) rest =
     auditValTypeArgsAndRefs args rest
   auditPolTypeAndRefs (def name args) rest =
-    auditValTypeArgsAndRefs args (name ∷ rest)
+    prependNameRef name (auditValTypeArgsAndRefs args rest)
   auditPolTypeAndRefs (con name args) rest =
-    auditValTypeArgsAndRefs args (name ∷ rest)
+    prependNameRef name (auditValTypeArgsAndRefs args rest)
   auditPolTypeAndRefs (lit _) rest = (True , rest)
   auditPolTypeAndRefs _ rest = (False , rest)
 
