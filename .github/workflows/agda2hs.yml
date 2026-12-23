@@ -11,13 +11,12 @@ permissions:
   contents: read
 
 concurrency:
-  # Cancel obsolete revisions so the newest head gets the CI slot.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
-    name: Agda2HS end-to-end
+    name: Agda2HS and proof typecheck
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -36,45 +35,28 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Probe rewrite checker before deriveBend macro
+      - name: Run reflection audit, extract Haskell, and typecheck metatheory
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           set -euo pipefail
-          frontend_dir="$(mktemp -d)"
-          trap 'rm -rf "$frontend_dir"' EXIT
-          cp CanonicalLearnerMonolith.agda .agda-lib "$frontend_dir/"
-          python3 - "$frontend_dir/CanonicalLearnerMonolith.agda" <<'PY'
-          from pathlib import Path
-          import sys
+          check_dir="$(mktemp -d)"
+          trap 'rm -rf "$check_dir"' EXIT
+          cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
+          cd "$check_dir"
 
-          path = Path(sys.argv[1])
-          source = path.read_text()
-          needle = "\n  macro\n    deriveBend : Term -> TC ⊤"
-          if source.count(needle) != 1:
-              raise SystemExit("Expected unique deriveBend macro boundary; refusing probe")
-          marker = (
-              "\n  probeBeforeDeriveBend : Nat\n"
-              "  probeBeforeDeriveBend = PROBE_BEFORE_DERIVE_BEND\n"
-          )
-          path.write_text(source.replace(needle, marker + needle, 1))
-          PY
-          probe_log="$RUNNER_TEMP/before-derive-bend.log"
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            set +e
-            /usr/bin/time -v timeout -s INT -k 15s 900s agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
-            status=$?
-            set -e
-            cat "$2"
-            if grep -Fq "error: [NotInScope]" "$2" &&
-               grep -Fq "PROBE_BEFORE_DERIVE_BEND" "$2"; then
-              echo "PROBE_RESULT=checked_checkRewriteList"
-              exit 0
-            fi
-            echo "PROBE_RESULT=did_not_reach_deriveBend_macro_boundary status=$status"
-            if [ "$status" -eq 0 ]; then exit 11; else exit "$status"; fi
-          ' probe "$frontend_dir" "$probe_log"
+          # This runs the real deriveBend macro and the Agda2HS backend.
+          # Output stays outside the checkout, so generated Haskell never
+          # becomes a repository artifact.
+          timeout -s INT -k 15s 2400s agda2hs CanonicalLearnerMonolith.agda
+
+          # The independent proof monolith is checked by stock Agda.
+          timeout -s INT -k 15s 900s agda TheoremsMonolith.agda
+
+          test -f CanonicalLearnerMonolith.hs
+          echo "Generated Haskell files:"
+          find . -type f -name '*.hs' -print | sort
+
       - name: Save Nix store (final step)
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
