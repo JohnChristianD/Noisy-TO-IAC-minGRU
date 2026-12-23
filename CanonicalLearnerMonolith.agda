@@ -5648,7 +5648,7 @@ module ReflectionAudit where
 
   validateDeclaredConstructor : Name -> Name -> TC ⊤
   validateDeclaredConstructor owner ctor =
-    Refl.withReconstructed True (getDefinition owner)
+    getDefinition owner
       >>=TC \ definition -> checkOwner definition
     where
       checkOwner : Definition -> TC ⊤
@@ -5683,7 +5683,7 @@ module ReflectionAudit where
 
   validateCopyableDataType : Name -> TC ⊤
   validateCopyableDataType fn =
-    Refl.withReconstructed True (getDefinition fn)
+    getDefinition fn
       >>=TC \ definition -> caseDefinition definition
     where
       caseDefinition : Definition -> TC ⊤
