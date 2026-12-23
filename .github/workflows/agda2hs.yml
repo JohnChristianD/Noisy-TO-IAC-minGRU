@@ -68,7 +68,7 @@ jobs:
             trap "kill $heartbeat_pid 2>/dev/null || true; wait $heartbeat_pid 2>/dev/null || true" EXIT
 
             # Execute the real deriveBend macro and Agda2HS backend.
-            timeout -s INT -k 30s 3600s agda2hs -j4 CanonicalLearnerMonolith.agda
+            timeout -s INT -k 30s 3600s agda2hs -j4 -v deriveBend:1 CanonicalLearnerMonolith.agda
 
             # Check the independent proof monolith with stock Agda.
             timeout -s INT -k 30s 1200s agda -j4 TheoremsMonolith.agda
