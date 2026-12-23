@@ -5375,6 +5375,39 @@ module ReflectionAudit where
         then auditValType t && auditValTypeArgs es
         else auditValTypeArgs es
 
+    auditValTypeArgsAndRefs : List (Arg Term) -> List Name -> Bool × List Name
+    auditValTypeArgsAndRefs [] rest = (True , rest)
+    auditValTypeArgsAndRefs (arg info term ∷ args) rest
+      with isRuntimeArg info
+    ... | False = auditValTypeArgsAndRefs args rest
+    ... | True with auditValTypeArgsAndRefs args rest
+    ...   | (okArgs , refsArgs) with isUniverseLevelTerm term
+    ...     | True = (okArgs , refsValTypeAcc term refsArgs)
+    ...     | False with auditValTypeAndRefs term refsArgs
+    ...       | (okTerm , refsTerm) = (okTerm && okArgs , refsTerm)
+
+    auditValTypeAndRefs : Term -> List Name -> Bool × List Name
+    auditValTypeAndRefs (var _ args) rest =
+      auditValTypeArgsAndRefs args rest
+    auditValTypeAndRefs (def name args) rest =
+      auditValTypeArgsAndRefs args (name ∷ rest)
+    auditValTypeAndRefs (con name args) rest =
+      auditValTypeArgsAndRefs args (name ∷ rest)
+    auditValTypeAndRefs (lam _ (Refl.abs _ body)) rest =
+      (auditValType body , rest)
+    auditValTypeAndRefs (lit _) rest = (True , rest)
+    auditValTypeAndRefs (agda-sort _) rest = (True , rest)
+    auditValTypeAndRefs
+      (Refl.pi (arg info domain) (Refl.abs _ codomain)) rest
+      with isErasedDomain (arg info domain)
+    ... | True = auditValTypeAndRefs codomain rest
+    ... | False with auditValTypeAndRefs codomain rest
+    ...   | (okCodomain , refsCodomain)
+      with auditValTypeAndRefs domain refsCodomain
+    ...     | (okDomain , refsDomain) =
+      (okDomain && okCodomain , refsDomain)
+    auditValTypeAndRefs _ rest = (False , rest)
+
     isLevelTypeDomain : Term -> Bool
     isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
     isLevelTypeDomain _ = False
@@ -5731,15 +5764,24 @@ module ReflectionAudit where
       (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
   isWordConversionType _ = False
 
-  auditPolType : Refl.Type -> Bool
-  auditPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
-  ... | True  = auditPolType c
-  ... | False = auditValType d && auditPolType c
-  auditPolType (var _ es) = auditValTypeArgs es
-  auditPolType (def _ es) = auditValTypeArgs es
-  auditPolType (con _ es) = auditValTypeArgs es
-  auditPolType (lit _)    = True
-  auditPolType _          = False
+  auditPolTypeAndRefs : Refl.Type -> List Name -> Bool × List Name
+  auditPolTypeAndRefs
+    (Refl.pi (arg info domain) (Refl.abs _ codomain)) rest
+    with isErasedDomain (arg info domain)
+  ... | True = auditPolTypeAndRefs codomain rest
+  ... | False with auditPolTypeAndRefs codomain rest
+  ...   | (okCodomain , refsCodomain)
+    with auditValTypeAndRefs domain refsCodomain
+  ...     | (okDomain , refsDomain) =
+    (okDomain && okCodomain , refsDomain)
+  auditPolTypeAndRefs (var _ args) rest =
+    auditValTypeArgsAndRefs args rest
+  auditPolTypeAndRefs (def name args) rest =
+    auditValTypeArgsAndRefs args (name ∷ rest)
+  auditPolTypeAndRefs (con name args) rest =
+    auditValTypeArgsAndRefs args (name ∷ rest)
+  auditPolTypeAndRefs (lit _) rest = (True , rest)
+  auditPolTypeAndRefs _ rest = (False , rest)
 
   {-
     A completed helper may be shared; only references into the active path
@@ -5755,8 +5797,8 @@ module ReflectionAudit where
         getType fn
           >>=TC \ ty ->
             let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
-                refs = appendNames (refsClauses cs) (refsPolType ty)
-                polOK = auditPolType ty
+                (polOK , typeRefs) = auditPolTypeAndRefs ty []
+                refs = appendNames (refsClauses cs) typeRefs
             in if not polOK then
                  typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
                else if not affineOK then
@@ -5836,8 +5878,6 @@ module ReflectionAudit where
     auditRefs (suc fuel) wl seen owner ancestors (r ∷ rs) =
       if primQNameEquality r owner
         then auditRefs fuel wl seen owner ancestors rs
-      else if nameMember r ancestors
-        then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName r) ∷ [])
       else auditClosure fuel wl seen ancestors owner r >>=TC \ seen′ ->
         auditRefs fuel wl seen′ owner ancestors rs
 
