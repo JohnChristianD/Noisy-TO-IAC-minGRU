@@ -5177,7 +5177,7 @@ module ReflectionAudit where
     auditTermVec : List Name -> List Nat -> Bool -> Term -> (List Nat × Bool)
     auditTermVec wl erasedIdxs _ (var x es) =
       let (ec , ok) = auditElimsVec wl erasedIdxs False es
-      in (incAt x ec , ok)
+      in (if natMem x erasedIdxs then ec else incAt x ec , ok)
     auditTermVec wl erasedIdxs _ (con _ es) =
       auditElimsVec wl erasedIdxs False es
     auditTermVec wl erasedIdxs allowDup (def f es) =
@@ -5567,6 +5567,10 @@ module ReflectionAudit where
   @0 rawCopyOutsideSplit2Rejected :
     auditTermVec (quote dupInt ∷ []) [] False (def (quote dupInt) []) ≡ ([] , False)
   rawCopyOutsideSplit2Rejected = refl
+
+  @0 erasedVariableUseConsumesNoRuntimeQuantity :
+    auditTermVec (quote dupInt ∷ []) (zero ∷ []) False (var zero []) ≡ ([] , True)
+  erasedVariableUseConsumesNoRuntimeQuantity = refl
 
 
 
