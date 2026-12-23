@@ -1560,20 +1560,20 @@ data MLTTOption (A : Set) : Set where
 mlFindKleeneRun :
   (program input bound : Nat) -> MLTTOption (MLTTKleeneRun program input)
 mlFindKleeneRun program input zero = mlNone
-mlFindKleeneRun program input (suc bound)
-  with mlFindKleeneRun program input bound
+-- The evaluator's zero-fuel equation makes the first positive bound empty.
+mlFindKleeneRun program input (suc zero) = mlNone
+mlFindKleeneRun program input (suc (suc bound))
+  with mlFindKleeneRun program input (suc bound)
 ... | mlSome run = mlSome run
-... | mlNone with qStep program input bound in stepEq
+... | mlNone with qStep program input (suc bound) in stepEq
 ...   | pending = mlNone
-...   | halt output = mlSome (mkMLTTKleeneRun bound output stepEq)
+...   | halt output =
+  mlSome (mkMLTTKleeneRun (suc bound) output stepEq)
 
 mlNoRunBeforeFirstStep :
   (program input : Nat) ->
   mlFindKleeneRun program input (suc zero) ≡ mlNone
-mlNoRunBeforeFirstStep program input
-  with qStep program input zero | qStepZero program input
-... | pending | refl = refl
-... | halt output | ()
+mlNoRunBeforeFirstStep program input = refl
 
 mlPartialNatType : MLTTTerm
 mlPartialNatType = mlProd mlNatTy (mlShift mlNatTy)
