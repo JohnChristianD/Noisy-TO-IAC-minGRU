@@ -5292,8 +5292,8 @@ module ReflectionAudit where
 
     refsOnlyPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
     refsOnlyPatsAcc [] rest = rest
-    refsOnlyPatsAcc (arg _ pattern ∷ patterns) rest =
-      refsOnlyPatAcc pattern (refsOnlyPatsAcc patterns rest)
+    refsOnlyPatsAcc (arg _ pat ∷ patterns) rest =
+      refsOnlyPatAcc pat (refsOnlyPatsAcc patterns rest)
 
     refsOnlyClausesAcc : List Clause -> List Name -> List Name
     refsOnlyClausesAcc [] rest = rest
