@@ -4986,6 +4986,27 @@ module ReflectionAudit where
   isVisibleArg (arg-info hidden _)    = False
   isVisibleArg (arg-info instance′ _) = False
 
+  smallNatEq : Nat -> Nat -> Bool
+  smallNatEq zero zero = True
+  smallNatEq zero (suc _) = False
+  smallNatEq (suc _) zero = False
+  smallNatEq (suc x) (suc y) = smallNatEq x y
+
+  smallNatMember : Nat -> List Nat -> Bool
+  smallNatMember _ [] = False
+  smallNatMember x (y ∷ ys) = smallNatEq x y || smallNatMember x ys
+
+  smallShiftIndices : List Nat -> List Nat
+  smallShiftIndices [] = []
+  smallShiftIndices (x ∷ xs) = suc x ∷ smallShiftIndices xs
+
+  smallReverseAcc : ∀ {A : Set} -> List A -> List A -> List A
+  smallReverseAcc acc [] = acc
+  smallReverseAcc acc (x ∷ xs) = smallReverseAcc (x ∷ acc) xs
+
+  smallReverse : ∀ {A : Set} -> List A -> List A
+  smallReverse xs = smallReverseAcc [] xs
+
   {-
     Small Π values are set-valued when every computational domain and
     codomain is small. Universe-valued domains remain large. The environments
@@ -5000,15 +5021,15 @@ module ReflectionAudit where
       isContractionType nm &&
       isCopyableDataTypeArgsIn typeParams valueParams es
     isCopyableDataTypeIn typeParams valueParams (var index es) =
-      natMem index typeParams &&
+      smallNatMember index typeParams &&
       isCopyableDataTypeArgsIn typeParams valueParams es
     isCopyableDataTypeIn typeParams valueParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         ( isCopyableDataTypeIn typeParams valueParams dom ||
           (isErasedDomain (arg info dom) && not (isSortOrLevel dom)) ) &&
         isCopyableDataTypeIn
-          (shiftIdxs typeParams)
-          (zero ∷ shiftIdxs valueParams) cod
+          (smallShiftIndices typeParams)
+          (zero ∷ smallShiftIndices valueParams) cod
     isCopyableDataTypeIn _ _ _ = False
 
     isCopyableDataTypeArgs : List (Arg Term) -> Bool
@@ -5025,7 +5046,7 @@ module ReflectionAudit where
 
     isSmallIndexArgument : List Nat -> Term -> Bool
     isSmallIndexArgument valueParams (var index []) =
-      natMem index valueParams
+      smallNatMember index valueParams
     isSmallIndexArgument _ _ = False
 
     isUniverseLevelTerm : Term -> Bool
@@ -5056,17 +5077,17 @@ module ReflectionAudit where
           erasedProof = not (isRuntimeArg info) && not (isSortOrLevel dom)
           typeParams′ =
             if isSet0TypeParameterDomain dom
-              then zero ∷ shiftIdxs typeParams
-              else shiftIdxs typeParams
+              then zero ∷ smallShiftIndices typeParams
+              else smallShiftIndices typeParams
           valueParams′ =
             if small || erasedProof
-              then zero ∷ shiftIdxs valueParams
-              else shiftIdxs valueParams
+              then zero ∷ smallShiftIndices valueParams
+              else smallShiftIndices valueParams
       in small ∷ copyableTelDomainsAcc typeParams′ valueParams′ tel
 
   copyableTelDomains :
     List (Σ ReflString (\\ _ -> Arg Refl.Type)) -> List Bool
-  copyableTelDomains tel = reverseList (copyableTelDomainsAcc [] [] tel)
+  copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] [] tel)
 
   auditNatEq : Nat -> Nat -> Bool
   auditNatEq zero    zero    = True
