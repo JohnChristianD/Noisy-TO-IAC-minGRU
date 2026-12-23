@@ -4975,8 +4975,8 @@ module ReflectionAudit where
   isSortOrLevel _ = False
 
   isErasedDomain : Arg Refl.Type -> Bool
-  isErasedDomain (arg (arg-info _ (modality _ q)) ty) =
-    not (isQuantityRuntime q) || isSortOrLevel ty
+  isErasedDomain (arg (arg-info _ (modality _ q)) _) =
+    not (isQuantityRuntime q)
 
   isRuntimeArg : ArgInfo -> Bool
   isRuntimeArg (arg-info _ (modality _ q)) = isQuantityRuntime q
@@ -5007,6 +5007,19 @@ module ReflectionAudit where
   smallReverse : ∀ {A : Set} -> List A -> List A
   smallReverse xs = smallReverseAcc [] xs
 
+  isSet0UniverseLevel : Term -> Bool
+  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
+  isSet0UniverseLevel
+    (def nm (arg _ left ∷ arg _ right ∷ [])) =
+      primQNameEquality nm (quote _⊔_) &&
+      isSet0UniverseLevel left && isSet0UniverseLevel right
+  isSet0UniverseLevel _ = False
+
+  isSet0TypeParameterDomain : Term -> Bool
+  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
+    isSet0UniverseLevel level
+  isSet0TypeParameterDomain _ = False
+
   {-
     Small Π values are set-valued when every computational domain and
     codomain is small. Universe-valued domains remain large. The environments
@@ -5026,9 +5039,11 @@ module ReflectionAudit where
     isCopyableDataTypeIn typeParams valueParams
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         ( isCopyableDataTypeIn typeParams valueParams dom ||
-          (isErasedDomain (arg info dom) && not (isSortOrLevel dom)) ) &&
+          isErasedDomain (arg info dom) ) &&
         isCopyableDataTypeIn
-          (smallShiftIndices typeParams)
+          (if isSet0TypeParameterDomain dom
+            then zero ∷ smallShiftIndices typeParams
+            else smallShiftIndices typeParams)
           (zero ∷ smallShiftIndices valueParams) cod
     isCopyableDataTypeIn _ _ _ = False
 
@@ -5053,19 +5068,6 @@ module ReflectionAudit where
     isUniverseLevelTerm (def nm _) =
       nameMember nm (trustedUniverses learnerBendManifest)
     isUniverseLevelTerm _ = False
-
-  isSet0UniverseLevel : Term -> Bool
-  isSet0UniverseLevel (def nm []) = primQNameEquality nm (quote lzero)
-  isSet0UniverseLevel
-    (def nm (arg _ left ∷ arg _ right ∷ [])) =
-      primQNameEquality nm (quote _⊔_) &&
-      isSet0UniverseLevel left && isSet0UniverseLevel right
-  isSet0UniverseLevel _ = False
-
-  isSet0TypeParameterDomain : Term -> Bool
-  isSet0TypeParameterDomain (agda-sort (Refl.set level)) =
-    isSet0UniverseLevel level
-  isSet0TypeParameterDomain _ = False
 
   copyableTelDomainsAcc :
     List Nat -> List Nat ->
@@ -5701,6 +5703,7 @@ module ReflectionAudit where
     -- than rejecting the lambda as an opaque runtime value.
     auditValType (lam _ (Refl.abs _ body)) = auditValType body
     auditValType (lit _)    = True
+    auditValType (agda-sort _) = True
     auditValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
     ... | True  = auditValType c
     ... | False = auditValType d && auditValType c
@@ -5740,9 +5743,12 @@ module ReflectionAudit where
       (Refl.pi (arg info dom) (Refl.abs _ cod)) =
         ( isCopyableDataFieldType
             owner typeParams levelParams valueParams dom ||
-          (isErasedDomain (arg info dom) && not (isSortOrLevel dom)) ) &&
+          isErasedDomain (arg info dom) ) &&
         isCopyableDataFieldType owner
-          (shiftIdxs typeParams) (shiftIdxs levelParams)
+          (if isSet0TypeParameterDomain dom
+            then zero ∷ shiftIdxs typeParams
+            else shiftIdxs typeParams)
+          (shiftIdxs levelParams)
           (zero ∷ shiftIdxs valueParams) cod
     isCopyableDataFieldType _ _ _ _ _ = False
 
@@ -5887,6 +5893,14 @@ module ReflectionAudit where
           (agda-sort (Refl.set (def (quote lzero) []))))
         (Refl.abs "A" (def (quote Int) []))) ≡ False
   universePiRemainsAffine = refl
+
+  @0 erasedUniversePiIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-0))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs "A" (def (quote Int) []))) ≡ True
+  erasedUniversePiIsReusable = refl
 
   @0 typeValuesAreNotReusableData :
     isCopyableDataType
