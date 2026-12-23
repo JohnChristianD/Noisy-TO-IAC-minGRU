@@ -5942,6 +5942,8 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
+    Refl.debugPrint "deriveBend" 0
+      (strErr "audit definition: " ∷ strErr (primShowQName fn) ∷ []) >>TC
     Refl.withReconstructed True (getDefinition fn)
       >>=TC \ d -> caseDef d
     where
@@ -6092,8 +6094,11 @@ module ReflectionAudit where
   macro
     deriveBend : Term -> TC ⊤
     deriveBend hole =
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: metatheory axioms" ∷ []) >>TC
       checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: reusable data types" ∷ []) >>TC
       validateCopyableDataTypes (reusableDataTypes learnerBendManifest) >>TC
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: rewrite rules" ∷ []) >>TC
       checkRewriteList (rewriteRules learnerBendManifest) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
