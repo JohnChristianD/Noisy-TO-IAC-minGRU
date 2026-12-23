@@ -1,6 +1,4 @@
 {-# OPTIONS
---rewriting
---confluence-check
 --erasure
 --prop
 --no-projection-like
@@ -12,7 +10,6 @@
 module CanonicalLearnerMonolith where
 
 open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
-open import Agda.Builtin.Equality.Rewrite public
 open import Agda.Builtin.Sigma using (Σ) renaming (_,_ to _Σ,_)
 open import Agda.Builtin.String using () renaming (String to ReflString)
 open import Haskell.Prelude public hiding (Double)
@@ -38,7 +35,6 @@ open import Agda.Builtin.Reflection public
 module Refl = Agda.Builtin.Reflection
 
 module PublicAgdaPrimitive = Agda.Primitive
-module PublicEqualityRewrite = Agda.Builtin.Equality.Rewrite
 module PublicBuiltinSigma = Agda.Builtin.Sigma
 module PublicBuiltinString = Agda.Builtin.String
 module PublicHaskellPrelude = Haskell.Prelude
@@ -1012,27 +1008,23 @@ module Metatheory where
   RunsTo : Nat -> Nat -> Nat -> Set
   RunsTo e x v = Exists Nat (λ fuel → qStep e x fuel ≡ halt v)
 
-  qStepZero :
-    ∀ e x ->
-    SMNOnCodes.codeStep smnOnCodes e x zero ≡ pending
-  qStepZero = SMNOnCodes.codeZero smnOnCodes
+  qStepZero : ∀ e x -> qStep e x zero ≡ pending
+  qStepZero e x = SMNOnCodes.codeZero smnOnCodes e x
 
   qStepSmnRule :
     ∀ e idx x fuel ->
-    SMNOnCodes.codeStep smnOnCodes
-      (SMNOnCodes.codeSMN smnOnCodes e idx) x (suc fuel) ≡
-    SMNOnCodes.codeStep smnOnCodes e
-      (SMNOnCodes.codePair smnOnCodes idx x) fuel
-  qStepSmnRule = SMNOnCodes.codeSMNRule smnOnCodes
-
-  {-# REWRITE qStepZero qStepSmnRule #-}
+    qStep (qSmn e idx) x (suc fuel) ≡
+    qStep e (qPair idx x) fuel
+  qStepSmnRule e idx x fuel =
+    SMNOnCodes.codeSMNRule smnOnCodes e idx x fuel
 
   pending≢halt : ∀ {v} -> pending ≡ halt v -> Bot
   pending≢halt ()
 
   @0 qStepZeroCannotHalt :
     ∀ e x v -> qStep e x zero ≡ halt v -> Bot
-  qStepZeroCannotHalt e x v impossible = pending≢halt impossible
+  qStepZeroCannotHalt e x v impossible =
+    pending≢halt (eqTrans (eqSym (qStepZero e x)) impossible)
 
   botElim : ∀ {@0 a : Set} -> Bot -> a
   botElim ()
@@ -1047,11 +1039,20 @@ module Metatheory where
     where
       fwd : RunsTo (qSmn e idx) x v -> RunsTo e (qPair idx x) v
       fwd p with Exists.val p | Exists.prf p
-      ... | zero  | eq = botElim (pending≢halt eq)
-      ... | suc k | eq = witness k eq
+      ... | zero | eq =
+        botElim
+          (pending≢halt
+            (eqTrans (eqSym (qStepZero (qSmn e idx) x)) eq))
+      ... | suc k | eq =
+        witness k (eqTrans (eqSym (qStepSmnRule e idx x k)) eq)
 
       bwd : RunsTo e (qPair idx x) v -> RunsTo (qSmn e idx) x v
-      bwd p = witness (suc (Exists.val p)) (Exists.prf p)
+      bwd p =
+        witness
+          (suc (Exists.val p))
+          (eqTrans
+            (qStepSmnRule e idx x (Exists.val p))
+            (Exists.prf p))
 
   record CanonicalLearnerSemantics : Set where
     no-eta-equality
@@ -4494,10 +4495,7 @@ learnerBendManifest = record
   ; erasedConstraints =
       quote IsTrue
       ∷ []
-  ; rewriteRules =
-      quote qStepZero
-      ∷ quote qStepSmnRule
-      ∷ []
+  ; rewriteRules = []
   ; metatheorySymbols =
       quote specializeWordBitOperation
       ∷ quote wordBitwise
