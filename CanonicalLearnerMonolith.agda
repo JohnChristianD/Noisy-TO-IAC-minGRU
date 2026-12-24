@@ -5576,7 +5576,7 @@ module ReflectionAudit where
 
   validateDeclaredConstructor : Name -> Name -> TC ⊤
   validateDeclaredConstructor owner ctor =
-    Refl.withReconstructed True (getDefinition owner)
+    getDefinition owner
       >>=TC \ definition -> checkOwner definition
     where
       checkOwner : Definition -> TC ⊤
@@ -5597,7 +5597,7 @@ module ReflectionAudit where
   validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
   validateCopyableDataConstructors _ _ [] = returnTC tt
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
-    Refl.withReconstructed True (getType ctor)
+    getType ctor
       >>=TC \ ty ->
         if auditStrictlyPositive owner ty &&
            auditCopyableDataFields owner parameters [] [] ty
@@ -5607,30 +5607,30 @@ module ReflectionAudit where
 
   validateCopyableDataType : Name -> TC ⊤
   validateCopyableDataType fn =
-    Refl.withReconstructed True (getDefinition fn)
+    getDefinition fn
       >>=TC \ definition -> caseDefinition definition
     where
       caseDefinition : Definition -> TC ⊤
       caseDefinition (data-type parameters cs) =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn parameters cs
               else typeError (Refl.nameErr fn ∷ [])
       caseDefinition (record-type ctor _) =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if isDataTypeSig ty
               then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
               else typeError (Refl.nameErr fn ∷ [])
       caseDefinition axiom =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
               else typeError (Refl.nameErr fn ∷ [])
       caseDefinition prim-fun =
-        Refl.withReconstructed True (getType fn)
+        getType fn
           >>=TC \ ty ->
             if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
               then returnTC tt
@@ -5667,21 +5667,11 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
-    Refl.withReconstructed True (getDefinition fn)
-      >>=TC \ d -> caseDef d
+    getDefinition fn >>=TC caseDef
     where
       caseDef : Definition -> TC (List Occur × List Name)
-      caseDef (function cs) =
-        Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
-                refs = appendNames (refsClauses cs) (refsPolType ty)
-                polOK = auditPolType ty
-            in if not polOK then
-                 typeError (Refl.nameErr fn ∷ [])
-               else if not affineOK then
-                 typeError (Refl.nameErr fn ∷ [])
-               else returnTC (occs , refs)
+      caseDef (function _) =
+        Refl.withReconstructed True (getDefinition fn) >>=TC caseFunction
       caseDef (data-type _ cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
@@ -5690,34 +5680,39 @@ module ReflectionAudit where
         validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
         validateDeclaredConstructor d fn >>TC
-        Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
-            if not (auditStrictlyPositive d ty)
-              then typeError (Refl.nameErr fn ∷ [])
-              {-
-                The constructor's result type necessarily names its
-                owning datatype. That edge is already covered by the
-                parent data-type audit, not a runtime recursion edge.
-              -}
-              else returnTC ([] , removeName d (refsPolType ty))
+        getType fn >>=TC \ ty ->
+          if not (auditStrictlyPositive d ty)
+            then typeError (Refl.nameErr fn ∷ [])
+            else returnTC ([] , removeName d (refsPolType ty))
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
-        else Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
+          else getType fn >>=TC \ ty ->
             if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
               then returnTC ([] , [])
               else typeError (Refl.nameErr fn ∷ [])
       caseDef prim-fun =
         if trustedPrimitive fn
           then returnTC ([] , [])
-        else Refl.withReconstructed True (getType fn)
-          >>=TC \ ty ->
+          else getType fn >>=TC \ ty ->
             if isWordConversionType ty ||
                ((nameMember fn (reusableDataTypes learnerBendManifest) ||
                  isUniverseTypeName fn) && isTypeUniverseTerm ty)
               then returnTC ([] , [])
               else typeError (Refl.nameErr fn ∷ [])
+
+      caseFunction : Definition -> TC (List Occur × List Name)
+      caseFunction (function clauses) =
+        getType fn >>=TC \ ty ->
+          let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) clauses
+              refs = appendNames (refsClauses clauses) (refsPolType ty)
+              polOK = auditPolType ty
+          in if not polOK then
+               typeError (Refl.nameErr fn ∷ [])
+             else if not affineOK then
+               typeError (Refl.nameErr fn ∷ [])
+             else returnTC (occs , refs)
+      caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
   {-
     The root lists define reachable programs. Every referenced function is
@@ -5791,7 +5786,7 @@ module ReflectionAudit where
   checkMetatheoryAxioms : List Name -> TC ⊤
   checkMetatheoryAxioms [] = returnTC tt
   checkMetatheoryAxioms (axiomName ∷ rest) =
-    Refl.withReconstructed True (getDefinition axiomName)
+    getDefinition axiomName
       >>=TC λ definition ->
         if isAxiomDefinition definition
           then checkMetatheoryAxioms rest
@@ -5803,7 +5798,7 @@ module ReflectionAudit where
   checkRewriteList (r ∷ rs) =
     if not (isAllowedRewriteRule r)
       then typeError (Refl.nameErr r ∷ [])
-      else Refl.withReconstructed True (getType r) >>TC checkRewriteList rs
+      else getType r >>TC checkRewriteList rs
 
   macro
     deriveBend : Term -> TC ⊤

@@ -11,7 +11,6 @@ open import Agda.Builtin.Nat public
 open import Agda.Builtin.Bool public
 open import Agda.Builtin.List public
 open import Agda.Builtin.Maybe public
-open import Agda.Builtin.Sigma public
 open import Agda.Builtin.Equality public
 
 {-
@@ -41,8 +40,13 @@ open import Agda.Builtin.Coinduction public
 
 -- Dependent-pair notation is used by physical stream and certificate types.
 infixr 4 _×_
-_×_ : Set → Set → Set
-A × B = Σ A (λ _ → B)
+infixr 4 _,_
+
+record _×_ (A B : Set) : Set where
+  constructor _,_
+  field
+    fst : A
+    snd : B
 
 
 {-
