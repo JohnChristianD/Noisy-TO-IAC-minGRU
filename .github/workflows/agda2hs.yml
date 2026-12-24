@@ -155,11 +155,11 @@ jobs:
           import sys
 
           path = Path(sys.argv[1])
-          anchor = "\\n@0 learnerBendCertificate : BendCertificate"
+          anchor = "\n@0 learnerBendCertificate : BendCertificate"
           source = path.read_text()
           if source.count(anchor) != 1:
               raise SystemExit("Expected unique pre-derive checkpoint")
-          probe = "\\nagdaProbePreDerive : Nat\\nagdaProbePreDerive = AGDA_PROBE_PRE_DERIVE\\n"
+          probe = "\nagdaProbePreDerive : Nat\nagdaProbePreDerive = AGDA_PROBE_PRE_DERIVE\n"
           path.write_text(source.replace(anchor, probe + anchor, 1))
           PY
           set +e
