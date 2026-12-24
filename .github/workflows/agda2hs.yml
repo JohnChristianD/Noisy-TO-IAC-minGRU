@@ -28,13 +28,6 @@ jobs:
           extra-conf: |
             auto-optimise-store = false
 
-      - name: Restore Nix store
-        id: nix-store-cache
-        uses: nix-community/cache-nix-action/restore@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
-        with:
-          primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
-
       - name: Enable swap for Agda typechecking
         run: |
           set -euo pipefail
@@ -63,6 +56,12 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
           cd "$CHECK_DIR"
 
+          echo "=== Nix-provided Agda and Agda2HS ==="
+          command -v agda
+          command -v agda2hs
+          agda --version
+          agda2hs --disable-backend --numeric-version
+
           echo "=== Agda2HS generation ==="
           agda2hs -j1 CanonicalLearnerMonolith.agda
           test -s CanonicalLearnerMonolith.hs
@@ -78,9 +77,3 @@ jobs:
           agda TheoremsMonolith.agda
           BASH
 
-      - name: Save Nix store
-        if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
-        uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
-        with:
-          primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
-          gc-max-store-size-linux: 12G
