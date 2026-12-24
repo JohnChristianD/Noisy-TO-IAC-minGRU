@@ -5675,15 +5675,21 @@ module ReflectionAudit where
       caseDef (data-type _ cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
-          else validateCopyableDataType fn >>TC returnTC ([] , cs)
+          else if nameMember fn (reusableDataTypes learnerBendManifest)
+            then validateCopyableDataType fn >>TC returnTC ([] , cs)
+            else typeError (Refl.nameErr fn ∷ [])
       caseDef (record-type c _) =
-        validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
+        if nameMember fn (reusableDataTypes learnerBendManifest)
+          then validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
+          else typeError (Refl.nameErr fn ∷ [])
       caseDef (data-cons d _) =
-        validateDeclaredConstructor d fn >>TC
-        getType fn >>=TC \ ty ->
-          if not (auditStrictlyPositive d ty)
-            then typeError (Refl.nameErr fn ∷ [])
-            else returnTC ([] , removeName d (refsPolType ty))
+        if nameMember d (reusableDataTypes learnerBendManifest)
+          then validateDeclaredConstructor d fn >>TC
+            getType fn >>=TC \ ty ->
+              if not (auditStrictlyPositive d ty)
+                then typeError (Refl.nameErr fn ∷ [])
+                else returnTC ([] , removeName d (refsPolType ty))
+          else typeError (Refl.nameErr d ∷ [])
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
