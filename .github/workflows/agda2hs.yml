@@ -148,34 +148,80 @@ jobs:
             return 1
           }
 
-          dummy_log="$RUNNER_TEMP/deriveBend-probe-dummy-certificate.log"
+          warmup_log="$RUNNER_TEMP/deriveBend-probe-warmup.log"
           cp "$backup" "$source"
           python3 - "$source" <<'PY'
           from pathlib import Path
           import sys
 
           path = Path(sys.argv[1])
+          anchor = "\n@0 learnerBendCertificate : BendCertificate"
           source = path.read_text()
-          old = "learnerBendCertificate = deriveBend"
-          new = "learnerBendCertificate = mkBendCertificate [] [] [] [] []"
-          if source.count(old) != 1:
-              raise SystemExit("Expected one deriveBend certificate invocation")
-          path.write_text(source.replace(old, new, 1))
+          if source.count(anchor) != 1:
+              raise SystemExit("Expected unique pre-derive checkpoint")
+          probe = "\nagdaProbePreDerive : Nat\nagdaProbePreDerive = AGDA_PROBE_PRE_DERIVE\n"
+          path.write_text(source.replace(anchor, probe + anchor, 1))
           PY
           set +e
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
-            timeout -s INT -k 10s 90s agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
-          ' probe "$CHECK_DIR" >"$dummy_log" 2>&1
-          dummy_status=$?
+            agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
+          ' probe "$CHECK_DIR" >"$warmup_log" 2>&1
+          warmup_status=$?
           set -e
-          if [ "$dummy_status" -ne 0 ]; then
-            echo "AGDA_DUMMY_CERTIFICATE_CHECK_FAILED status=$dummy_status"
-            tail -n 45 "$dummy_log" || true
+          if ! grep -Fq "[NotInScope]" "$warmup_log" ||
+             ! grep -Fq "AGDA_PROBE_PRE_DERIVE" "$warmup_log"; then
+            echo "AGDA_PRE_DERIVE_WARMUP_FAILED status=$warmup_status"
+            tail -n 45 "$warmup_log" || true
             exit 1
           fi
-          echo "AGDA_DUMMY_CERTIFICATE_CHECKED"
+          echo "AGDA_PRE_DERIVE_WARMUP_REACHED"
 
+          check_tail_variant() {
+            local label="$1"
+            local replacement="$2"
+            local log="$RUNNER_TEMP/deriveBend-tail-$label.log"
+            cp "$backup" "$source"
+            python3 - "$source" "$label" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          label = sys.argv[2]
+          original = (
+              "@0 learnerBendCertificate : BendCertificate\n"
+              "learnerBendCertificate = deriveBend"
+          )
+          variants = {
+              "no-certificate": "",
+              "simple-erased-nat": (
+                  "@0 learnerBendCertificate : Nat\n"
+                  "learnerBendCertificate = zero"
+              ),
+          }
+          source = path.read_text()
+          if source.count(original) != 1:
+              raise SystemExit("Expected one final learnerBendCertificate declaration")
+          path.write_text(source.replace(original, variants[label], 1))
+          PY
+            set +e
+            nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+              cd "$1"
+              timeout -s INT -k 10s 60s agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
+            ' probe "$CHECK_DIR" >"$log" 2>&1
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              echo "AGDA_TAIL_VARIANT_PASSED=$label"
+              return 0
+            fi
+            echo "AGDA_TAIL_VARIANT_FAILED=$label status=$status"
+            tail -n 45 "$log" || true
+            return 1
+          }
+
+          check_tail_variant no-certificate ""
+          check_tail_variant simple-erased-nat ""
           probe macro-entry
           probe metatheory-axiom
           probe root-get-type
