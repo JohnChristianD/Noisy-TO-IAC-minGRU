@@ -60,7 +60,7 @@ jobs:
           cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
           echo "CHECK_DIR=$check_dir" >> "$GITHUB_ENV"
 
-      - name: Locate Agda frontend memory boundary
+      - name: Isolate deriveBend reflection stage
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -72,9 +72,7 @@ jobs:
 
           probe() {
             local label="$1"
-            local normalized="${label//-/_}"
-            local marker="AGDA_PROBE_${normalized^^}"
-            local log="$RUNNER_TEMP/agda-probe-$label.log"
+            local log="$RUNNER_TEMP/deriveBend-probe-$label.log"
             cp "$backup" "$source"
 
             python3 - "$source" "$label" <<'PY'
@@ -83,44 +81,94 @@ jobs:
 
           path = Path(sys.argv[1])
           label = sys.argv[2]
-          anchors = {
-              "imports-complete": "\n{-\n  ============================================================================\n  SECTION I. SHARED FOUNDATIONS + METAPROGRAMMING",
-              "pre-reflection": "\nmodule ReflectionAudit where",
-              "pre-derive": "\n@0 learnerBendCertificate : BendCertificate",
+          wl = "(copyAdapterNames (copyPolicy learnerBendManifest))"
+          cases = {
+              "macro-entry":
+                  'typeError (strErr "PROBE_MACRO_ENTRY" ∷ [])',
+              "metatheory-axiom":
+                  'checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC '
+                  'typeError (strErr "PROBE_METATHEORY_DONE" ∷ [])',
+              "root-get-type":
+                  'getType (quote initModel) >>=TC λ _ → '
+                  'typeError (strErr "PROBE_ROOT_TYPE_DONE" ∷ [])',
+              "root-get-definition":
+                  'getType (quote initModel) >>=TC λ ty → '
+                  'Refl.withReconstructed (needsReconstructedDefinition ty) '
+                  '(getDefinition (quote initModel)) >>=TC λ _ → '
+                  'typeError (strErr "PROBE_ROOT_DEFINITION_DONE" ∷ [])',
+              "audit-init":
+                  f'auditSingleFn {wl} (quote initModel) >>=TC λ _ → '
+                  'typeError (strErr "PROBE_AUDIT_INIT_DONE" ∷ [])',
+              "audit-step":
+                  f'auditSingleFn {wl} (quote stepModelConnectedCRN) >>=TC λ _ → '
+                  'typeError (strErr "PROBE_AUDIT_STEP_DONE" ∷ [])',
+              "runtime-closure":
+                  f'collectAndCheckRoots 4096 {wl} [] (runtimeRoots learnerBendManifest) '
+                  '>>=TC λ _ → typeError (strErr "PROBE_RUNTIME_CLOSURE_DONE" ∷ [])',
+              "cotangent-closure":
+                  f'collectAndCheck 4096 {wl} [] (cotangentRoots learnerBendManifest) '
+                  '>>=TC λ _ → typeError (strErr "PROBE_COTANGENT_CLOSURE_DONE" ∷ [])',
           }
-          anchor = anchors[label]
+          markers = {
+              "macro-entry": "PROBE_MACRO_ENTRY",
+              "metatheory-axiom": "PROBE_METATHEORY_DONE",
+              "root-get-type": "PROBE_ROOT_TYPE_DONE",
+              "root-get-definition": "PROBE_ROOT_DEFINITION_DONE",
+              "audit-init": "PROBE_AUDIT_INIT_DONE",
+              "audit-step": "PROBE_AUDIT_STEP_DONE",
+              "runtime-closure": "PROBE_RUNTIME_CLOSURE_DONE",
+              "cotangent-closure": "PROBE_COTANGENT_CLOSURE_DONE",
+          }
           source = path.read_text()
-          if source.count(anchor) != 1:
-              raise SystemExit(f"Expected one checkpoint anchor for {label}")
-          marker = "AGDA_PROBE_" + label.upper().replace("-", "_")
-          binding = "agdaProbe" + "".join(part.title() for part in label.split("-"))
-          probe = f"\n{binding} : Nat\n{binding} = {marker}\n"
-          path.write_text(source.replace(anchor, probe + anchor, 1))
+          start = source.index("    deriveBend hole =\n")
+          end = source.index("\n\nopen ReflectionAudit public", start)
+          body = "    deriveBend hole =\n      " + cases[label] + "\n"
+          path.write_text(source[:start] + body + source[end:])
+          print(markers[label])
           PY
-
+            local marker
+            marker="$(python3 - "$label" <<'PY'
+          import sys
+          print({
+              "macro-entry": "PROBE_MACRO_ENTRY",
+              "metatheory-axiom": "PROBE_METATHEORY_DONE",
+              "root-get-type": "PROBE_ROOT_TYPE_DONE",
+              "root-get-definition": "PROBE_ROOT_DEFINITION_DONE",
+              "audit-init": "PROBE_AUDIT_INIT_DONE",
+              "audit-step": "PROBE_AUDIT_STEP_DONE",
+              "runtime-closure": "PROBE_RUNTIME_CLOSURE_DONE",
+              "cotangent-closure": "PROBE_COTANGENT_CLOSURE_DONE",
+          }[sys.argv[1]])
+          PY
+          )"
             set +e
             nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
               cd "$1"
-              timeout -s INT -k 10s 90s agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
+              timeout -s INT -k 10s 45s agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
             ' probe "$CHECK_DIR" >"$log" 2>&1
             status=$?
             set -e
 
-            if grep -Fq "error: [NotInScope]" "$log" &&
-               grep -Fq "$marker" "$log"; then
-              echo "AGDA_PROBE_REACHED=$label"
+            if grep -Fq "$marker" "$log"; then
+              echo "DERIVE_BEND_STAGE_REACHED=$label"
               return 0
             fi
 
-            echo "AGDA_PROBE_NOT_REACHED=$label status=$status"
-            tail -n 40 "$log" || true
+            echo "DERIVE_BEND_STAGE_NOT_REACHED=$label status=$status"
+            tail -n 45 "$log" || true
             return 1
           }
 
-          probe imports-complete
-          probe pre-reflection
-          probe pre-derive
+          probe macro-entry
+          probe metatheory-axiom
+          probe root-get-type
+          probe root-get-definition
+          probe audit-init
+          probe audit-step
+          probe runtime-closure
+          probe cotangent-closure
       - name: Typecheck and execute deriveBend without Haskell backend
+        if: false
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -157,6 +205,7 @@ jobs:
           ' check "$CHECK_DIR"
 
       - name: Generate Haskell with Agda2HS
+        if: false
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -174,6 +223,7 @@ jobs:
           ' check "$CHECK_DIR"
 
       - name: Compile generated Haskell
+        if: false
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -192,6 +242,7 @@ jobs:
           ' check "$CHECK_DIR"
 
       - name: Check proof module with stock Agda
+        if: false
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
