@@ -5913,10 +5913,19 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
+    Refl.debugPrint "deriveBend" 0
+      (strErr "audit definition start: " ∷ strErr (primShowQName fn) ∷ []) >>TC
     getType fn >>=TC \ ty ->
+      Refl.debugPrint "deriveBend" 0
+        (strErr "audit type fetched: " ∷ strErr (primShowQName fn) ∷ []) >>TC
       Refl.withReconstructed (needsReconstructedDefinition ty)
         (getDefinition fn) >>=TC \ definition ->
-          caseDef ty definition
+          Refl.debugPrint "deriveBend" 0
+            (strErr "audit definition fetched: " ∷ strErr (primShowQName fn) ∷ []) >>TC
+          caseDef ty definition >>=TC \ result ->
+            Refl.debugPrint "deriveBend" 0
+              (strErr "audit definition complete: " ∷ strErr (primShowQName fn) ∷ []) >>TC
+            returnTC result
     where
       caseDef : Refl.Type -> Definition -> TC (List Occur × List Name)
       caseDef ty (function clauses) =
@@ -6057,13 +6066,17 @@ module ReflectionAudit where
     deriveBend hole =
       Refl.debugPrint "deriveBend" 0 (strErr "stage: metatheory axioms" ∷ []) >>TC
       checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
+      Refl.debugPrint "deriveBend" 0 (strErr "stage: runtime roots" ∷ []) >>TC
       collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
+        Refl.debugPrint "deriveBend" 0 (strErr "stage: cotangent roots" ∷ []) >>TC
         collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
+        Refl.debugPrint "deriveBend" 0 (strErr "stage: certificate assembly" ∷ []) >>TC
         quoteTC roots >>=TC \ qRoots ->
         quoteTC closure >>=TC \ qClosure ->
         quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
         quoteTC (trustedMetatheoryAxioms learnerBendManifest) >>=TC \ qAxioms ->
         quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
+          Refl.debugPrint "deriveBend" 0 (strErr "stage: certificate unification" ∷ []) >>TC
           unify hole
             (con (quote mkBendCertificate)
               (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
