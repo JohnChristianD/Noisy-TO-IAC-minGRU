@@ -77,7 +77,8 @@
     "root": {
       "inputs": {
         "agda2hs-upstream": "agda2hs-upstream",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "agda": "agda"
       }
     },
     "systems": {
