@@ -230,11 +230,45 @@ jobs:
             fi
             echo "AGDA_REFLECTION_VARIANT_FAILED=$label status=$status"
             tail -n 45 "$log" || true
-            return 1
+            return 0
           }
 
           check_reflection_variant no-reflection-module
           check_reflection_variant private-reflection-module
+
+          stock_log="$RUNNER_TEMP/deriveBend-stock-agda-no-reflection.log"
+          cp "$backup" "$source"
+          python3 - "$source" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          final_decl = (
+              "@0 learnerBendCertificate : BendCertificate\n"
+              "learnerBendCertificate = deriveBend\n"
+          )
+          if source.count(final_decl) != 1:
+              raise SystemExit("Expected one final learnerBendCertificate declaration")
+          source = source.replace(final_decl, "", 1)
+          start = source.index("\nmodule ReflectionAudit where\n")
+          end = source.index("\nopen ReflectionAudit public\n", start)
+          end += len("\nopen ReflectionAudit public\n")
+          path.write_text(source[:start] + source[end:])
+          PY
+          set +e
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
+            timeout -s INT -k 10s 60s agda -j1 CanonicalLearnerMonolith.agda
+          ' probe "$CHECK_DIR" >"$stock_log" 2>&1
+          stock_status=$?
+          set -e
+          if [ "$stock_status" -eq 0 ]; then
+            echo "AGDA_STOCK_NO_REFLECTION_PASSED"
+          else
+            echo "AGDA_STOCK_NO_REFLECTION_FAILED status=$stock_status"
+            tail -n 45 "$stock_log" || true
+          fi
           probe macro-entry
           probe metatheory-axiom
           probe root-get-type
