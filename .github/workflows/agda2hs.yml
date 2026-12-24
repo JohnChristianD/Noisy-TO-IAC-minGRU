@@ -28,6 +28,7 @@ jobs:
       - name: Restore Agda compiler caches
         id: agda-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: |
             .cache/agda-data
@@ -137,6 +138,7 @@ jobs:
       - name: Save Agda compiler caches
         if: ${{ !cancelled() && steps.validate.outcome != 'skipped' && steps.agda-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
+        continue-on-error: true
         with:
           path: |
             .cache/agda-data
