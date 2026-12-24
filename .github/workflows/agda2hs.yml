@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-latest
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -35,22 +35,6 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
-      - name: Add temporary swap for Agda reflection audit
-        run: |
-          set -euo pipefail
-          swapfile="$RUNNER_TEMP/agda-reflection-$GITHUB_RUN_ID.swap"
-          swapon --show
-          if [ ! -e "$swapfile" ]; then
-            sudo fallocate -l 12G "$swapfile"
-            sudo chmod 600 "$swapfile"
-            sudo mkswap "$swapfile"
-            sudo swapon "$swapfile"
-          fi
-          sudo sysctl -w vm.swappiness=80
-          free -h
-          swapon --show
-          df -h "$RUNNER_TEMP"
-
       - name: Prepare isolated source directory
         run: |
           set -euo pipefail
@@ -60,42 +44,6 @@ jobs:
           cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
           echo "CHECK_DIR=$check_dir" >> "$GITHUB_ENV"
 
-      - name: Typecheck and execute deriveBend without Haskell backend
-        env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
-        run: |
-          set -euo pipefail
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            echo "=== Agda frontend + deriveBend (backend disabled) ==="
-            log="$RUNNER_TEMP/agda-frontend.log"
-            status_file="$RUNNER_TEMP/agda-frontend.status"
-            : > "$log"
-            rm -f "$status_file"
-
-            (
-              set +e
-              /usr/bin/time -v agda2hs --disable-backend --trace-imports=2 -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda >"$log" 2>&1
-              printf '%s\n' "$?" > "$status_file"
-            ) &
-            agda_pid=$!
-            started="$(date +%s)"
-
-            while kill -0 "$agda_pid" 2>/dev/null; do
-              elapsed=$(( $(date +%s) - started ))
-              echo "=== AGDA_HEARTBEAT phase=frontend elapsed=${elapsed}s ==="
-              ps -eo pid,ppid,%cpu,%mem,rss,vsz,etime,stat,comm --sort=-rss | head -n 8 || true
-              tail -n 5 "$log" || true
-              sleep 30
-            done
-
-            wait "$agda_pid" || true
-            cat "$log"
-            result="$(cat "$status_file")"
-            echo "AGDA_FRONTEND_EXIT_STATUS=$result"
-            exit "$result"
-          ' check "$CHECK_DIR"
-
       - name: Generate Haskell with Agda2HS
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
@@ -104,7 +52,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Agda2HS backend from checked Agda interface ==="
-            /usr/bin/time -v agda2hs --trace-imports=2 -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
+            /usr/bin/time -v agda2hs --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
             generated="CanonicalLearnerMonolith.hs"
             if [ ! -s "$generated" ]; then
               echo "Agda2HS did not produce $generated" >&2
