@@ -35,6 +35,17 @@ jobs:
           primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
 
+      - name: Enable swap for Agda typechecking
+        run: |
+          set -euo pipefail
+          swapfile="$RUNNER_TEMP/agda2hs.swap"
+          sudo fallocate -l 12G "$swapfile"
+          sudo chmod 600 "$swapfile"
+          sudo mkswap "$swapfile"
+          sudo swapon "$swapfile"
+          free -h
+          swapon --show
+
       - name: Prepare isolated source directory
         run: |
           set -euo pipefail
@@ -44,51 +55,28 @@ jobs:
           cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
           echo "CHECK_DIR=$check_dir" >> "$GITHUB_ENV"
 
-      - name: Generate Haskell with Agda2HS
+      - name: Validate Agda2HS, generated Haskell, and proof module
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           set -euo pipefail
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            echo "=== Agda2HS backend from checked Agda interface ==="
-            /usr/bin/time -v agda2hs --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
-            generated="CanonicalLearnerMonolith.hs"
-            if [ ! -s "$generated" ]; then
-              echo "Agda2HS did not produce $generated" >&2
-              exit 1
-            fi
-            echo "Generated $generated ($(wc -c < "$generated") bytes)"
-          ' check "$CHECK_DIR"
+          nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
+          cd "$CHECK_DIR"
 
-      - name: Compile generated Haskell
-        env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
-        run: |
-          set -euo pipefail
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            base_lib_file="$(find "$XDG_CACHE_HOME/agda2hs-base" -name "*.agda-lib" -print -quit)"
-            if [ -z "$base_lib_file" ]; then
-              echo "Agda2HS base library cache not found for GHC" >&2
-              exit 1
-            fi
-            base_root="$(dirname "$base_lib_file")"
-            mkdir -p ghc-build
-            echo "=== GHC compilation of generated Haskell ==="
-            /usr/bin/time -v ghc --make -no-link -fforce-recomp -outputdir ghc-build -i. -i"$base_root" CanonicalLearnerMonolith.hs
-          ' check "$CHECK_DIR"
+          echo "=== Agda2HS generation ==="
+          agda2hs -j1 CanonicalLearnerMonolith.agda
+          test -s CanonicalLearnerMonolith.hs
 
-      - name: Check proof module with stock Agda
-        env:
-          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
-        run: |
-          set -euo pipefail
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            echo "=== Stock Agda proof-module check ==="
-            /usr/bin/time -v agda --trace-imports=2 --profile=modules TheoremsMonolith.agda
-          ' check "$CHECK_DIR"
+          echo "=== GHC typecheck of generated Haskell ==="
+          base_lib_file="$(find "$XDG_CACHE_HOME/agda2hs-base" -name '*.agda-lib' -print -quit)"
+          test -n "$base_lib_file"
+          base_root="$(dirname "$base_lib_file")"
+          mkdir -p ghc-build
+          ghc --make -no-link -fforce-recomp -outputdir ghc-build -i. -i"$base_root" CanonicalLearnerMonolith.hs
+
+          echo "=== Stock Agda proof-module check ==="
+          agda TheoremsMonolith.agda
+          BASH
 
       - name: Save Nix store
         if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
