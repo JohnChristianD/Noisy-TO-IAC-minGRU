@@ -12,8 +12,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Keep the active Agda run alive; newer pushes may replace the pending run.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   check:
