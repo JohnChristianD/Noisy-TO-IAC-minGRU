@@ -27,7 +27,7 @@ jobs:
       # fresh in each run; flake.lock invalidates this cache on toolchain changes.
       - name: Restore Agda compiler caches
         id: agda-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             .cache/agda-data
@@ -89,6 +89,7 @@ jobs:
           echo "CHECK_DIR=$check_dir" >> "$GITHUB_ENV"
 
       - name: Validate Agda2HS, generated Haskell, and proof module
+        id: validate
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
@@ -131,3 +132,13 @@ jobs:
           /usr/bin/time -v agda --trace-imports=2 --profile=modules TheoremsMonolith.agda
           BASH
 
+      # Save dependency interfaces even when the learner source check fails;
+      # a later source fix can reuse the same version-locked toolchain cache.
+      - name: Save Agda compiler caches
+        if: ${{ !cancelled() && steps.validate.outcome != 'skipped' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/agda-data
+            .cache/agda2hs-base
+          key: ${{ steps.agda-cache.outputs.cache-primary-key }}
