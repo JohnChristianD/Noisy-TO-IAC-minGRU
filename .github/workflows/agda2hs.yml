@@ -177,9 +177,9 @@ jobs:
           fi
           echo "AGDA_PRE_DERIVE_WARMUP_REACHED"
 
-          check_reflection_variant() {
+          check_prefix() {
             local label="$1"
-            local log="$RUNNER_TEMP/deriveBend-reflection-$label.log"
+            local log="$RUNNER_TEMP/agda-prefix-$label.log"
             cp "$backup" "$source"
             python3 - "$source" "$label" <<'PY'
           from pathlib import Path
@@ -187,56 +187,38 @@ jobs:
 
           path = Path(sys.argv[1])
           label = sys.argv[2]
-          lines = path.read_text().splitlines(keepends=True)
-          start = next((i for i, line in enumerate(lines)
-                        if line == "module ReflectionAudit where\n"), None)
-          opened = next((i for i, line in enumerate(lines)
-                         if line == "open ReflectionAudit public\n"), None)
-          if start is None or opened is None or opened <= start:
-              raise SystemExit("ReflectionAudit module/open anchors not found")
-          final_decl = (
-              "@0 learnerBendCertificate : BendCertificate\n"
-              "learnerBendCertificate = deriveBend\n"
-          )
-          source = "".join(lines)
-          if source.count(final_decl) != 1:
-              raise SystemExit("Expected one final learnerBendCertificate declaration")
-          source = source.replace(final_decl, "", 1)
-          lines = source.splitlines(keepends=True)
-          start = next(i for i, line in enumerate(lines)
-                       if line == "module ReflectionAudit where\n")
-          opened = next(i for i, line in enumerate(lines)
-                        if line == "open ReflectionAudit public\n")
-          if label == "no-reflection-module":
-              del lines[start:opened + 1]
-          elif label == "private-reflection-module":
-              block = lines[start:opened]
-              private_block = "private\n" + "".join("  " + line for line in block)
-              lines = lines[:start] + [private_block] + lines[opened + 1:]
-          else:
-              raise SystemExit(f"Unknown variant: {label}")
-          path.write_text("".join(lines))
+          anchors = {
+              "pre-model": "record ParamState : Set where",
+              "pre-policy": "data PolicyAction : Set where",
+              "pre-manifest": "record BendManifest : Set where",
+          }
+          anchor = anchors[label]
+          source = path.read_text()
+          if source.count(anchor) != 1:
+              raise SystemExit(f"Expected one prefix boundary for {label}")
+          path.write_text(source[:source.index(anchor)])
           PY
             set +e
-            nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            timeout -s INT -k 10s 60s nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
               cd "$1"
-              timeout -s INT -k 10s 60s agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
+              agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
             ' probe "$CHECK_DIR" >"$log" 2>&1
             status=$?
             set -e
             if [ "$status" -eq 0 ]; then
-              echo "AGDA_REFLECTION_VARIANT_PASSED=$label"
-              return 0
+              echo "AGDA_PREFIX_PASSED=$label"
+            else
+              echo "AGDA_PREFIX_FAILED=$label status=$status"
+              tail -n 35 "$log" || true
             fi
-            echo "AGDA_REFLECTION_VARIANT_FAILED=$label status=$status"
-            tail -n 45 "$log" || true
-            return 0
           }
 
-          check_reflection_variant no-reflection-module
-          check_reflection_variant private-reflection-module
+          check_prefix pre-model
+          check_prefix pre-policy
+          check_prefix pre-manifest
 
-          stock_log="$RUNNER_TEMP/deriveBend-stock-agda-no-reflection.log"
+          # Stock Agda check on the same short prefix; stock Agda has no -j1 flag.
+          stock_log="$RUNNER_TEMP/agda-prefix-stock.log"
           cp "$backup" "$source"
           python3 - "$source" <<'PY'
           from pathlib import Path
@@ -244,39 +226,25 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          final_decl = (
-              "@0 learnerBendCertificate : BendCertificate\n"
-              "learnerBendCertificate = deriveBend\n"
-          )
-          if source.count(final_decl) != 1:
-              raise SystemExit("Expected one final learnerBendCertificate declaration")
-          source = source.replace(final_decl, "", 1)
-          start = source.index("\nmodule ReflectionAudit where\n")
-          end = source.index("\nopen ReflectionAudit public\n", start)
-          end += len("\nopen ReflectionAudit public\n")
-          path.write_text(source[:start] + source[end:])
+          anchor = "record BendManifest : Set where"
+          if source.count(anchor) != 1:
+              raise SystemExit("Expected unique pre-manifest boundary")
+          path.write_text(source[:source.index(anchor)])
           PY
           set +e
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+          timeout -s INT -k 10s 60s nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
-            timeout -s INT -k 10s 60s agda -j1 CanonicalLearnerMonolith.agda
+            agda --trace-imports=2 CanonicalLearnerMonolith.agda
           ' probe "$CHECK_DIR" >"$stock_log" 2>&1
           stock_status=$?
           set -e
           if [ "$stock_status" -eq 0 ]; then
-            echo "AGDA_STOCK_NO_REFLECTION_PASSED"
+            echo "AGDA_STOCK_PREFIX_PASSED"
           else
-            echo "AGDA_STOCK_NO_REFLECTION_FAILED status=$stock_status"
-            tail -n 45 "$stock_log" || true
+            echo "AGDA_STOCK_PREFIX_FAILED status=$stock_status"
+            tail -n 35 "$stock_log" || true
           fi
-          probe macro-entry
-          probe metatheory-axiom
-          probe root-get-type
-          probe root-get-definition
-          probe audit-init
-          probe audit-step
-          probe runtime-closure
-          probe cotangent-closure
+
       - name: Typecheck and execute deriveBend without Haskell backend
         if: false
         env:
