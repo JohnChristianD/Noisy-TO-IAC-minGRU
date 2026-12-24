@@ -12,6 +12,7 @@ module CanonicalLearnerMonolith where
 
 open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Haskell.Prelude public hiding (Double)
+open import Haskell.Extra.Sigma public using (Σ) renaming (_,_ to _Σ,_)
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 module PublicAgdaPrimitive = Agda.Primitive
@@ -1169,26 +1170,23 @@ open Metatheory public
 data Squash (A : Set) : Prop where
   squash : A -> Squash A
 
--- A dependent existential whose witness remains available in its family.
-data ExistsProp (A : Set) (B : A -> Prop) : Prop where
-  existsProp : (x : A) -> B x -> ExistsProp A B
-
-KleeneTrace : Nat -> Nat -> Nat -> Nat -> Set
+KleeneTrace : @0 Nat -> Nat -> Nat -> Nat -> Set
 KleeneTrace program input fuel output =
   qStep program input fuel ≡ halt output
 
 {-
-  CT is proposition-valued. Program and fuel witnesses are introduced by
-  ExistsProp, whose proof-irrelevant result prevents computational
-  elimination. The only Set-valued witness is each squashed trace proof.
+  CT is proposition-valued: both the program witness and each
+  per-input fuel witness live beneath truncation. No computational Sigma
+  witness is exposed by the CT interface.
 -}
 CT : (Nat -> Nat) -> Prop
 CT f =
-  ExistsProp Nat
-    (λ program ->
-      (n : Nat) ->
-      ExistsProp Nat
-        (λ fuel -> Squash (KleeneTrace program n fuel (f n))))
+  Squash
+    (Σ Nat
+      (λ program ->
+        (n : Nat) ->
+        Σ Nat
+          (λ fuel -> KleeneTrace program n fuel (f n))))
 
 {-
   The MLTT term grammar mirrors Pédrot's one-universe fragment, including
@@ -1593,22 +1591,17 @@ record MLTTProgramRealizes (program : MLTTTerm) (f : Nat -> Nat) : Set where
   field
     mlProgramClosed : mlClosedn zero program ≡ True
     mlProgramDnf : mlIsNf False program ≡ True
-    mlProgramRunFuel : (n : Nat) -> Nat
     mlProgramRuns :
       (n : Nat) ->
-      KleeneTrace
-        (mlEncode (mlErase program)) n (mlProgramRunFuel n) (f n)
+      Σ Nat (λ fuel -> KleeneTrace (mlEncode (mlErase program)) n fuel (f n))
 
 mlttProgramCT :
   (program : MLTTTerm) (f : Nat -> Nat) ->
   MLTTProgramRealizes program f -> CT f
 mlttProgramCT program f realizes =
-  existsProp
-    (mlEncode (mlErase program))
-    (λ n ->
-      existsProp
-        (MLTTProgramRealizes.mlProgramRunFuel realizes n)
-        (squash (MLTTProgramRealizes.mlProgramRuns realizes n)))
+  squash
+    (mlEncode (mlErase program) Σ,
+      λ n -> MLTTProgramRealizes.mlProgramRuns realizes n)
 
 {-
   The sole dependent-choice combinator is the Nat-specialized form of
