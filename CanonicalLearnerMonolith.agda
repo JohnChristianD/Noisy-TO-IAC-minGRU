@@ -1170,7 +1170,7 @@ open Metatheory public
 data Squash (A : Set) : Prop where
   squash : A -> Squash A
 
-KleeneTrace : @0 Nat -> Nat -> Nat -> Nat -> Set
+@0 KleeneTrace : @0 Nat -> Nat -> Nat -> Nat -> Set
 KleeneTrace program input fuel output =
   qStep program input fuel ≡ halt output
 
@@ -1470,7 +1470,7 @@ record MLTTKleeneRun (program input : Nat) : Set where
   field
     mlRunFuel : Nat
     mlRunOutput : Nat
-    mlRunEvidence : KleeneTrace program input mlRunFuel mlRunOutput
+    @0 mlRunEvidence : KleeneTrace program input mlRunFuel mlRunOutput
 
 data MLTTOption (A : Set) : Set where
   mlNone : MLTTOption A
@@ -1591,11 +1591,11 @@ record MLTTProgramRealizes (program : MLTTTerm) (f : Nat -> Nat) : Set where
   field
     mlProgramClosed : mlClosedn zero program ≡ True
     mlProgramDnf : mlIsNf False program ≡ True
-    mlProgramRuns :
+    @0 mlProgramRuns :
       (n : Nat) ->
       Σ Nat (λ fuel -> KleeneTrace (mlEncode (mlErase program)) n fuel (f n))
 
-mlttProgramCT :
+@0 mlttProgramCT :
   (program : MLTTTerm) (f : Nat -> Nat) ->
   MLTTProgramRealizes program f -> CT f
 mlttProgramCT program f realizes =
