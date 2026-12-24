@@ -5989,69 +5989,44 @@ module ReflectionAudit where
     constructors, primitives, axioms, and universes retain category checks.
     Active ancestors remain distinct from completed DAG nodes.
   -}
-  -- Explicit depth-first work stack. This keeps Agda's TC continuation
-  -- depth independent of the dependency graph depth while preserving the
-  -- original DFS order, active-path cycle test, and per-list fuel accounting.
-  data AuditTask : Set where
-    visitClosure :
-      Nat -> List Name -> Name -> AuditTask
-    visitReferences :
-      Nat -> Name -> List Name -> List Name -> AuditTask
+  mutual
+    auditClosure : Nat -> List Name -> List Name -> List Name -> Name -> Name -> TC (List Name)
+    auditClosure zero wl seen ancestors owner fn =
+      if nameMember fn ancestors
+        then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
+      else if nameMember fn seen then returnTC seen
+      else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
+      else typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
+    auditClosure (suc fuel) wl seen ancestors owner fn =
+      if nameMember fn ancestors
+        then typeError (strErr "Mutual recursion cycle banned in live runtime: " ∷ strErr (primShowQName fn) ∷ [])
+      else if nameMember fn seen then returnTC seen
+      else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
+      else auditSingleFn wl fn >>=TC \ (_ , refs) ->
+        auditRefs fuel wl (fn ∷ seen) fn (fn ∷ ancestors) refs
 
-  runAuditTasks : List Name -> List Name -> List AuditTask -> TC (List Name)
-  runAuditTasks _ seen [] = returnTC seen
-  runAuditTasks wl seen (visitClosure zero ancestors fn ∷ tasks) =
-    if nameMember fn ancestors
-      then typeError
-        (strErr "Mutual recursion cycle banned in live runtime: " ∷
-         strErr (primShowQName fn) ∷ [])
-    else if nameMember fn seen then
-      runAuditTasks wl seen tasks
-    else if isLeafAllowed wl fn fn then
-      runAuditTasks wl (fn ∷ seen) tasks
-    else
+    auditRefs : Nat -> List Name -> List Name -> Name -> List Name -> List Name -> TC (List Name)
+    auditRefs _ _ seen _ _ [] = returnTC seen
+    auditRefs zero _ _ _ _ (_ ∷ _) =
       typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
-  runAuditTasks wl seen (visitClosure (suc fuel) ancestors fn ∷ tasks) =
-    if nameMember fn ancestors
-      then typeError
-        (strErr "Mutual recursion cycle banned in live runtime: " ∷
-         strErr (primShowQName fn) ∷ [])
-    else if nameMember fn seen then
-      runAuditTasks wl seen tasks
-    else if isLeafAllowed wl fn fn then
-      runAuditTasks wl (fn ∷ seen) tasks
-    else
-      auditSingleFn wl fn >>=TC \ (_ , refs) ->
-        runAuditTasks wl (fn ∷ seen)
-          (visitReferences fuel fn (fn ∷ ancestors) refs ∷ tasks)
-  runAuditTasks wl seen (visitReferences _ _ _ [] ∷ tasks) =
-    runAuditTasks wl seen tasks
-  runAuditTasks _ _ (visitReferences zero _ _ (_ ∷ _) ∷ _) =
-    typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
-  runAuditTasks wl seen
-    (visitReferences (suc fuel) owner ancestors (r ∷ refs) ∷ tasks) =
+    auditRefs (suc fuel) wl seen owner ancestors (r ∷ rs) =
       if primQNameEquality r owner
-        then runAuditTasks wl seen
-          (visitReferences fuel owner ancestors refs ∷ tasks)
-        else
-          runAuditTasks wl seen
-            ( visitClosure fuel ancestors r
-            ∷ visitReferences fuel owner ancestors refs
-            ∷ tasks
-            )
+        then auditRefs fuel wl seen owner ancestors rs
+      else auditClosure fuel wl seen ancestors owner r >>=TC \ seen′ ->
+        auditRefs fuel wl seen′ owner ancestors rs
 
   collectAndCheck : Nat -> List Name -> List Name -> List Name -> TC (List Name)
   collectAndCheck zero _ _ (_ ∷ _) =
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheck _ _ seen [] = returnTC seen
   collectAndCheck (suc fuel) wl seen (fn ∷ queue) =
-    runAuditTasks wl seen (visitClosure fuel [] fn ∷ []) >>=TC \ seen′ ->
+    auditClosure fuel wl seen [] fn fn >>=TC \ seen′ ->
       collectAndCheck fuel wl seen′ queue
 
   {-
     Collect runtime roots and their affine certificates in one traversal.
-    The explicit task stack preserves the same depth-first closure order and
-    active-path cycle checks without nesting TC continuations along each edge.
+    The original root certificate pass reflected each root a second time.
+    auditRefs still checks the identical transitive closure and cycle edges.
   -}
   collectAndCheckRoots :
     Nat -> List Name -> List Name -> List Name ->
@@ -6063,8 +6038,7 @@ module ReflectionAudit where
     auditSingleFn wl fn >>=TC \ (occs , refs) ->
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
-       else runAuditTasks wl (fn ∷ seen)
-         (visitReferences fuel fn (fn ∷ []) refs ∷ []))
+       else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
       >>=TC \ seen′ ->
         collectAndCheckRoots fuel wl seen′ roots >>=TC \ (closure , certificates) ->
           returnTC
