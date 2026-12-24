@@ -72,7 +72,8 @@ jobs:
 
           probe() {
             local label="$1"
-            local marker="AGDA_PROBE_${label//-/_}"
+            local normalized="${label//-/_}"
+            local marker="AGDA_PROBE_${normalized^^}"
             local log="$RUNNER_TEMP/agda-probe-$label.log"
 
             python3 - "$source" "$label" <<'PY'
