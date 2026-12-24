@@ -75,7 +75,7 @@ jobs:
 
             (
               set +e
-              /usr/bin/time -v agda2hs --disable-backend --trace-imports=2 --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda >"$log" 2>&1
+              /usr/bin/time -v agda2hs --disable-backend --trace-imports=2 -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda >"$log" 2>&1
               printf '%s\n' "$?" > "$status_file"
             ) &
             agda_pid=$!
@@ -104,7 +104,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Agda2HS backend from checked Agda interface ==="
-            /usr/bin/time -v agda2hs --trace-imports=2 --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
+            /usr/bin/time -v agda2hs --trace-imports=2 -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
             generated="CanonicalLearnerMonolith.hs"
             if [ ! -s "$generated" ]; then
               echo "Agda2HS did not produce $generated" >&2
