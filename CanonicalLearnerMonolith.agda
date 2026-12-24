@@ -6045,13 +6045,13 @@ module ReflectionAudit where
     typeError (strErr "Affine closure traversal exceeded fuel bound" ∷ [])
   collectAndCheck _ _ seen [] = returnTC seen
   collectAndCheck (suc fuel) wl seen (fn ∷ queue) =
-    auditClosure fuel wl seen [] fn fn >>=TC \ seen′ ->
+    runAuditTasks wl seen (visitClosure fuel [] fn ∷ []) >>=TC \ seen′ ->
       collectAndCheck fuel wl seen′ queue
 
   {-
     Collect runtime roots and their affine certificates in one traversal.
-    The original root certificate pass reflected each root a second time.
-    auditRefs still checks the identical transitive closure and cycle edges.
+    The explicit task stack preserves the same depth-first closure order and
+    active-path cycle checks without nesting TC continuations along each edge.
   -}
   collectAndCheckRoots :
     Nat -> List Name -> List Name -> List Name ->
@@ -6063,7 +6063,8 @@ module ReflectionAudit where
     auditSingleFn wl fn >>=TC \ (occs , refs) ->
       (if nameMember fn seen then returnTC seen
        else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
-       else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
+       else runAuditTasks wl (fn ∷ seen)
+         (visitReferences fuel fn (fn ∷ []) refs ∷ []))
       >>=TC \ seen′ ->
         collectAndCheckRoots fuel wl seen′ roots >>=TC \ (closure , certificates) ->
           returnTC
