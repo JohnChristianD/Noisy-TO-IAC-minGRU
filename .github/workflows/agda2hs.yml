@@ -148,6 +148,35 @@ jobs:
             return 1
           }
 
+          warmup_log="$RUNNER_TEMP/deriveBend-probe-warmup.log"
+          cp "$backup" "$source"
+          python3 - "$source" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          anchor = "\\n@0 learnerBendCertificate : BendCertificate"
+          source = path.read_text()
+          if source.count(anchor) != 1:
+              raise SystemExit("Expected unique pre-derive checkpoint")
+          probe = "\\nagdaProbePreDerive : Nat\\nagdaProbePreDerive = AGDA_PROBE_PRE_DERIVE\\n"
+          path.write_text(source.replace(anchor, probe + anchor, 1))
+          PY
+          set +e
+          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
+            cd "$1"
+            agda2hs --disable-backend --trace-imports=2 -j1 CanonicalLearnerMonolith.agda
+          ' probe "$CHECK_DIR" >"$warmup_log" 2>&1
+          warmup_status=$?
+          set -e
+          if ! grep -Fq "[NotInScope]" "$warmup_log" ||
+             ! grep -Fq "AGDA_PROBE_PRE_DERIVE" "$warmup_log"; then
+            echo "AGDA_PRE_DERIVE_WARMUP_FAILED status=$warmup_status"
+            tail -n 45 "$warmup_log" || true
+            exit 1
+          fi
+          echo "AGDA_PRE_DERIVE_WARMUP_REACHED"
+
           probe macro-entry
           probe metatheory-axiom
           probe root-get-type
