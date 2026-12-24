@@ -200,6 +200,11 @@ jobs:
               ),
           }
           source = path.read_text()
+          old_open = "open ReflectionAudit public"
+          new_open = "open ReflectionAudit using (deriveBend)"
+          if source.count(old_open) != 1:
+              raise SystemExit("Expected one public ReflectionAudit open")
+          source = source.replace(old_open, new_open, 1)
           if source.count(original) != 1:
               raise SystemExit("Expected one final learnerBendCertificate declaration")
           path.write_text(source.replace(original, variants[label], 1))
