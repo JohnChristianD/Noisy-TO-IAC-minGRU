@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Keep the active Agda run alive; newer pushes may replace the pending run.
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -68,7 +69,32 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Agda frontend + deriveBend (backend disabled) ==="
-            /usr/bin/time -v agda2hs --disable-backend --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
+            log="$RUNNER_TEMP/agda-frontend.log"
+            status_file="$RUNNER_TEMP/agda-frontend.status"
+            : > "$log"
+            rm -f "$status_file"
+
+            (
+              set +e
+              /usr/bin/time -v agda2hs --disable-backend --trace-imports=2 --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda >"$log" 2>&1
+              printf "%s\\n" "$?" > "$status_file"
+            ) &
+            agda_pid=$!
+            started="$(date +%s)"
+
+            while kill -0 "$agda_pid" 2>/dev/null; do
+              elapsed=$(( $(date +%s) - started ))
+              echo "=== AGDA_HEARTBEAT phase=frontend elapsed=${elapsed}s ==="
+              ps -eo pid,ppid,%cpu,%mem,rss,vsz,etime,stat,comm --sort=-rss | head -n 8 || true
+              tail -n 5 "$log" || true
+              sleep 30
+            done
+
+            wait "$agda_pid" || true
+            cat "$log"
+            result="$(cat "$status_file")"
+            echo "AGDA_FRONTEND_EXIT_STATUS=$result"
+            exit "$result"
           ' check "$CHECK_DIR"
 
       - name: Generate Haskell with Agda2HS
@@ -79,7 +105,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Agda2HS backend from checked Agda interface ==="
-            /usr/bin/time -v agda2hs -j1 CanonicalLearnerMonolith.agda
+            /usr/bin/time -v agda2hs --trace-imports=2 --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda
             generated="CanonicalLearnerMonolith.hs"
             if [ ! -s "$generated" ]; then
               echo "Agda2HS did not produce $generated" >&2
