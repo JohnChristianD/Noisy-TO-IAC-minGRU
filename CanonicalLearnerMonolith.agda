@@ -5683,7 +5683,8 @@ module ReflectionAudit where
           then validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
           else typeError (Refl.nameErr fn ∷ [])
       caseDef (data-cons d _) =
-        if nameMember d (reusableDataTypes learnerBendManifest)
+        if nameMember d (reusableDataTypes learnerBendManifest) ||
+           isAgda2HsErasedConstraint d
           then validateDeclaredConstructor d fn >>TC
             getType fn >>=TC \ ty ->
               if not (auditStrictlyPositive d ty)
