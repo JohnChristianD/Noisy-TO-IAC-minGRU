@@ -18,7 +18,7 @@ jobs:
   check:
     name: Agda2HS backend, Haskell typecheck, and proof module
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -95,7 +95,7 @@ jobs:
           agda2hs --disable-backend --numeric-version
 
           echo "=== Agda2HS generation ==="
-          agda2hs -j1 CanonicalLearnerMonolith.agda
+          /usr/bin/time -v agda2hs --trace-imports=2 -j2 CanonicalLearnerMonolith.agda
           test -s CanonicalLearnerMonolith.hs
 
           echo "=== GHC typecheck of generated Haskell ==="
@@ -106,6 +106,6 @@ jobs:
           ghc --make -no-link -fforce-recomp -outputdir ghc-build -i. -i"$base_root" CanonicalLearnerMonolith.hs
 
           echo "=== Stock Agda proof-module check ==="
-          agda TheoremsMonolith.agda
+          /usr/bin/time -v agda --trace-imports=2 --profile=modules TheoremsMonolith.agda
           BASH
 
