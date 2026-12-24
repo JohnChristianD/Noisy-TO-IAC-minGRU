@@ -92,7 +92,21 @@ jobs:
           command -v agda
           command -v agda2hs
           agda --version
-          agda2hs --disable-backend --numeric-version
+          agda2hs_version="$(agda2hs --disable-backend --numeric-version)"
+          agda_version="$(agda --numeric-version)"
+          echo "Agda2HS/Agda dependency version: $agda2hs_version"
+          echo "Standalone Agda version: $agda_version"
+          test "$agda_version" = "$agda2hs_version"
+
+          # Agda writes interface files beside its primitive library. The
+          # Nix store is read-only, so share Agda2HS' writable data directory
+          # with the standalone proof-module check in this parent shell.
+          export Agda_datadir="$XDG_CACHE_HOME/agda-data/$agda_version"
+          mkdir -p "$Agda_datadir"
+          if [[ ! -d "$Agda_datadir/lib/prim" ]]; then
+            agda2hs --disable-backend --setup
+          fi
+          test -d "$Agda_datadir/lib/prim"
 
           echo "=== Agda2HS generation ==="
           /usr/bin/time -v agda2hs --trace-imports=2 -j2 CanonicalLearnerMonolith.agda
