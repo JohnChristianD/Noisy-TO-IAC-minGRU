@@ -1179,7 +1179,7 @@ kleeneTraceFromStep :
   ∀ {program input fuel output} ->
   qStep program input fuel ≡ halt output ->
   KleeneTrace program input fuel output
-kleeneTraceFromStep = kleeneTrace
+kleeneTraceFromStep proof = kleeneTrace proof
 
 {-
   CT is proposition-valued: both the program witness and each
