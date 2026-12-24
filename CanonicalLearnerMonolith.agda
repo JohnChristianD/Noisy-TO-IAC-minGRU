@@ -4664,8 +4664,9 @@ module ReflectionAudit where
   -}
   needsReconstructedDefinition : Refl.Type -> Bool
   needsReconstructedDefinition
-    (Refl.pi (arg info _) (Refl.abs _ codomain)) =
+    (Refl.pi (arg info domain) (Refl.abs _ codomain)) =
       (isRuntimeArg info && not (isVisibleArg info)) ||
+      needsReconstructedDefinition domain ||
       needsReconstructedDefinition codomain
   needsReconstructedDefinition _ = False
 
