@@ -5183,16 +5183,6 @@ module ReflectionAudit where
   lubOccsFlex xs       []       = xs
   lubOccsFlex (x ∷ xs) (y ∷ ys) = mergeOcc x y ∷ lubOccsFlex xs ys
 
-  auditClauseBody : List Name -> Bool -> List (Σ ReflString (\ _ -> Arg Refl.Type)) -> List (Arg Refl.Pattern) -> Term -> (List Occur × Bool)
-  auditClauseBody wl allowDup tel ps body =
-    let pok                    = auditPatterns wl ps
-        revTel                 = reverseList tel
-        erasedIdxs             = collectErasedIdxs zero revTel
-        (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
-        copyFlags              = copyableTelDomains tel
-        (occs , (inOk , remCs)) = peelTel revTel copyFlags bcs
-    in (reverseList occs , pok && bok && inOk && allZeroCounts remCs)
-
   clauseAuditStatus : List Name -> Bool -> Clause -> Nat
   clauseAuditStatus wl allowDup (clause tel ps body) =
     let pok                    = auditPatterns wl ps
@@ -5239,22 +5229,6 @@ module ReflectionAudit where
   clauseAuditStatusMessage (suc (suc (suc (suc (suc zero))))) = "absurd clause"
   clauseAuditStatusMessage (suc (suc (suc (suc (suc (suc zero)))))) = "nested affine binder-use limit"
   clauseAuditStatusMessage _ = "nested pattern audit"
-
-  auditTopClausesAcc : List Name -> Bool -> List Occur -> List Clause -> (List Occur × Bool)
-  auditTopClausesAcc _ _ acc [] = (acc , True)
-  auditTopClausesAcc _ _ _ (absurd-clause _ _ ∷ _) = ([] , False)
-  auditTopClausesAcc wl allowDup acc (clause tel ps body ∷ cs) =
-    let (o1 , ok1)  = auditClauseBody wl allowDup tel ps body
-        (res , okR) = auditTopClausesAcc wl allowDup (lubOccsFlex acc o1) cs
-    in (res , ok1 && okR)
-
-  auditTopClauses : List Name -> Bool -> List Clause -> (List Occur × Bool)
-  auditTopClauses _ _ [] = ([] , False)
-  auditTopClauses _ _ (absurd-clause _ _ ∷ _) = ([] , False)
-  auditTopClauses wl allowDup (clause tel ps body ∷ cs) =
-    let (o1 , ok1)  = auditClauseBody wl allowDup tel ps body
-        (res , okR) = auditTopClausesAcc wl allowDup o1 cs
-    in (res , ok1 && okR)
 
   mutual
     refsPatAcc : Refl.Pattern -> List Name -> List Name
@@ -5556,7 +5530,7 @@ module ReflectionAudit where
     ... | False = auditValTypeArgsAndRefs args rest
     ... | True with auditValTypeArgsAndRefs args rest
     ...   | (okArgs , refsArgs) with isUniverseLevelTerm term
-    ...     | True = (okArgs , refsValTypeAcc term refsArgs)
+    ...     | True = (okArgs , refsOnlyTermAcc term refsArgs)
     ...     | False with auditValTypeAndRefs term refsArgs
     ...       | (okTerm , refsTerm) = (okTerm && okArgs , refsTerm)
 
@@ -5619,36 +5593,6 @@ module ReflectionAudit where
           else auditCopyableDataFields owner zero
             (shiftIdxs typeParams) (shiftIdxs levelParams) cod
     auditCopyableDataFields _ _ _ _ _ = True
-
-    refsValTypeAcc : Term -> List Name -> List Name
-    refsValTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
-    refsValTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
-    refsValTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
-    refsValTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
-      with isErasedDomain (arg info d)
-    ... | True  = refsValTypeAcc c rest
-    ... | False = refsValTypeAcc d (refsValTypeAcc c rest)
-    refsValTypeAcc _ rest = rest
-
-    refsTypeArgsAcc : List (Arg Term) -> List Name -> List Name
-    refsTypeArgsAcc [] rest = rest
-    refsTypeArgsAcc (arg info t ∷ es) rest =
-      if isRuntimeArg info
-        then refsValTypeAcc t (refsTypeArgsAcc es rest)
-        else refsTypeArgsAcc es rest
-
-    refsPolTypeAcc : Refl.Type -> List Name -> List Name
-    refsPolTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
-      with isErasedDomain (arg info d)
-    ... | True  = refsPolTypeAcc c rest
-    ... | False = refsValTypeAcc d (refsPolTypeAcc c rest)
-    refsPolTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
-    refsPolTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
-    refsPolTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
-    refsPolTypeAcc _ rest = rest
-
-    refsPolType : Refl.Type -> List Name
-    refsPolType ty = refsPolTypeAcc ty []
 
   @0 networkShapeIsReusableData :
     isCopyableDataType (def (quote NetworkShape) []) ≡ True
@@ -5868,10 +5812,8 @@ module ReflectionAudit where
             (strErr "Reusable type has a non-Data or non-positive field: " ∷
              strErr (primShowQName ctor) ∷ [])
 
-  validateCopyableDataType : Name -> TC ⊤
-  validateCopyableDataType fn =
-    getDefinition fn
-      >>=TC \ definition -> caseDefinition definition
+  validateCopyableDataType : Name -> Definition -> TC ⊤
+  validateCopyableDataType fn definition = caseDefinition definition
     where
       caseDefinition : Definition -> TC ⊤
       caseDefinition (data-type parameters cs) =
@@ -5962,12 +5904,14 @@ module ReflectionAudit where
                      map (λ nm -> strErr (primShowQName nm))
                        (firstClauseShapeBadHeads wl cs)))
                else returnTC (occs , refs)
-      caseDef (data-type _ cs) =
+      caseDef (data-type parameters cs) =
         if isAgda2HsErasedConstraint fn
           then returnTC ([] , cs)
-          else validateCopyableDataType fn >>TC returnTC ([] , cs)
-      caseDef (record-type c _) =
-        validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
+          else validateCopyableDataType fn (data-type parameters cs) >>TC
+               returnTC ([] , cs)
+      caseDef (record-type c fields) =
+        validateCopyableDataType fn (record-type c fields) >>TC
+          returnTC ([] , c ∷ [])
       caseDef (data-cons d _) =
         getType fn
           >>=TC \ ty ->
