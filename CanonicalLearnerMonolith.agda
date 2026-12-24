@@ -2379,6 +2379,23 @@ factorizedNoisePairBoth : (Int × Int) -> List Int
 factorizedNoisePairBoth (first , second) =
   signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
 
+factorizedNoiseFactorsFromRangeEven :
+  Int → Int → Nat → Nat → Nat → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → List Int
+factorizedNoiseFactorsFromRangeEven
+  key0 key1 episode stepIndex site index NatRangeDone =
+  factorizedNoisePairValue False
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷ []
+factorizedNoiseFactorsFromRangeEven
+  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
+  appendList
+    (factorizedNoisePairBoth
+      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+        (word32Half index)))
+    (factorizedNoiseFactorsFromRangeEven key0 key1 episode stepIndex site
+      (suc (suc index)) (remaining .force))
+
 factorizedNoiseFactorsFromRange :
   Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
@@ -2396,23 +2413,6 @@ factorizedNoiseFactorsFromRange
   else
     factorizedNoiseFactorsFromRangeEven key0 key1 episode stepIndex site
       index (remaining .force)
-
-factorizedNoiseFactorsFromRangeEven :
-  Int → Int → Nat → Nat → Nat → Nat →
-  ∀ {@0 count : Nat} → NatRangeStream count → List Int
-factorizedNoiseFactorsFromRangeEven
-  key0 key1 episode stepIndex site index NatRangeDone =
-  factorizedNoisePairValue False
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷ []
-factorizedNoiseFactorsFromRangeEven
-  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  appendList
-    (factorizedNoisePairBoth
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)))
-    (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-      (suc (suc index)) (remaining .force))
 
 factorizedNoiseFactorsFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
