@@ -15,7 +15,7 @@
 module CanonicalLearnerMonolith where
 
 open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
-open import Agda.Builtin.Reflection public hiding (Type; abs; absurd)
+open import Agda.Builtin.Reflection public hiding (Type; abs; absurd; pi)
 open import Haskell.Prelude public hiding (Double)
 open import Haskell.Extra.Sigma public using (Σ)
 open import Haskell.Prim.Thunk public hiding (↑_)
