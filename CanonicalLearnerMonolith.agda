@@ -2385,25 +2385,34 @@ factorizedNoiseFactorsFromRange :
 factorizedNoiseFactorsFromRange
   key0 key1 episode stepIndex site index NatRangeDone = []
 factorizedNoiseFactorsFromRange
-  key0 key1 episode stepIndex site index (NatRangeYield remaining)
-  with word32Odd index | (remaining .force)
-... | True | rest =
-  factorizedNoisePairValue True
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷
-  factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-    (suc index) rest
-... | False | NatRangeDone =
+  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
+  if word32Odd index
+  then
+    factorizedNoisePairValue True
+      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+        (word32Half index)) ∷
+    factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
+      (suc index) (remaining .force)
+  else
+    factorizedNoiseFactorsFromRangeEven key0 key1 episode stepIndex site
+      index (remaining .force)
+
+factorizedNoiseFactorsFromRangeEven :
+  Int → Int → Nat → Nat → Nat → Nat →
+  ∀ {@0 count : Nat} → NatRangeStream count → List Int
+factorizedNoiseFactorsFromRangeEven
+  key0 key1 episode stepIndex site index NatRangeDone =
   factorizedNoisePairValue False
     (normalMarsagliaPolarPair key0 key1 episode stepIndex site
       (word32Half index)) ∷ []
-... | False | NatRangeYield rest =
+factorizedNoiseFactorsFromRangeEven
+  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
   appendList
     (factorizedNoisePairBoth
       (normalMarsagliaPolarPair key0 key1 episode stepIndex site
         (word32Half index)))
     (factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-      (suc (suc index)) (rest .force))
+      (suc (suc index)) (remaining .force))
 
 factorizedNoiseFactorsFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
@@ -2459,6 +2468,7 @@ modelNoiseVector key0 key1 episode stepIndex site shape =
 
 {-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFromRange #-}
+{-# COMPILE AGDA2HS factorizedNoiseFactorsFromRangeEven #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
 {-# COMPILE AGDA2HS factorizedNoiseFactors #-}
 {-# COMPILE AGDA2HS factorizedNoiseRow #-}
@@ -3780,17 +3790,15 @@ sparseMaskBuildRange seed layer index
     (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
       zero (slotsCount - 1) selectedCount)
 sparseMaskBuildRange seed layer index
-  (NatRangeYield slotsTail) (suc selectedRemaining) slotsCount selectedCount
-  with sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
-     | (slotsTail .force)
-... | True | slotsRest =
-  sparseMaskWrapResult True
-    (sparseMaskBuildRange seed layer (suc index) slotsRest
-      selectedRemaining (slotsCount - 1) (selectedCount - 1))
-... | False | slotsRest =
-  sparseMaskWrapResult False
-    (sparseMaskBuildRange seed layer (suc index) slotsRest
-      (suc selectedRemaining) (slotsCount - 1) selectedCount)
+  (NatRangeYield slotsTail) (suc selectedRemaining) slotsCount selectedCount =
+  let slotsRest = slotsTail .force
+  in if sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
+     then sparseMaskWrapResult True
+       (sparseMaskBuildRange seed layer (suc index) slotsRest
+         selectedRemaining (slotsCount - 1) (selectedCount - 1))
+     else sparseMaskWrapResult False
+       (sparseMaskBuildRange seed layer (suc index) slotsRest
+         (suc selectedRemaining) (slotsCount - 1) selectedCount)
 
 sparseMaskBuild :
   Int → Nat → Nat → Nat → Nat → SparseMaskResult
@@ -4144,7 +4152,7 @@ stepModelTerminal _
 
 updatePendingActorCritic :
   Hyper -> Int -> NetworkShape -> List ParamState -> List MinGruFrame ->
-  Nat -> Int -> List ParamState -> List ParamState
+  Nat -> Int -> List ParamState
 updatePendingActorCritic h reward shape params history previousAction nextSoftValue =
   let actionCount = networkActionCount shape
       actorScores = minGruSequenceActorScores params shape history
