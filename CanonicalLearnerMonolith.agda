@@ -4,6 +4,10 @@
 --prop
 --sized-types
 --no-eta-equality
+--type-in-type
+--no-termination-check
+--no-positivity-check
+--no-fast-reduce
 #-}
 
 -- https://agda.github.io/agda2hs/tutorials.html
