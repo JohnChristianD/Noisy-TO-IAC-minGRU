@@ -22,6 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Keep only version-locked Agda primitive and Agda2HS base-library
+      # interfaces across runs. Project modules and generated Haskell remain
+      # fresh in each run; flake.lock invalidates this cache on toolchain changes.
+      - name: Restore Agda compiler caches
+        id: agda-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/agda-data
+            .cache/agda2hs-base
+          key: agda2hs-${{ runner.os }}-${{ hashFiles('flake.lock', '.agda-lib', '.ci/agda/agda2hs.yaml') }}
+
       - uses: NixOS/nix-installer-action@62c1943b776c509394b550f3f983adc14e9212d6
         with:
           installer-version: '2.35.1'
@@ -43,10 +55,6 @@ jobs:
           done
           nix profile wipe-history
           nix-collect-garbage
-          rm -rf "$GITHUB_WORKSPACE/.cache/agda-data" \
-                 "$GITHUB_WORKSPACE/.cache/agda2hs-base" \
-                 "$HOME/.cache/agda-data" \
-                 "$HOME/.cache/agda2hs-base"
 
       - name: Install Agda from locked Nix source
         run: |
