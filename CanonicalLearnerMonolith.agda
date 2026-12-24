@@ -1119,6 +1119,33 @@ module Metatheory where
   splitZeroL (g ∷ᶜ (_ , ■)) = spCons (splitZeroL g) spRL
 
 
+  ctxFromOccs : List Occur -> Ctx
+  ctxFromOccs [] = ε
+  ctxFromOccs (usage ∷ usages) =
+    ctxFromOccs usages ∷ᶜ (○ 𝟙 , usage)
+
+  tensorOfOccs : List Occur -> 𝕋 pos
+  tensorOfOccs [] = 𝟙
+  tensorOfOccs (□ ∷ usages) = tensorOfOccs usages
+  tensorOfOccs (■ ∷ usages) = 𝟙 ⊗ tensorOfOccs usages
+
+  synthTensorProof :
+    (usages : List Occur) ->
+    ctxFromOccs usages ⊢ :- (○ tensorOfOccs usages)
+  synthTensorProof [] = ⊢𝟙
+  synthTensorProof (□ ∷ usages) = affineDrop (synthTensorProof usages)
+  synthTensorProof (■ ∷ usages) =
+    ⊢⊗ (var (zVar {g = ctxFromOccs usages} {t = ○ 𝟙} {u = ■}))
+       (affineDrop (synthTensorProof usages))
+       (spCons (splitZeroL (ctxFromOccs usages)) spLR)
+
+  mkAffCert :
+    (usages : List Occur) ->
+    Exists (List Occur)
+      (λ checked -> ctxFromOccs checked ⊢ :- (○ tensorOfOccs checked))
+  mkAffCert usages = witness usages (synthTensorProof usages)
+
+
   mutual
     interpPos : 𝕋 pos -> Ty
     interpPos (a ⊗ b) = tProd (interpPos a) (interpPos b)
@@ -4273,3 +4300,1534 @@ stepModelConnectedCRN = stepModelConnected
 {-# COMPILE AGDA2HS stepModelConnected #-}
 
 {-# COMPILE AGDA2HS stepModelConnectedCRN #-}
+
+record BendManifest : Set where
+  no-eta-equality
+  constructor mkBendManifest
+  field
+    runtimeRoots : List Name
+    reusableDataTypes : List Name
+    cotangentRoots : List Name
+    trustedAxioms : List Name
+    trustedMetatheoryAxioms : List Name
+    trustedPrimitives : List Name
+    trustedInstances : List Name
+    trustedUniverses : List Name
+    erasedConstraints : List Name
+    rewriteRules : List Name
+    metatheorySymbols : List Name
+    copyPolicy : List (Name × Name)
+
+open BendManifest public
+
+record BendFunctionCertificate : Set where
+  no-eta-equality
+  constructor mkBendFunctionCertificate
+  field
+    @0 certifiedFunction : Name
+    @0 certifiedAffineUse :
+      Exists (List Occur) (\ us -> ctxFromOccs us ⊢ :- (○ tensorOfOccs us))
+
+record BendCertificate : Set where
+  no-eta-equality
+  constructor mkBendCertificate
+  field
+    @0 certifiedRoots : List BendFunctionCertificate
+    @0 certifiedRuntimeClosure : List Name
+    @0 certifiedCotangentClosure : List Name
+    @0 certifiedRewriteRules : List Name
+    @0 certifiedMetatheoryAxioms : List Name
+    @0 certifiedMetatheorySymbols : List Name
+
+
+learnerBendManifest : BendManifest
+learnerBendManifest = record
+  { runtimeRoots =
+      quote initModel
+      ∷ quote stepModelConnectedCRN
+      ∷ quote modelAction
+      ∷ quote modelSelectedWeights
+      ∷ []
+  ; reusableDataTypes =
+      -- Immutable Data values are reusable; type parameters must also be Data.
+      quote Int
+      ∷ quote Bool
+      ∷ quote Integer
+      ∷ quote Nat
+      ∷ quote Word
+      ∷ quote ⊤
+      ∷ quote ⊥
+      ∷ quote List
+      ∷ quote _×_
+      ∷ quote AffPair
+      ∷ quote Hyper
+      ∷ quote NetworkShape
+      ∷ quote ParamState
+      ∷ quote Model
+      ∷ quote ModelStepResult
+      ∷ quote MinGruFrame
+      ∷ quote PolicyAction
+      ∷ quote SparseMask
+      ∷ quote SparseMaskResult
+      ∷ quote SparseNetworkMask
+      ∷ quote SparseNetworkMaskResult
+      ∷ quote SparseInitResult
+      ∷ quote PufferEntityCache
+      ∷ quote EncoderCache
+      ∷ quote MinGruLayerCache
+      ∷ quote MinGruFrameCache
+      ∷ []
+  ; cotangentRoots =
+      quote minGruSequenceCotangents
+      ∷ quote pufferEncoderCotangents
+      ∷ []
+  ; trustedAxioms = []
+  ; trustedMetatheoryAxioms =
+        quote smnOnCodes
+      ∷ []
+  ; trustedPrimitives =
+      quote Haskell.Prelude.Num._+_
+      ∷ quote Haskell.Prelude.Num._-_
+      ∷ quote Haskell.Prelude.Num._*_
+      ∷ quote Haskell.Prelude.Eq._==_
+      ∷ quote Haskell.Prelude.Ord._<_
+      ∷ quote Haskell.Prelude.Ord._>_
+      ∷ quote Haskell.Prelude.Ord._<=_
+       ∷ quote Haskell.Prelude.Integral.quot
+       ∷ quote Haskell.Prelude.Integral.div
+       ∷ quote Haskell.Prelude.Integral.mod
+       ∷ quote Haskell.Prelude.Integral.divMod
+       ∷ quote Haskell.Prelude.Integral.toInteger
+       ∷ quote if_then_else_
+       ∷ quote Haskell.Prelude.Number.fromNat
+      ∷ quote Haskell.Prelude.Num.fromInteger
+       -- Philox retains the local native-word xor adapter.
+      ∷ quote xorWord32
+      -- Agda2HS's sized Thunk is an unboxed coinductive runtime primitive.
+      ∷ quote Haskell.Prim.Thunk.Thunk
+      ∷ quote Haskell.Prim.Thunk.delay
+      ∷ quote Haskell.Prim.Thunk.force
+      ∷ []
+
+  ; trustedInstances =
+      -- Native Haskell numeric class interfaces: Type₁ dictionary
+      -- metadata, not learner runtime records eligible for the Set₀ Data audit.
+      quote Num
+      ∷ quote Haskell.Prelude.iNumNat
+      ∷ quote Haskell.Prelude.iNumberNat
+      ∷ quote Haskell.Prelude.iIntegralNat
+      ∷ quote Haskell.Prelude.iNumberInteger
+      ∷ quote Haskell.Prelude.iEqInteger
+      ∷ quote Haskell.Prelude.iEqNat
+      ∷ quote Haskell.Prelude.iOrdNat
+      ∷ quote Haskell.Prelude.iNumInt
+      ∷ quote Haskell.Prelude.iNumberInt
+      ∷ quote Haskell.Prelude.iEqInt
+      ∷ quote Haskell.Prelude.iOrdInt
+       ∷ quote Haskell.Prelude.iIntegralInt
+       ∷ quote Haskell.Prelude.iIntegralInteger
+       ∷ quote Haskell.Prelude.iNumInteger
+       ∷ quote Haskell.Prelude.iOrdInteger
+       ∷ []
+
+  ; trustedUniverses =
+      quote Agda.Primitive.lzero
+      ∷ quote Agda.Primitive.lsuc
+      ∷ quote Agda.Primitive._⊔_
+      ∷ []
+  ; erasedConstraints =
+      quote IsTrue
+      ∷ []
+  ; rewriteRules =
+      quote qStepZero
+      ∷ quote qStepSmnRule
+      ∷ []
+  ; metatheorySymbols =
+        quote wordBitwise
+      ∷ quote integerLog2Kernel
+      ∷ quote integerLog2
+      ∷ quote fixedLogPositiveFromLog2
+      ∷ quote fixedLogPositive
+      ∷ quote SMNOnCodes
+      ∷ quote smnOnCodes
+      ∷ quote qStep
+      ∷ quote qSmn
+      ∷ quote qPair
+      ∷ quote RunsTo
+      ∷ quote qStepSmn
+      ∷ quote canonicalLearnerSemantics
+      ∷ quote ddcNat
+      ∷ quote Squash
+      ∷ quote squash
+      ∷ quote KleeneTrace
+      ∷ quote CT
+      ∷ quote MLTTSort
+      ∷ quote mlSet
+      ∷ quote MLTTTerm
+      ∷ quote mlRel
+      ∷ quote mlSort
+      ∷ quote mlProd
+      ∷ quote mlLambda
+      ∷ quote mlApp
+      ∷ quote mlNatTy
+      ∷ quote mlZero
+      ∷ quote mlSucc
+      ∷ quote mlNatElim
+      ∷ quote mlEmptyTy
+      ∷ quote mlEmptyElim
+      ∷ quote mlSigma
+      ∷ quote mlPair
+      ∷ quote mlFst
+      ∷ quote mlSnd
+      ∷ quote mlId
+      ∷ quote mlRefl
+      ∷ quote mlIdElim
+      ∷ quote mlQuote
+      ∷ quote mlStep
+      ∷ quote mlReflect
+      ∷ quote mlUpRen
+      ∷ quote mlRename
+      ∷ quote mlShift
+      ∷ quote mlClosedn
+      ∷ quote mlIsNf
+      ∷ quote mlPairCode
+      ∷ quote mlCode1
+      ∷ quote mlCode2
+      ∷ quote mlCode3
+      ∷ quote mlCode4
+      ∷ quote mlCode6
+      ∷ quote mlEncode
+      ∷ quote mlNumeral
+      ∷ quote MLTTNatView
+      ∷ quote mlNotNumeral
+      ∷ quote mlNumeralValue
+      ∷ quote mlViewNat
+      ∷ quote mlErase
+      ∷ quote mlQuoteKernel
+      ∷ quote mlQuoteClosedDnfRule
+      ∷ quote mlQuoteOpenStuck
+      ∷ quote mlQuoteRedexStuck
+      ∷ quote mlQuoteErasesLambdaAnnotation
+      ∷ quote mlQuoteErasesPairAnnotations
+      ∷ quote MLTTKleeneRun
+      ∷ quote mkMLTTKleeneRun
+      ∷ quote MLTTKleeneRun.mlRunFuel
+      ∷ quote MLTTKleeneRun.mlRunOutput
+      ∷ quote MLTTKleeneRun.mlRunEvidence
+      ∷ quote MLTTOption
+      ∷ quote mlNone
+      ∷ quote mlSome
+      ∷ quote mlFindKleeneRun
+      ∷ quote mlNoRunBeforeFirstStep
+      ∷ quote mlPartialNatType
+      ∷ quote mlTAnd
+      ∷ quote mlIsValue
+      ∷ quote mlIsNil
+      ∷ quote mlShiftPartial
+      ∷ quote mlKleeneEvalType
+      ∷ quote mlQEvalType
+      ∷ quote mlQEvalTerm
+      ∷ quote mlStepReady
+      ∷ quote mlStepKernel
+      ∷ quote mlStepKernelSearch
+      ∷ quote mlReflectKernel
+      ∷ quote mlReflectKernelSearch
+      ∷ quote MLTTProgramRealizes
+      ∷ quote MLTTProgramRealizes.mlProgramClosed
+      ∷ quote MLTTProgramRealizes.mlProgramDnf
+      ∷ quote MLTTProgramRealizes.mlProgramRuns
+      ∷ quote mlttProgramCT
+      ∷ []
+  ; copyPolicy =
+      (quote split2 , quote dupInt)
+      ∷ (quote split2 , quote dupInteger)
+      ∷ (quote split2 , quote dupNat)
+      ∷ (quote split2 , quote dupBool)
+      ∷ []
+  }
+{-
+  ============================================================================
+  SECTION I.B. METAPROGRAMMING CLOSURE
+  Reflection's quoted runtime registry follows declarations it certifies; this
+  is the closing block of the single metatheory + metaprogramming section.
+  ============================================================================
+-}
+
+module ReflectionAudit where
+
+  infixl 1 _>>=TC_ _>>TC_
+
+  _>>=TC_ : ∀ {a b : Set} -> TC a -> (a -> TC b) -> TC b
+  _>>=TC_ = bindTC
+
+  _>>TC_ : ∀ {a b : Set} -> TC a -> TC b -> TC b
+  m >>TC n = m >>=TC (\ _ -> n)
+
+  appendNames : List Name -> List Name -> List Name
+  appendNames [] ys = ys
+  appendNames (x ∷ xs) ys = x ∷ appendNames xs ys
+
+  nameMember : Name -> List Name -> Bool
+  nameMember _ [] = False
+  nameMember x (y ∷ ys) = primQNameEquality x y || nameMember x ys
+
+  removeName : Name -> List Name -> List Name
+  removeName _ [] = []
+  removeName x (y ∷ ys) =
+    if primQNameEquality x y then removeName x ys else y ∷ removeName x ys
+
+  appendNats : List Nat -> List Nat -> List Nat
+  appendNats [] ys = ys
+  appendNats (x ∷ xs) ys = x ∷ appendNats xs ys
+
+  copyBoundaryMember : Name -> List (Name × Name) -> Bool
+  copyBoundaryMember _ [] = False
+  copyBoundaryMember owner ((boundary , _) ∷ policies) =
+    primQNameEquality owner boundary || copyBoundaryMember owner policies
+
+  rawCopyMember : Name -> List (Name × Name) -> Bool
+  rawCopyMember _ [] = False
+  rawCopyMember raw ((_ , candidate) ∷ policies) =
+    primQNameEquality raw candidate || rawCopyMember raw policies
+
+  copyAdapterNames : List (Name × Name) -> List Name
+  copyAdapterNames [] = []
+  copyAdapterNames ((_ , adapter) ∷ policies) =
+    adapter ∷ copyAdapterNames policies
+
+
+  isQuantityRuntime : Quantity -> Bool
+  isQuantityRuntime quantity-0 = False
+  isQuantityRuntime quantity-ω = True
+
+  isSortOrLevel : Term -> Bool
+  isSortOrLevel (agda-sort _) = True
+  isSortOrLevel (def nm es) =
+    primQNameEquality nm (quote Agda.Primitive.Level) ||
+    nameMember nm (trustedUniverses learnerBendManifest)
+  isSortOrLevel _ = False
+
+  isErasedDomain : Arg Refl.Type -> Bool
+  isErasedDomain (arg (arg-info _ (modality Refl.irrelevant _)) _) = True
+  isErasedDomain (arg (arg-info _ (modality relevant q)) _) =
+    not (isQuantityRuntime q)
+
+  isRuntimeArg : ArgInfo -> Bool
+  isRuntimeArg (arg-info _ (modality relevant quantity-ω)) = True
+  isRuntimeArg _ = False
+
+  isVisibleArg : ArgInfo -> Bool
+  isVisibleArg (arg-info visible _)   = True
+  isVisibleArg (arg-info hidden _)    = False
+  isVisibleArg (arg-info instance′ _) = False
+
+  smallNatEq : Nat -> Nat -> Bool
+  smallNatEq zero zero = True
+  smallNatEq zero (suc _) = False
+  smallNatEq (suc _) zero = False
+  smallNatEq (suc x) (suc y) = smallNatEq x y
+
+  smallNatMember : Nat -> List Nat -> Bool
+  smallNatMember _ [] = False
+  smallNatMember x (y ∷ ys) = smallNatEq x y || smallNatMember x ys
+
+  smallShiftIndices : List Nat -> List Nat
+  smallShiftIndices [] = []
+  smallShiftIndices (x ∷ xs) = suc x ∷ smallShiftIndices xs
+
+  smallReverseAcc : ∀ {A : Set} -> List A -> List A -> List A
+  smallReverseAcc acc [] = acc
+  smallReverseAcc acc (x ∷ xs) = smallReverseAcc (x ∷ acc) xs
+
+  smallReverse : ∀ {A : Set} -> List A -> List A
+  smallReverse xs = smallReverseAcc [] xs
+
+  {-
+    One hereditary occurrence scan defines the small/big frontier. Every
+    Set/Type sort is the same frontier, independent of universe index and
+    binder quantity. Prop and PropLit remain in the erased proof layer.
+    A variable is large exactly when its binder domain crossed that frontier.
+  -}
+  typeSortContainsType : Refl.Sort -> Bool
+  typeSortContainsType (Refl.set _) = True
+  typeSortContainsType (Refl.lit _) = True
+  typeSortContainsType (Refl.inf _) = True
+  typeSortContainsType (Refl.prop _) = False
+  typeSortContainsType (Refl.propLit _) = False
+  typeSortContainsType _ = True
+
+  mutual
+    typeContainsTypeIn : List Nat -> Term -> Bool
+    typeContainsTypeIn largeVars (var index args) =
+      smallNatMember index largeVars ||
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (def nm args) =
+      primQNameEquality nm (quote Level) ||
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars (con _ args) =
+      typeContainsTypeArgsIn largeVars args
+    typeContainsTypeIn largeVars
+      (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+        let domainBig = typeContainsTypeIn largeVars dom
+            large′ =
+              if domainBig then zero ∷ smallShiftIndices largeVars
+              else smallShiftIndices largeVars
+        in domainBig || typeContainsTypeIn large′ cod
+    typeContainsTypeIn largeVars
+      (lam _ (Refl.abs _ body)) =
+        typeContainsTypeIn (smallShiftIndices largeVars) body
+    typeContainsTypeIn _ (pat-lam _ _) = True
+    typeContainsTypeIn _ (agda-sort sort) =
+      typeSortContainsType sort
+    typeContainsTypeIn _ (lit _) = False
+    typeContainsTypeIn _ (meta _ _) = True
+    typeContainsTypeIn _ unknown = True
+
+    typeContainsTypeArgsIn : List Nat -> List (Arg Term) -> Bool
+    typeContainsTypeArgsIn _ [] = False
+    typeContainsTypeArgsIn largeVars (arg _ term ∷ args) =
+      typeContainsTypeIn largeVars term ||
+      typeContainsTypeArgsIn largeVars args
+
+  isCopyableDataTypeIn : List Nat -> Term -> Bool
+  isCopyableDataTypeIn largeVars ty =
+    not (typeContainsTypeIn largeVars ty)
+
+  isCopyableDataType : Term -> Bool
+  isCopyableDataType = isCopyableDataTypeIn []
+
+  isCopyableDataTypeArgs : List (Arg Term) -> Bool
+  isCopyableDataTypeArgs args =
+    not (typeContainsTypeArgsIn [] args)
+
+  isSmallIndexArgument : List Nat -> Term -> Bool
+  isSmallIndexArgument valueParams (var index []) =
+    smallNatMember index valueParams
+  isSmallIndexArgument _ _ = False
+
+  isUniverseLevelTerm : Term -> Bool
+  isUniverseLevelTerm (def nm _) =
+    nameMember nm (trustedUniverses learnerBendManifest)
+  isUniverseLevelTerm _ = False
+
+  copyableTelDomainsAcc :
+    List Nat ->
+    Refl.Telescope -> List Bool
+  copyableTelDomainsAcc _ [] = []
+  copyableTelDomainsAcc largeVars (record { fst = _ ; snd = arg _ dom } ∷ tel) =
+    let small = isCopyableDataTypeIn largeVars dom
+        large′ =
+          if small then smallShiftIndices largeVars
+          else zero ∷ smallShiftIndices largeVars
+    in small ∷ copyableTelDomainsAcc large′ tel
+
+  copyableTelDomains :
+    Refl.Telescope -> List Bool
+  copyableTelDomains tel = smallReverse (copyableTelDomainsAcc [] tel)
+
+  auditNatEq : Nat -> Nat -> Bool
+  auditNatEq zero    zero    = True
+  auditNatEq zero    (suc _) = False
+  auditNatEq (suc _) zero    = False
+  auditNatEq (suc a) (suc b) = auditNatEq a b
+
+  natLe : Nat -> Nat -> Bool
+  natLe zero    _       = True
+  natLe (suc _) zero    = False
+  natLe (suc a) (suc b) = natLe a b
+
+  natAdd : Nat -> Nat -> Nat
+  natAdd zero    b = b
+  natAdd (suc a) b = suc (natAdd a b)
+
+  natMax : Nat -> Nat -> Nat
+  natMax zero    b       = b
+  natMax (suc a) zero    = suc a
+  natMax (suc a) (suc b) = suc (natMax a b)
+
+  natMem : Nat -> List Nat -> Bool
+  natMem _ []       = False
+  natMem x (y ∷ ys) = auditNatEq x y || natMem x ys
+
+  shiftIdxs : List Nat -> List Nat
+  shiftIdxs []       = []
+  shiftIdxs (x ∷ xs) = suc x ∷ shiftIdxs xs
+
+  shiftNIdxs : Nat -> List Nat -> List Nat
+  shiftNIdxs zero    xs = xs
+  shiftNIdxs (suc n) xs = shiftNIdxs n (shiftIdxs xs)
+
+  listLen : ∀ {A : Set} -> List A -> Nat
+  listLen []       = zero
+  listLen (_ ∷ xs) = suc (listLen xs)
+
+  incAt : Nat -> List Nat -> List Nat
+  incAt zero    []       = suc zero ∷ []
+  incAt zero    (c ∷ cs) = suc c ∷ cs
+  incAt (suc n) []       = zero ∷ incAt n []
+  incAt (suc n) (c ∷ cs) = c ∷ incAt n cs
+
+  vecAdd : List Nat -> List Nat -> List Nat
+  vecAdd []       ys       = ys
+  vecAdd (x ∷ xs) []       = x ∷ xs
+  vecAdd (x ∷ xs) (y ∷ ys) = natAdd x y ∷ vecAdd xs ys
+
+  vecMax : List Nat -> List Nat -> List Nat
+  vecMax []       ys       = ys
+  vecMax (x ∷ xs) []       = x ∷ xs
+  vecMax (x ∷ xs) (y ∷ ys) = natMax x y ∷ vecMax xs ys
+
+  allZeroCounts : List Nat -> Bool
+  allZeroCounts []       = True
+  allZeroCounts (c ∷ cs) = auditNatEq c zero && allZeroCounts cs
+
+  revAcc : ∀ {A : Set} -> List A -> List A -> List A
+  revAcc acc []       = acc
+  revAcc acc (x ∷ xs) = revAcc (x ∷ acc) xs
+
+  reverseList : ∀ {A : Set} -> List A -> List A
+  reverseList xs = revAcc [] xs
+
+  collectErasedIdxs : Nat -> Refl.Telescope -> List Nat
+  collectErasedIdxs _ [] = []
+  collectErasedIdxs idx (record { fst = _ ; snd = dom } ∷ ts) =
+    if isErasedDomain dom
+      then idx ∷ collectErasedIdxs (suc idx) ts
+      else collectErasedIdxs (suc idx) ts
+
+  popLam0 : (List Nat × Bool) -> (List Nat × Bool)
+  popLam0 ([]      , ok) = ([] , ok)
+  popLam0 (c0 ∷ cs , ok) = (cs , ok && natLe c0 (suc zero))
+
+  peelTel :
+    Refl.Telescope ->
+    List Bool -> List Nat -> (List Occur × (Bool × List Nat))
+  peelTel [] [] bcs = ([] , (True , bcs))
+  peelTel [] (_ ∷ _) bcs = ([] , (False , bcs))
+  peelTel (_ ∷ tel) [] _ = ([] , (False , []))
+  peelTel (_ ∷ tel) (_ ∷ flags) [] with peelTel tel flags []
+  ... | (occs , (ok , remCs)) = (□ ∷ occs , (ok , remCs))
+  peelTel (record { fst = _ ; snd = arg info dom } ∷ tel) (copyable ∷ flags) (c ∷ cs)
+    with peelTel tel flags cs
+  ... | (occs , (okRest , remCs)) with isErasedDomain (arg info dom)
+  ...   | True  = (□ ∷ occs , (okRest && auditNatEq c zero , remCs))
+  ...   | False with copyable
+  ...     | True  = (□ ∷ occs , (okRest , remCs))
+  ...     | False =
+        ((if auditNatEq c (suc zero) then ■ else □) ∷ occs ,
+         (okRest && natLe c (suc zero) , remCs))
+
+  isPrimitiveCopyBoundary : Name -> Bool
+  isPrimitiveCopyBoundary fn = copyBoundaryMember fn (copyPolicy learnerBendManifest)
+
+  isRawDup : Name -> Bool
+  isRawDup nm = rawCopyMember nm (copyPolicy learnerBendManifest)
+
+  trustedAxiom : Name -> Bool
+  trustedAxiom nm = nameMember nm (trustedAxioms learnerBendManifest)
+
+  trustedPrimitive : Name -> Bool
+  trustedPrimitive nm = nameMember nm (trustedPrimitives learnerBendManifest)
+
+  isUniverseTypeName : Name -> Bool
+  isUniverseTypeName nm = primQNameEquality nm (quote Level)
+
+  trustedInstance : Name -> Bool
+  trustedInstance nm = nameMember nm (trustedInstances learnerBendManifest)
+
+  trustedUniverse : Name -> Bool
+  trustedUniverse nm = nameMember nm (trustedUniverses learnerBendManifest)
+
+  {-
+    Universe constructors occur in reflected type applications, not as
+    live runtime values. Their heads are restricted by trustedUniverses.
+  -}
+  @0 lzeroIsUniverseLevel :
+    isUniverseLevelTerm (def (quote Agda.Primitive.lzero) []) ≡ True
+  lzeroIsUniverseLevel = refl
+
+  isAgda2HsErasedConstraint : Name -> Bool
+  isAgda2HsErasedConstraint nm = nameMember nm (erasedConstraints learnerBendManifest)
+
+  isAllowedRewriteRule : Name -> Bool
+  isAllowedRewriteRule nm = nameMember nm (rewriteRules learnerBendManifest)
+
+
+  isLeafAllowed : List Name -> Name -> Name -> Bool
+  isLeafAllowed adapters _ fn =
+    trustedAxiom fn ||
+    trustedPrimitive fn ||
+    trustedInstance fn ||
+    trustedUniverse fn ||
+    (isRawDup fn && nameMember fn adapters)
+
+  mutual
+    auditPattern : List Name -> Refl.Pattern -> Bool
+    auditPattern wl (Refl.con _ ps) =
+      auditPatterns wl ps
+    auditPattern _ (Refl.var _)    = True
+    auditPattern _ (Refl.lit _)    = True
+    auditPattern _ (Refl.dot _)    = False
+    auditPattern _ (Refl.proj _)   = False
+    auditPattern _ (Refl.absurd _) = False
+
+    -- Erased arguments include inaccessible indices of indexed runtime
+    -- containers (for example NatRangeStream's finite length). They carry
+    -- no runtime occurrence, so only runtime argument patterns are audited.
+    auditPatterns : List Name -> List (Arg Refl.Pattern) -> Bool
+    auditPatterns _ [] = True
+    auditPatterns wl (arg info p ∷ ps) with isRuntimeArg info
+    ... | False = auditPatterns wl ps
+    ... | True = auditPattern wl p && auditPatterns wl ps
+
+    isTypeLevelArg : List Nat -> Term -> Bool
+    isTypeLevelArg erasedIdxs (var k [])    = natMem k erasedIdxs
+    isTypeLevelArg _          (agda-sort _) = True
+    isTypeLevelArg erasedIdxs (Refl.pi (arg _ d) (Refl.abs _ c)) =
+      isTypeLevelArg erasedIdxs d &&
+      isTypeLevelArg (if isSortOrLevel d then zero ∷ shiftIdxs erasedIdxs else shiftIdxs erasedIdxs) c
+    isTypeLevelArg erasedIdxs (def _ es) =
+      allTypeLevelArgs erasedIdxs es
+    isTypeLevelArg _ _ = False
+
+    allTypeLevelArgs : List Nat -> List (Arg Term) -> Bool
+    allTypeLevelArgs _ [] = True
+    allTypeLevelArgs erasedIdxs (arg _ t ∷ es) =
+      isTypeLevelArg erasedIdxs t && allTypeLevelArgs erasedIdxs es
+
+    auditTermVec : List Name -> List Nat -> Bool -> Term -> (List Nat × Bool)
+    auditTermVec wl erasedIdxs _ (var x es) =
+      let (ec , ok) = auditElimsVec wl erasedIdxs False es
+      in (if natMem x erasedIdxs then ec else incAt x ec , ok)
+    auditTermVec wl erasedIdxs _ (con _ es) =
+      auditElimsVec wl erasedIdxs False es
+    auditTermVec wl erasedIdxs allowDup (def f es) =
+      if isPrimitiveCopyBoundary f
+        then auditCopyPairSpine wl erasedIdxs es
+        else if isRawDup f then ([] , False)
+        else auditElimsVec wl erasedIdxs False es
+    auditTermVec wl erasedIdxs _ (lam _ (Refl.abs _ body)) =
+      popLam0 (auditTermVec wl (shiftIdxs erasedIdxs) False body)
+    auditTermVec _ _ _ (pat-lam [] _) = ([] , False)
+    auditTermVec wl erasedIdxs _ (pat-lam (c ∷ cs) es) =
+      let (ec , eok) = auditElimsVec wl erasedIdxs False es
+          (cc , cok) = auditClausesVec wl erasedIdxs False (c ∷ cs)
+      in (vecAdd ec cc , eok && cok)
+    auditTermVec _ _ _ (lit _)       = ([] , True)
+    auditTermVec _ _ _ (meta _ _)    = ([] , False)
+    auditTermVec _ _ _ unknown       = ([] , False)
+    auditTermVec _ _ _ (Refl.pi _ _)  = ([] , False)
+    auditTermVec _ _ _ (agda-sort _) = ([] , False)
+
+    auditCopyPairSpine : List Name -> List Nat -> List (Arg Term) -> (List Nat × Bool)
+    auditCopyPairSpine _ _ [] = ([] , False)
+    auditCopyPairSpine wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
+    ... | False = auditCopyPairSpine wl erasedIdxs es
+    ... | True with isVisibleArg info
+    ...   | False =
+      if isTypeLevelArg erasedIdxs term
+        then auditCopyPairSpine wl erasedIdxs es
+        else ([] , False)
+    ...   | True =
+      let (c1 , ok1) = auditCopyArgument wl erasedIdxs term
+          (c2 , ok2) = auditElimsVec wl erasedIdxs False es
+      in (vecAdd c1 c2 , ok1 && ok2)
+
+    auditCopyArgument : List Name -> List Nat -> Term -> (List Nat × Bool)
+    auditCopyArgument wl erasedIdxs (def f es) =
+      let (ec , ok) = auditElimsVec wl erasedIdxs False es
+      in (ec , ok && nameMember f wl && isRawDup f)
+    auditCopyArgument _ _ _ = ([] , False)
+
+    auditElimsVec : List Name -> List Nat -> Bool -> List (Arg Term) -> (List Nat × Bool)
+    auditElimsVec _ _ _ [] = ([] , True)
+    auditElimsVec wl erasedIdxs allowDup (arg info t ∷ es) with isRuntimeArg info
+    ... | False = auditElimsVec wl erasedIdxs allowDup es
+    ... | True  =
+      if (not (isVisibleArg info)) && isTypeLevelArg erasedIdxs t
+        then auditElimsVec wl erasedIdxs allowDup es
+        else (let (c1 , ok1) = auditTermVec wl erasedIdxs allowDup t
+                  (c2 , ok2) = auditElimsVec wl erasedIdxs allowDup es
+              in (vecAdd c1 c2 , ok1 && ok2))
+
+    auditClausesVec : List Name -> List Nat -> Bool -> List Clause -> (List Nat × Bool)
+    auditClausesVec _ _ _ [] = ([] , True)
+    auditClausesVec _ _ _ (absurd-clause _ _ ∷ _) = ([] , False)
+    auditClausesVec wl outerErased allowDup (clause tel ps body ∷ cs) =
+      let pok                    = auditPatterns wl ps
+          revTel                 = reverseList tel
+          innerErased            = appendNats (collectErasedIdxs zero revTel) (shiftNIdxs (listLen tel) outerErased)
+          (bcs , bok)            = auditTermVec wl innerErased allowDup body
+          copyFlags              = copyableTelDomains tel
+          (_ , (inOk , outerCs)) = peelTel revTel copyFlags bcs
+          (ccs , cok)            = auditClausesVec wl outerErased allowDup cs
+      in (vecMax outerCs ccs , pok && bok && inOk && cok)
+
+  mutual
+    -- Structural audit without the lambda binder-count check. Used only to
+    -- distinguish nested affine-use failures from malformed reflected terms.
+    auditTermShape : List Name -> List Nat -> Term -> Bool
+    auditTermShape wl erasedIdxs (var _ es) =
+      auditElimsShape wl erasedIdxs es
+    auditTermShape wl erasedIdxs (con _ es) =
+      auditElimsShape wl erasedIdxs es
+    auditTermShape wl erasedIdxs (def f es) =
+      if isPrimitiveCopyBoundary f
+        then auditCopyPairShape wl erasedIdxs es
+        else if isRawDup f then False
+        else auditElimsShape wl erasedIdxs es
+    auditTermShape wl erasedIdxs (lam _ (Refl.abs _ body)) =
+      auditTermShape wl (shiftIdxs erasedIdxs) body
+    auditTermShape _ _ (pat-lam [] _) = False
+    auditTermShape wl erasedIdxs (pat-lam (c ∷ cs) es) =
+      auditElimsShape wl erasedIdxs es &&
+      auditClausesShape wl erasedIdxs (c ∷ cs)
+    auditTermShape _ _ (lit _) = True
+    auditTermShape _ _ (meta _ _) = False
+    auditTermShape _ _ unknown = False
+    auditTermShape _ _ (Refl.pi _ _) = False
+    auditTermShape _ _ (agda-sort _) = False
+
+    auditElimsShape : List Name -> List Nat -> List (Arg Term) -> Bool
+    auditElimsShape _ _ [] = True
+    auditElimsShape wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
+    ... | False = auditElimsShape wl erasedIdxs es
+    ... | True =
+      if (not (isVisibleArg info)) && isTypeLevelArg erasedIdxs term
+        then auditElimsShape wl erasedIdxs es
+        else auditTermShape wl erasedIdxs term &&
+             auditElimsShape wl erasedIdxs es
+
+    {-
+      Structural copy-boundary check. Unlike auditCopyPairSpine, this does not
+      run affine binder counts inside the continuation; auditTermVec owns that.
+    -}
+    auditCopyPairShape : List Name -> List Nat -> List (Arg Term) -> Bool
+    auditCopyPairShape _ _ [] = False
+    auditCopyPairShape wl erasedIdxs (arg info term ∷ es) with isRuntimeArg info
+    ... | False = auditCopyPairShape wl erasedIdxs es
+    ... | True with isVisibleArg info
+    ...   | False =
+      isTypeLevelArg erasedIdxs term &&
+      auditCopyPairShape wl erasedIdxs es
+    ...   | True =
+      auditCopyArgumentShape wl erasedIdxs term &&
+      auditElimsShape wl erasedIdxs es
+
+    auditCopyArgumentShape : List Name -> List Nat -> Term -> Bool
+    auditCopyArgumentShape wl erasedIdxs (def adapter args) =
+      nameMember adapter wl && isRawDup adapter &&
+      auditElimsShape wl erasedIdxs args
+    auditCopyArgumentShape _ _ _ = False
+
+    auditClausesShape : List Name -> List Nat -> List Clause -> Bool
+    auditClausesShape _ _ [] = True
+    auditClausesShape _ _ (absurd-clause _ _ ∷ _) = False
+    auditClausesShape wl outerErased (clause tel ps body ∷ cs) =
+      auditPatterns wl ps &&
+      let revTel = reverseList tel
+          innerErased =
+            appendNats (collectErasedIdxs zero revTel)
+              (shiftNIdxs (listLen tel) outerErased)
+      in auditTermShape wl innerErased body &&
+         auditClausesShape wl outerErased cs
+
+    {-
+      Return the first rejected global head when the structural walk fails.
+      This is diagnostic only: acceptance remains governed by auditTermShape.
+    -}
+    auditTermShapeBadHeads : List Name -> List Nat -> Term -> List Name
+    auditTermShapeBadHeads wl erasedIdxs (var _ es) =
+      auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (con _ es) =
+      auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (def f es) =
+      if isPrimitiveCopyBoundary f
+        then auditCopyShapeBadHeads wl erasedIdxs f es
+        else if isRawDup f
+          then f ∷ auditTermShapeBadElims wl erasedIdxs es
+          else auditTermShapeBadElims wl erasedIdxs es
+    auditTermShapeBadHeads wl erasedIdxs (lam _ (Refl.abs _ body)) =
+      auditTermShapeBadHeads wl (shiftIdxs erasedIdxs) body
+    auditTermShapeBadHeads _ _ (pat-lam [] _) = []
+    auditTermShapeBadHeads wl erasedIdxs (pat-lam (c ∷ cs) es) =
+      appendNames (auditTermShapeBadElims wl erasedIdxs es)
+        (auditTermShapeBadClauses wl erasedIdxs (c ∷ cs))
+    auditTermShapeBadHeads _ _ (lit _) = []
+    auditTermShapeBadHeads _ _ (meta _ _) = []
+    auditTermShapeBadHeads _ _ unknown = []
+    auditTermShapeBadHeads _ _ (Refl.pi _ _) = []
+    auditTermShapeBadHeads _ _ (agda-sort _) = []
+    auditCopyShapeBadHeads :
+      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
+    auditCopyShapeBadHeads wl erasedIdxs f es =
+      let (_ , ok) = auditCopyPairSpine wl erasedIdxs es
+          badTail = auditCopySpineBadHeads wl erasedIdxs f es
+      in if ok
+           then badTail
+           else firstBadOrSelf f badTail
+
+    auditCopySpineBadHeads :
+      List Name -> List Nat -> Name -> List (Arg Term) -> List Name
+    auditCopySpineBadHeads _ _ f [] = f ∷ []
+    auditCopySpineBadHeads wl erasedIdxs f (arg info term ∷ es)
+      with isRuntimeArg info
+    ... | False = auditCopySpineBadHeads wl erasedIdxs f es
+    ... | True with isVisibleArg info
+    ...   | False =
+      if isTypeLevelArg erasedIdxs term
+        then auditCopySpineBadHeads wl erasedIdxs f es
+        else f ∷ []
+    ...   | True =
+      appendNames (auditCopyAdapterBadHeads wl erasedIdxs term)
+        (auditTermShapeBadElims wl erasedIdxs es)
+
+    auditCopyAdapterBadHeads : List Name -> List Nat -> Term -> List Name
+    auditCopyAdapterBadHeads wl erasedIdxs (def adapter args) =
+      let (_ , ok) = auditElimsVec wl erasedIdxs False args
+      in if ok && nameMember adapter wl && isRawDup adapter
+           then []
+           else adapter ∷ []
+    auditCopyAdapterBadHeads _ _ _ = []
+
+    firstBadOrSelf : Name -> List Name -> List Name
+    firstBadOrSelf f [] = f ∷ []
+    firstBadOrSelf _ bad = bad
+
+    auditTermShapeBadElims : List Name -> List Nat -> List (Arg Term) -> List Name
+    auditTermShapeBadElims _ _ [] = []
+    auditTermShapeBadElims wl erasedIdxs (arg info term ∷ es) =
+      if isRuntimeArg info
+        then appendNames (auditTermShapeBadHeads wl erasedIdxs term)
+             (auditTermShapeBadElims wl erasedIdxs es)
+        else auditTermShapeBadElims wl erasedIdxs es
+
+    auditTermShapeBadClauses : List Name -> List Nat -> List Clause -> List Name
+    auditTermShapeBadClauses _ _ [] = []
+    auditTermShapeBadClauses _ _ (absurd-clause _ _ ∷ _) = []
+    auditTermShapeBadClauses wl outerErased (clause tel _ body ∷ cs) =
+      let revTel = reverseList tel
+          innerErased =
+            appendNats (collectErasedIdxs zero revTel)
+              (shiftNIdxs (listLen tel) outerErased)
+      in appendNames (auditTermShapeBadHeads wl innerErased body)
+         (auditTermShapeBadClauses wl outerErased cs)
+
+    -- Pattern-only traversal, so an inner pat-lam rejection is reported
+    -- separately from ordinary body/reference failure.
+    patternAuditTerm : List Name -> Term -> Bool
+    patternAuditTerm wl (var _ es) = patternAuditElims wl es
+    patternAuditTerm wl (con _ es) = patternAuditElims wl es
+    patternAuditTerm wl (def _ es) = patternAuditElims wl es
+    patternAuditTerm wl (lam _ (Refl.abs _ body)) =
+      patternAuditTerm wl body
+    patternAuditTerm _ (pat-lam [] _) = False
+    patternAuditTerm wl (pat-lam (c ∷ cs) es) =
+      patternAuditElims wl es && patternAuditClauses wl (c ∷ cs)
+    patternAuditTerm _ (lit _) = True
+    patternAuditTerm _ (meta _ _) = True
+    patternAuditTerm _ unknown = True
+    patternAuditTerm _ (Refl.pi _ _) = True
+    patternAuditTerm _ (agda-sort _) = True
+
+    patternAuditElims : List Name -> List (Arg Term) -> Bool
+    patternAuditElims _ [] = True
+    patternAuditElims wl (arg info term ∷ es) with isRuntimeArg info
+    ... | False = patternAuditElims wl es
+    ... | True = patternAuditTerm wl term && patternAuditElims wl es
+
+    patternAuditClauses : List Name -> List Clause -> Bool
+    patternAuditClauses _ [] = True
+    patternAuditClauses _ (absurd-clause _ _ ∷ _) = False
+    patternAuditClauses wl (clause _ ps body ∷ cs) =
+      auditPatterns wl ps &&
+      patternAuditTerm wl body &&
+      patternAuditClauses wl cs
+
+
+  mergeOcc : Occur -> Occur -> Occur
+  mergeOcc □ □ = □
+  mergeOcc _ _ = ■
+
+  lubOccsFlex : List Occur -> List Occur -> List Occur
+  lubOccsFlex []       ys       = ys
+  lubOccsFlex xs       []       = xs
+  lubOccsFlex (x ∷ xs) (y ∷ ys) = mergeOcc x y ∷ lubOccsFlex xs ys
+
+  auditClauseBody : List Name -> Bool -> Refl.Telescope -> List (Arg Refl.Pattern) -> Term -> (List Occur × Bool)
+  auditClauseBody wl allowDup tel ps body =
+    let pok                    = auditPatterns wl ps
+        revTel                 = reverseList tel
+        erasedIdxs             = collectErasedIdxs zero revTel
+        (bcs , bok)            = auditTermVec wl erasedIdxs allowDup body
+        copyFlags              = copyableTelDomains tel
+        (occs , (inOk , remCs)) = peelTel revTel copyFlags bcs
+    in (reverseList occs , pok && bok && inOk && allZeroCounts remCs)
+
+  auditTopClausesAcc : List Name -> Bool -> List Occur -> List Clause -> (List Occur × Bool)
+  auditTopClausesAcc _ _ acc [] = (acc , True)
+  auditTopClausesAcc _ _ _ (absurd-clause _ _ ∷ _) = ([] , False)
+  auditTopClausesAcc wl allowDup acc (clause tel ps body ∷ cs) =
+    let (o1 , ok1)  = auditClauseBody wl allowDup tel ps body
+        (res , okR) = auditTopClausesAcc wl allowDup (lubOccsFlex acc o1) cs
+    in (res , ok1 && okR)
+
+  auditTopClauses : List Name -> Bool -> List Clause -> (List Occur × Bool)
+  auditTopClauses _ _ [] = ([] , False)
+  auditTopClauses _ _ (absurd-clause _ _ ∷ _) = ([] , False)
+  auditTopClauses wl allowDup (clause tel ps body ∷ cs) =
+    let (o1 , ok1)  = auditClauseBody wl allowDup tel ps body
+        (res , okR) = auditTopClausesAcc wl allowDup o1 cs
+    in (res , ok1 && okR)
+
+  mutual
+    refsTermAcc : Term -> List Name -> List Name
+    refsTermAcc (var _ es) rest = refsElimsAcc es rest
+    refsTermAcc (con c es) rest = c ∷ refsElimsAcc es rest
+    refsTermAcc (def f es) rest = f ∷ refsElimsAcc es rest
+    refsTermAcc (lam _ (Refl.abs _ body)) rest = refsTermAcc body rest
+    refsTermAcc (pat-lam cs es) rest =
+      refsElimsAcc es (refsClausesAcc cs rest)
+    refsTermAcc (meta _ es) rest = refsElimsAcc es rest
+    refsTermAcc _ rest = rest
+
+    refsElimsAcc : List (Arg Term) -> List Name -> List Name
+    refsElimsAcc [] rest = rest
+    refsElimsAcc (arg info term ∷ es) rest =
+      if isRuntimeArg info
+        then refsTermAcc term (refsElimsAcc es rest)
+        else refsElimsAcc es rest
+
+    refsPatAcc : Refl.Pattern -> List Name -> List Name
+    refsPatAcc (Refl.con c ps) rest = c ∷ refsPatsAcc ps rest
+    refsPatAcc (Refl.dot t) rest = refsTermAcc t rest
+    refsPatAcc (Refl.proj f) rest = f ∷ rest
+    refsPatAcc _ rest = rest
+
+    refsPatsAcc : List (Arg Refl.Pattern) -> List Name -> List Name
+    refsPatsAcc [] rest = rest
+    refsPatsAcc (arg _ p ∷ ps) rest = refsPatAcc p (refsPatsAcc ps rest)
+
+    refsClausesAcc : List Clause -> List Name -> List Name
+    refsClausesAcc [] rest = rest
+    refsClausesAcc (absurd-clause _ ps ∷ cs) rest =
+      refsPatsAcc ps (refsClausesAcc cs rest)
+    refsClausesAcc (clause _ ps body ∷ cs) rest =
+      refsPatsAcc ps (refsTermAcc body (refsClausesAcc cs rest))
+
+  refsClauses : List Clause -> List Name
+  refsClauses clauses = refsClausesAcc clauses []
+
+  @0 intCopyAdapterAccepted :
+    auditCopyArgument (quote dupInt ∷ []) [] (def (quote dupInt) []) ≡ ([] , True)
+  intCopyAdapterAccepted = refl
+
+  @0 integerCopyAdapterAccepted :
+    auditCopyArgument (quote dupInteger ∷ []) [] (def (quote dupInteger) []) ≡ ([] , True)
+  integerCopyAdapterAccepted = refl
+
+  @0 natCopyAdapterAccepted :
+    auditCopyArgument (quote dupNat ∷ []) [] (def (quote dupNat) []) ≡ ([] , True)
+  natCopyAdapterAccepted = refl
+
+  @0 boolCopyAdapterAccepted :
+    auditCopyArgument (quote dupBool ∷ []) [] (def (quote dupBool) []) ≡ ([] , True)
+  boolCopyAdapterAccepted = refl
+
+  @0 unapprovedCopyAdapterRejected :
+    auditCopyArgument (quote dupNat ∷ []) [] (def (quote dupInt) []) ≡ ([] , False)
+  unapprovedCopyAdapterRejected = refl
+
+  @0 rawCopyOutsideSplit2Rejected :
+    auditTermVec (quote dupInt ∷ []) [] False (def (quote dupInt) []) ≡ ([] , False)
+  rawCopyOutsideSplit2Rejected = refl
+
+  @0 erasedVariableUseConsumesNoRuntimeQuantity :
+    auditTermVec (quote dupInt ∷ []) (zero ∷ []) False (var zero []) ≡ ([] , True)
+  erasedVariableUseConsumesNoRuntimeQuantity = refl
+
+
+
+  mutual
+    noOccIn : Name -> Term -> Bool
+    noOccIn d (var _ es) = noOccInArgs d es
+    noOccIn d (con c es) = not (primQNameEquality d c) && noOccInArgs d es
+    noOccIn d (def f es) = not (primQNameEquality d f) && noOccInArgs d es
+    noOccIn d (lam _ (Refl.abs _ b)) = noOccIn d b
+    noOccIn d (Refl.pi (arg _ a) (Refl.abs _ b)) = noOccIn d a && noOccIn d b
+    noOccIn _ (lit _) = True
+    noOccIn _ (agda-sort _) = True
+    noOccIn _ _ = False
+
+    noOccInArgs : Name -> List (Arg Term) -> Bool
+    noOccInArgs _ [] = True
+    noOccInArgs d (arg info t ∷ es) =
+      if isRuntimeArg info then noOccIn d t && noOccInArgs d es else noOccInArgs d es
+
+    posField : Name -> Term -> Bool
+    posField d (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+      if isErasedDomain (arg info dom)
+        then posField d cod
+        else noOccIn d dom && posField d cod
+    posField _ t = auditValType t
+
+    auditStrictlyPositive : Name -> Refl.Type -> Bool
+    auditStrictlyPositive d (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+      if isErasedDomain (arg info dom)
+        then auditStrictlyPositive d cod
+        else posField d dom && auditStrictlyPositive d cod
+    auditStrictlyPositive _ t = auditValType t
+
+    auditValType : Term -> Bool
+    auditValType (var _ es) = auditValTypeArgs es
+    auditValType (def _ es) = auditValTypeArgs es
+    auditValType (con _ es) = auditValTypeArgs es
+    -- Thunk is indexed by a size-indexed type family; inspect its body rather
+    -- than rejecting the lambda as an opaque runtime value.
+    auditValType (lam _ (Refl.abs _ body)) = auditValType body
+    auditValType (lit _)    = True
+    auditValType (agda-sort _) = True
+    auditValType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
+    ... | True  = auditValType c
+    ... | False = auditValType d && auditValType c
+    auditValType _ = False
+
+    auditValTypeArgs : List (Arg Term) -> Bool
+    auditValTypeArgs [] = True
+    auditValTypeArgs (arg info t ∷ es) =
+      if isRuntimeArg info && not (isUniverseLevelTerm t)
+        then auditValType t && auditValTypeArgs es
+        else auditValTypeArgs es
+
+    isLevelTypeDomain : Term -> Bool
+    isLevelTypeDomain (def nm []) = primQNameEquality nm (quote Level)
+    isLevelTypeDomain _ = False
+
+    isDataTypeParameterDomain : Term -> Bool
+    isDataTypeParameterDomain = isSortOrLevel
+
+    isCopyableDataFieldType :
+      Name -> List Nat -> List Nat -> List Nat -> Term -> Bool
+    isCopyableDataFieldType _ _ _ _ ty =
+      not (typeContainsTypeIn [] ty)
+
+    {-
+      Each runtime field is checked by the same hereditary Type-occurrence scan.
+      Generic parameters are conditional in the datatype declaration; each
+      instantiated use is checked again in its actual binder context.
+    -}
+    auditCopyableDataFields :
+      Name -> Nat -> List Nat -> List Nat -> Refl.Type -> Bool
+    auditCopyableDataFields owner (suc parameters) typeParams levelParams
+      (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+        if isLevelTypeDomain dom
+          then auditCopyableDataFields owner (suc parameters)
+            (shiftIdxs typeParams) (zero ∷ shiftIdxs levelParams) cod
+        else if isDataTypeParameterDomain dom
+          then auditCopyableDataFields owner parameters
+            (zero ∷ shiftIdxs typeParams) (shiftIdxs levelParams) cod
+        else auditCopyableDataFields owner parameters
+          (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+    auditCopyableDataFields owner zero typeParams levelParams
+      (Refl.pi (arg info dom) (Refl.abs _ cod)) =
+        if isRuntimeArg info
+          then isCopyableDataFieldType owner typeParams levelParams [] dom &&
+               auditCopyableDataFields owner zero
+                 (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+          else auditCopyableDataFields owner zero
+            (shiftIdxs typeParams) (shiftIdxs levelParams) cod
+    auditCopyableDataFields _ _ _ _ _ = True
+
+    refsValTypeAcc : Term -> List Name -> List Name
+    refsValTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
+    refsValTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
+    refsValTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
+    refsValTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
+      with isErasedDomain (arg info d)
+    ... | True  = refsValTypeAcc c rest
+    ... | False = refsValTypeAcc d (refsValTypeAcc c rest)
+    refsValTypeAcc _ rest = rest
+
+    refsTypeArgsAcc : List (Arg Term) -> List Name -> List Name
+    refsTypeArgsAcc [] rest = rest
+    refsTypeArgsAcc (arg info t ∷ es) rest =
+      if isRuntimeArg info
+        then refsValTypeAcc t (refsTypeArgsAcc es rest)
+        else refsTypeArgsAcc es rest
+
+    refsPolTypeAcc : Refl.Type -> List Name -> List Name
+    refsPolTypeAcc (Refl.pi (arg info d) (Refl.abs _ c)) rest
+      with isErasedDomain (arg info d)
+    ... | True  = refsPolTypeAcc c rest
+    ... | False = refsValTypeAcc d (refsPolTypeAcc c rest)
+    refsPolTypeAcc (var _ es) rest = refsTypeArgsAcc es rest
+    refsPolTypeAcc (def d es) rest = d ∷ refsTypeArgsAcc es rest
+    refsPolTypeAcc (con c es) rest = c ∷ refsTypeArgsAcc es rest
+    refsPolTypeAcc _ rest = rest
+
+    refsPolType : Refl.Type -> List Name
+    refsPolType ty = refsPolTypeAcc ty []
+
+  @0 networkShapeIsReusableData :
+    isCopyableDataType (def (quote NetworkShape) []) ≡ True
+  networkShapeIsReusableData = refl
+
+  @0 hyperIsReusableData :
+    isCopyableDataType (def (quote Hyper) []) ≡ True
+  hyperIsReusableData = refl
+
+  @0 intIsReusableData :
+    isCopyableDataType (def (quote Int) []) ≡ True
+  intIsReusableData = refl
+
+  @0 wordIsReusableData :
+    isCopyableDataType (def (quote Word) []) ≡ True
+  wordIsReusableData = refl
+
+  @0 emptyIsReusableData :
+    isCopyableDataType (def (quote ⊥) []) ≡ True
+  emptyIsReusableData = refl
+
+  @0 listOfIntsIsReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (def (quote Int) []) ∷ [])) ≡ True
+  listOfIntsIsReusableData = refl
+
+  @0 listOfSmallFunctionsIsReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (def (quote Int) []))
+            (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Bool) []))) ∷ [])) ≡ True
+  listOfSmallFunctionsIsReusableData = refl
+
+  @0 smallFunctionValuedFieldIsData :
+    isCopyableDataFieldType (quote Int) [] [] []
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Bool) []))) ≡ True
+  smallFunctionValuedFieldIsData = refl
+
+  @0 higherOrderSmallPiIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs (Refl.primShowQName (quote Int))
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (def (quote Bool) []))
+            (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Integer) []))))) ≡ True
+  higherOrderSmallPiIsReusable = refl
+
+  @0 IntFunctionToBoolIsSmall :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Int) []))
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Bool) []))) ≡ True
+  IntFunctionToBoolIsSmall = refl
+
+  @0 BoolFunctionToTypeIsBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Bool) []))
+        (Refl.abs (Refl.primShowQName (quote Int))
+          (agda-sort (Refl.set (def (quote lzero) []))))) ≡ False
+  BoolFunctionToTypeIsBig = refl
+
+  @0 UniverseDomainMakesDependentFunctionBig :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs (Refl.primShowQName (quote Int))
+          (Refl.pi
+            (arg (arg-info visible (modality relevant quantity-ω))
+              (var zero []))
+            (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Bool) []))))) ≡ False
+  UniverseDomainMakesDependentFunctionBig = refl
+
+  @0 relevantUniverseDomainIsNotErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ False
+  relevantUniverseDomainIsNotErased = refl
+
+  @0 erasedUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality relevant quantity-0))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  erasedUniverseDomainIsErased = refl
+
+  @0 irrelevantUniverseDomainIsErased :
+    isErasedDomain
+      (arg (arg-info visible (modality Refl.irrelevant quantity-ω))
+        (agda-sort (Refl.set (def (quote lzero) [])))) ≡ True
+  irrelevantUniverseDomainIsErased = refl
+
+  @0 universePiRemainsAffine :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Int) []))) ≡ False
+  universePiRemainsAffine = refl
+
+  @0 dependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs (Refl.primShowQName (quote Int))
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (var zero []) ∷ [])))) ≡ True
+  dependentSmallPiIndexIsReusable = refl
+
+  @0 successorDependentSmallPiIndexIsReusable :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs (Refl.primShowQName (quote Int))
+          (def (quote NatRangeStream)
+            (arg (arg-info visible (modality relevant quantity-0))
+              (con (quote suc)
+                (arg (arg-info visible (modality relevant quantity-ω))
+                  (var zero []) ∷ [])) ∷ [])))) ≡ True
+  successorDependentSmallPiIndexIsReusable = refl
+  @0 erasedUniversePiStillMentionsType :
+    isCopyableDataType
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-0))
+          (agda-sort (Refl.set (def (quote lzero) []))))
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Int) []))) ≡ False
+  erasedUniversePiStillMentionsType = refl
+
+  @0 SetTypeParameterMakesDependentElementBig :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort (Refl.set (def (quote lzero) []))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ False ∷ []
+  SetTypeParameterMakesDependentElementBig = refl
+
+  @0 LargerSetTypeUsesSameOccurrenceBoundary :
+    copyableTelDomains
+      ( ("A" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (agda-sort
+              (Refl.set
+                (def (quote lsuc)
+                  (arg (arg-info visible (modality relevant quantity-ω))
+                    (def (quote lzero) []) ∷ [])))))
+      ∷ ("x" ,
+          arg (arg-info visible (modality relevant quantity-ω))
+            (var zero []))
+      ∷ []) ≡ False ∷ False ∷ []
+  LargerSetTypeUsesSameOccurrenceBoundary = refl
+
+  @0 typeValuesAreNotReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (agda-sort (Refl.lit zero)) ∷ [])) ≡ False
+  typeValuesAreNotReusableData = refl
+
+  @0 typeValuedRuntimeFieldIsNotData :
+    auditCopyableDataFields (quote Int) zero [] []
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (agda-sort (Refl.lit zero)))
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Int) []))) ≡ False
+  typeValuedRuntimeFieldIsNotData = refl
+
+  isTypeUniverseSort : Refl.Sort -> Bool
+  isTypeUniverseSort (Refl.set _) = True
+  isTypeUniverseSort (Refl.lit _) = True
+  isTypeUniverseSort (Refl.inf _) = True
+  isTypeUniverseSort _ = False
+
+  isTypeUniverseTerm : Term -> Bool
+  isTypeUniverseTerm (agda-sort sort) = isTypeUniverseSort sort
+  isTypeUniverseTerm _ = False
+
+  isDataTypeSig : Refl.Type -> Bool
+  isDataTypeSig (Refl.pi (arg _ dom) (Refl.abs _ cod)) =
+    auditValType dom && isDataTypeSig cod
+  isDataTypeSig (agda-sort sort) = isTypeUniverseSort sort
+  isDataTypeSig _ = False
+
+  typeParameterCount : Refl.Type -> Nat
+  typeParameterCount (Refl.pi (arg _ dom) (Refl.abs _ cod)) with isLevelTypeDomain dom
+  ... | True  = typeParameterCount cod
+  ... | False = suc (typeParameterCount cod)
+  typeParameterCount _ = zero
+
+  validateDeclaredConstructor : Name -> Name -> TC ⊤
+  validateDeclaredConstructor owner ctor =
+    Refl.withReconstructed True (getDefinition owner)
+      >>=TC \ definition -> checkOwner definition
+    where
+      checkOwner : Definition -> TC ⊤
+      checkOwner (data-type _ constructors) =
+        if nameMember ctor constructors
+          then returnTC tt
+          else typeError
+            (Refl.nameErr ctor ∷ [])
+      checkOwner (record-type recordCtor _) =
+        if primQNameEquality ctor recordCtor
+          then returnTC tt
+          else typeError
+            (Refl.nameErr ctor ∷ [])
+      checkOwner _ =
+        typeError
+          (Refl.nameErr owner ∷ [])
+
+  validateCopyableDataConstructors : Name -> Nat -> List Name -> TC ⊤
+  validateCopyableDataConstructors _ _ [] = returnTC tt
+  validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
+    Refl.withReconstructed True (getType ctor)
+      >>=TC \ ty ->
+        if auditStrictlyPositive owner ty &&
+           auditCopyableDataFields owner parameters [] [] ty
+          then validateCopyableDataConstructors owner parameters ctors
+          else typeError
+            (Refl.nameErr ctor ∷ [])
+
+  validateCopyableDataType : Name -> TC ⊤
+  validateCopyableDataType fn =
+    Refl.withReconstructed True (getDefinition fn)
+      >>=TC \ definition -> caseDefinition definition
+    where
+      caseDefinition : Definition -> TC ⊤
+      caseDefinition (data-type parameters cs) =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if isDataTypeSig ty
+              then validateCopyableDataConstructors fn parameters cs
+              else typeError (Refl.nameErr fn ∷ [])
+      caseDefinition (record-type ctor _) =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if isDataTypeSig ty
+              then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
+              else typeError (Refl.nameErr fn ∷ [])
+      caseDefinition axiom =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
+              then returnTC tt
+              else typeError (Refl.nameErr fn ∷ [])
+      caseDefinition prim-fun =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
+              then returnTC tt
+              else typeError (Refl.nameErr fn ∷ [])
+      caseDefinition (function _) =
+        typeError (Refl.nameErr fn ∷ [])
+      caseDefinition (data-cons _ _) =
+        typeError (Refl.nameErr fn ∷ [])
+
+  isTypeHead : Name -> Term -> Bool
+  isTypeHead expected (def actual []) = primQNameEquality expected actual
+  isTypeHead _ _ = False
+
+  isWordConversionType : Refl.Type -> Bool
+  isWordConversionType
+    (Refl.pi (arg _ domain) (Refl.abs _ codomain)) =
+      (isTypeHead (quote Word) domain && isTypeHead (quote Nat) codomain) ||
+      (isTypeHead (quote Nat) domain && isTypeHead (quote Word) codomain)
+  isWordConversionType _ = False
+
+  auditPolType : Refl.Type -> Bool
+  auditPolType (Refl.pi (arg info d) (Refl.abs _ c)) with isErasedDomain (arg info d)
+  ... | True  = auditPolType c
+  ... | False = auditValType d && auditPolType c
+  auditPolType (var _ es) = auditValTypeArgs es
+  auditPolType (def _ es) = auditValTypeArgs es
+  auditPolType (con _ es) = auditValTypeArgs es
+  auditPolType (lit _)    = True
+  auditPolType _          = False
+
+  {-
+    A completed helper may be shared; only references into the active path
+    constitute a mutual-recursion back edge.
+  -}
+  auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
+  auditSingleFn wl fn =
+    Refl.withReconstructed True (getDefinition fn)
+      >>=TC \ d -> caseDef d
+    where
+      caseDef : Definition -> TC (List Occur × List Name)
+      caseDef (function cs) =
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) cs
+                refs = appendNames (refsClauses cs) (refsPolType ty)
+                polOK = auditPolType ty
+            in if not polOK then
+                 typeError (Refl.nameErr fn ∷ [])
+               else if not affineOK then
+                 typeError (Refl.nameErr fn ∷ [])
+               else returnTC (occs , refs)
+      caseDef (data-type _ cs) =
+        if isAgda2HsErasedConstraint fn
+          then returnTC ([] , cs)
+          else validateCopyableDataType fn >>TC returnTC ([] , cs)
+      caseDef (record-type c _) =
+        validateCopyableDataType fn >>TC returnTC ([] , c ∷ [])
+      caseDef (data-cons d _) =
+        validateDeclaredConstructor d fn >>TC
+        Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if not (auditStrictlyPositive d ty)
+              then typeError (Refl.nameErr fn ∷ [])
+              {-
+                The constructor's result type necessarily names its
+                owning datatype. That edge is already covered by the
+                parent data-type audit, not a runtime recursion edge.
+              -}
+              else returnTC ([] , removeName d (refsPolType ty))
+      caseDef axiom =
+        if trustedAxiom fn || trustedInstance fn
+          then returnTC ([] , [])
+        else Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
+              then returnTC ([] , [])
+              else typeError (Refl.nameErr fn ∷ [])
+      caseDef prim-fun =
+        if trustedPrimitive fn
+          then returnTC ([] , [])
+        else Refl.withReconstructed True (getType fn)
+          >>=TC \ ty ->
+            if isWordConversionType ty ||
+               ((nameMember fn (reusableDataTypes learnerBendManifest) ||
+                 isUniverseTypeName fn) && isTypeUniverseTerm ty)
+              then returnTC ([] , [])
+              else typeError (Refl.nameErr fn ∷ [])
+
+  {-
+    The root lists define reachable programs. Every referenced function is
+    discovered from reflection output and audited recursively; data types,
+    constructors, primitives, axioms, and universes retain category checks.
+    Active ancestors remain distinct from completed DAG nodes.
+  -}
+  mutual
+    auditClosure : Nat -> List Name -> List Name -> List Name -> Name -> Name -> TC (List Name)
+    auditClosure zero wl seen ancestors owner fn =
+      if nameMember fn ancestors
+        then typeError (Refl.nameErr fn ∷ [])
+      else if nameMember fn seen then returnTC seen
+      else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
+      else typeError (Refl.nameErr (quote learnerBendManifest) ∷ [])
+    auditClosure (suc fuel) wl seen ancestors owner fn =
+      if nameMember fn ancestors
+        then typeError (Refl.nameErr fn ∷ [])
+      else if nameMember fn seen then returnTC seen
+      else if isLeafAllowed wl owner fn then returnTC (fn ∷ seen)
+      else auditSingleFn wl fn >>=TC \ (_ , refs) ->
+        auditRefs fuel wl (fn ∷ seen) fn (fn ∷ ancestors) refs
+
+    auditRefs : Nat -> List Name -> List Name -> Name -> List Name -> List Name -> TC (List Name)
+    auditRefs _ _ seen _ _ [] = returnTC seen
+    auditRefs zero _ _ _ _ (_ ∷ _) =
+      typeError (Refl.nameErr (quote learnerBendManifest) ∷ [])
+    auditRefs (suc fuel) wl seen owner ancestors (r ∷ rs) =
+      if primQNameEquality r owner
+        then auditRefs fuel wl seen owner ancestors rs
+      else if nameMember r ancestors
+        then typeError (Refl.nameErr r ∷ [])
+      else auditClosure fuel wl seen ancestors owner r >>=TC \ seen′ ->
+        auditRefs fuel wl seen′ owner ancestors rs
+
+  collectAndCheck : Nat -> List Name -> List Name -> List Name -> TC (List Name)
+  collectAndCheck zero _ _ (_ ∷ _) =
+    typeError (Refl.nameErr (quote learnerBendManifest) ∷ [])
+  collectAndCheck _ _ seen [] = returnTC seen
+  collectAndCheck (suc fuel) wl seen (fn ∷ queue) =
+    auditClosure fuel wl seen [] fn fn >>=TC \ seen′ ->
+      collectAndCheck fuel wl seen′ queue
+
+  {-
+    Collect runtime roots and their affine certificates in one traversal.
+    The original root certificate pass reflected each root a second time.
+    auditRefs still checks the identical transitive closure and cycle edges.
+  -}
+  collectAndCheckRoots :
+    Nat -> List Name -> List Name -> List Name ->
+    TC (List Name × List BendFunctionCertificate)
+  collectAndCheckRoots zero _ _ (_ ∷ _) =
+    typeError (Refl.nameErr (quote learnerBendManifest) ∷ [])
+  collectAndCheckRoots _ _ seen [] = returnTC (seen , [])
+  collectAndCheckRoots (suc fuel) wl seen (fn ∷ roots) =
+    auditSingleFn wl fn >>=TC \ (occs , refs) ->
+      (if nameMember fn seen then returnTC seen
+       else if isLeafAllowed wl fn fn then returnTC (fn ∷ seen)
+       else auditRefs fuel wl (fn ∷ seen) fn (fn ∷ []) refs)
+      >>=TC \ seen′ ->
+        collectAndCheckRoots fuel wl seen′ roots >>=TC \ (closure , certificates) ->
+          returnTC
+            ( closure
+            , mkBendFunctionCertificate fn (mkAffCert occs) ∷ certificates
+            )
+
+  isAxiomDefinition : Definition -> Bool
+  isAxiomDefinition axiom = True
+  isAxiomDefinition _ = False
+
+  checkMetatheoryAxioms : List Name -> TC ⊤
+  checkMetatheoryAxioms [] = returnTC tt
+  checkMetatheoryAxioms (axiomName ∷ rest) =
+    Refl.withReconstructed True (getDefinition axiomName)
+      >>=TC λ definition ->
+        if isAxiomDefinition definition
+          then checkMetatheoryAxioms rest
+          else typeError
+            (Refl.nameErr axiomName ∷ [])
+
+  checkRewriteList : List Name -> TC ⊤
+  checkRewriteList [] = returnTC tt
+  checkRewriteList (r ∷ rs) =
+    if not (isAllowedRewriteRule r)
+      then typeError (Refl.nameErr r ∷ [])
+      else Refl.withReconstructed True (getType r) >>TC checkRewriteList rs
+
+  macro
+    deriveBend : Term -> TC ⊤
+    deriveBend hole =
+      checkMetatheoryAxioms (trustedMetatheoryAxioms learnerBendManifest) >>TC
+      checkRewriteList (rewriteRules learnerBendManifest) >>TC
+      collectAndCheckRoots 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (runtimeRoots learnerBendManifest) >>=TC \ (closure , roots) ->
+        collectAndCheck 4096 (copyAdapterNames (copyPolicy learnerBendManifest)) [] (cotangentRoots learnerBendManifest) >>=TC \ cotangentClosure ->
+        quoteTC roots >>=TC \ qRoots ->
+        quoteTC closure >>=TC \ qClosure ->
+        quoteTC cotangentClosure >>=TC \ qCotangentClosure ->
+        quoteTC (rewriteRules learnerBendManifest) >>=TC \ qRewrites ->
+        quoteTC (trustedMetatheoryAxioms learnerBendManifest) >>=TC \ qAxioms ->
+        quoteTC (metatheorySymbols learnerBendManifest) >>=TC \ qMetatheory ->
+          unify hole
+            (con (quote mkBendCertificate)
+              (arg (arg-info visible (modality relevant quantity-0)) qRoots ∷
+               arg (arg-info visible (modality relevant quantity-0)) qClosure ∷
+               arg (arg-info visible (modality relevant quantity-0)) qCotangentClosure ∷
+               arg (arg-info visible (modality relevant quantity-0)) qRewrites ∷
+               arg (arg-info visible (modality relevant quantity-0)) qAxioms ∷
+               arg (arg-info visible (modality relevant quantity-0)) qMetatheory ∷ []))
+
+open ReflectionAudit public
+
+@0 learnerBendCertificate : BendCertificate
+learnerBendCertificate = deriveBend
