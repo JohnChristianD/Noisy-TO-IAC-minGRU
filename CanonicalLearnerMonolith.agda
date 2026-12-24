@@ -3832,37 +3832,34 @@ sparseMaskWrapResult False result = sparseMaskDropResult result
 sparseMaskBuildRange :
   Int → Nat → Nat →
   ∀ {@0 slotCount : Nat} → NatRangeStream slotCount →
-  ∀ {@0 selectedCountIndex : Nat} → NatRangeStream selectedCountIndex →
-  Integer → Integer → SparseMaskResult
-sparseMaskBuildRange seed layer index NatRangeDone NatRangeDone _ _ =
+  Nat → Integer → Integer → SparseMaskResult
+sparseMaskBuildRange seed layer index NatRangeDone zero _ _ =
   SparseMaskReady SparseMaskNil
-sparseMaskBuildRange seed layer index NatRangeDone
-  (NatRangeYield _) _ _ =
+sparseMaskBuildRange seed layer index NatRangeDone (suc _) _ _ =
   SparseMaskUnavailable
 sparseMaskBuildRange seed layer index
-  (NatRangeYield slotsTail) NatRangeDone slotsCount selectedCount =
+  (NatRangeYield slotsTail) zero slotsCount selectedCount =
   sparseMaskDropResult
     (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
-      NatRangeDone (slotsCount - 1) selectedCount)
+      zero (slotsCount - 1) selectedCount)
 sparseMaskBuildRange seed layer index
-  (NatRangeYield slotsTail)
-  (NatRangeYield selectedTail) slotsCount selectedCount
+  (NatRangeYield slotsTail) (suc selectedRemaining) slotsCount selectedCount
   with sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
      | (slotsTail .force)
 ... | True | slotsRest =
   sparseMaskWrapResult True
     (sparseMaskBuildRange seed layer (suc index) slotsRest
-      (selectedTail .force) (slotsCount - 1) (selectedCount - 1))
+      selectedRemaining (slotsCount - 1) (selectedCount - 1))
 ... | False | slotsRest =
   sparseMaskWrapResult False
     (sparseMaskBuildRange seed layer (suc index) slotsRest
-      (NatRangeYield selectedTail) (slotsCount - 1) selectedCount)
+      (suc selectedRemaining) (slotsCount - 1) selectedCount)
 
 sparseMaskBuild :
   Int → Nat → Nat → Nat → Nat → SparseMaskResult
 sparseMaskBuild seed layer index slots selectedCount =
   sparseMaskBuildRange seed layer index
-    (natRange slots) (natRange selectedCount)
+    (natRange slots) selectedCount
     (toInteger slots) (toInteger selectedCount)
 
 {-# COMPILE AGDA2HS sparseMaskBuildRange #-}
