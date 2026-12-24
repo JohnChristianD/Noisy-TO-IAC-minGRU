@@ -4670,6 +4670,41 @@ module ReflectionAudit where
       needsReconstructedDefinition codomain
   needsReconstructedDefinition _ = False
 
+  @0 hiddenRuntimeArgumentNeedsReconstruction :
+    needsReconstructedDefinition
+      (Refl.pi
+        (arg (arg-info hidden (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "n" (def (quote Nat) []))) ≡ True
+  hiddenRuntimeArgumentNeedsReconstruction = refl
+
+  @0 visibleRuntimeArgumentNeedsNoReconstruction :
+    needsReconstructedDefinition
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (def (quote Nat) []))
+        (Refl.abs "n" (def (quote Nat) []))) ≡ False
+  visibleRuntimeArgumentNeedsNoReconstruction = refl
+
+  @0 erasedHiddenArgumentNeedsNoReconstruction :
+    needsReconstructedDefinition
+      (Refl.pi
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (def (quote Nat) []))
+        (Refl.abs "n" (def (quote Nat) []))) ≡ False
+  erasedHiddenArgumentNeedsNoReconstruction = refl
+
+  @0 higherOrderHiddenRuntimeArgumentNeedsReconstruction :
+    needsReconstructedDefinition
+      (Refl.pi
+        (arg (arg-info visible (modality relevant quantity-ω))
+          (Refl.pi
+            (arg (arg-info hidden (modality relevant quantity-ω))
+              (def (quote Nat) []))
+            (Refl.abs "n" (def (quote Nat) []))))
+        (Refl.abs "f" (def (quote Nat) []))) ≡ True
+  higherOrderHiddenRuntimeArgumentNeedsReconstruction = refl
+
   smallNatEq : Nat -> Nat -> Bool
   smallNatEq zero zero = True
   smallNatEq zero (suc _) = False
