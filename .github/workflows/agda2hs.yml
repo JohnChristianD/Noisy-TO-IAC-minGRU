@@ -189,14 +189,14 @@ jobs:
           label = sys.argv[2]
           lines = path.read_text().splitlines(keepends=True)
           start = next((i for i, line in enumerate(lines)
-                        if line == "module ReflectionAudit where\\n"), None)
+                        if line == "module ReflectionAudit where\n"), None)
           opened = next((i for i, line in enumerate(lines)
-                         if line == "open ReflectionAudit public\\n"), None)
+                         if line == "open ReflectionAudit public\n"), None)
           if start is None or opened is None or opened <= start:
               raise SystemExit("ReflectionAudit module/open anchors not found")
           final_decl = (
-              "@0 learnerBendCertificate : BendCertificate\\n"
-              "learnerBendCertificate = deriveBend\\n"
+              "@0 learnerBendCertificate : BendCertificate\n"
+              "learnerBendCertificate = deriveBend\n"
           )
           source = "".join(lines)
           if source.count(final_decl) != 1:
@@ -204,14 +204,14 @@ jobs:
           source = source.replace(final_decl, "", 1)
           lines = source.splitlines(keepends=True)
           start = next(i for i, line in enumerate(lines)
-                       if line == "module ReflectionAudit where\\n")
+                       if line == "module ReflectionAudit where\n")
           opened = next(i for i, line in enumerate(lines)
-                        if line == "open ReflectionAudit public\\n")
+                        if line == "open ReflectionAudit public\n")
           if label == "no-reflection-module":
               del lines[start:opened + 1]
           elif label == "private-reflection-module":
               block = lines[start:opened]
-              private_block = "private\\n" + "".join("  " + line for line in block)
+              private_block = "private\n" + "".join("  " + line for line in block)
               lines = lines[:start] + [private_block] + lines[opened + 1:]
           else:
               raise SystemExit(f"Unknown variant: {label}")
