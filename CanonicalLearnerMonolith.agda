@@ -15,8 +15,21 @@
 module CanonicalLearnerMonolith where
 
 open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
+open import Agda.Builtin.Reflection public
+  using
+    ( Name; primQNameEquality; primShowQName
+    ; visible; hidden; instance′
+    ; relevant
+    ; ArgInfo; arg-info; Arg; arg
+    ; modality; Quantity; quantity-0; quantity-ω
+    ; Term; var; con; def; lam; pat-lam; lit; meta; unknown; agda-sort
+    ; Clause; clause; absurd-clause
+    ; Definition; function; data-type; record-type; data-cons; axiom; prim-fun
+    ; strErr
+    ; TC; bindTC; returnTC; unify; typeError; quoteTC; getDefinition; getType; withReconstructed
+    )
 open import Haskell.Prelude public hiding (Double)
-open import Haskell.Extra.Sigma public using (Σ) renaming (_,_ to _Σ,_)
+open import Haskell.Extra.Sigma public using (Σ)
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 module PublicAgdaPrimitive = Agda.Primitive
@@ -1613,8 +1626,8 @@ record MLTTProgramRealizes (program : MLTTTerm) (f : Nat -> Nat) : Set where
   MLTTProgramRealizes program f -> CT f
 mlttProgramCT program f realizes =
   squash
-    (mlEncode (mlErase program) Σ,
-      λ n -> MLTTProgramRealizes.mlProgramRuns realizes n)
+    Haskell.Extra.Sigma._,_ (mlEncode (mlErase program))
+      (λ n -> MLTTProgramRealizes.mlProgramRuns realizes n)
 
 {-
   The sole dependent-choice combinator is the Nat-specialized form of
