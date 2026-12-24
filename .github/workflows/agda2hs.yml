@@ -28,6 +28,38 @@ jobs:
           extra-conf: |
             auto-optimise-store = false
 
+      - name: Uninstall existing Agda and Agda2HS
+        run: |
+          set -euo pipefail
+          mapfile -t installed < <(nix profile list | awk '$1 == "Name:" { print $2 }')
+          for package in agda2hs agda; do
+            for name in "${installed[@]}"; do
+              normalized="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+              if [[ "$normalized" == "$package" || "$normalized" == "$package"-* ]]; then
+                nix profile remove "$name"
+                echo "Removed previous Nix profile package: $name"
+              fi
+            done
+          done
+          nix profile wipe-history
+          nix-collect-garbage
+          rm -rf "$GITHUB_WORKSPACE/.cache/agda-data" \
+                 "$GITHUB_WORKSPACE/.cache/agda2hs-base" \
+                 "$HOME/.cache/agda-data" \
+                 "$HOME/.cache/agda2hs-base"
+
+      - name: Install Agda from locked Nix source
+        run: |
+          set -euo pipefail
+          nix profile install .#agda
+          nix profile list
+
+      - name: Install Agda2HS from locked Nix source
+        run: |
+          set -euo pipefail
+          nix profile install .#agda2hs
+          nix profile list
+
       - name: Enable swap for Agda typechecking
         run: |
           set -euo pipefail
