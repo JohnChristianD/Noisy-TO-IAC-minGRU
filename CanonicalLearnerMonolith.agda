@@ -12,7 +12,7 @@ module CanonicalLearnerMonolith where
 
 open import Agda.Primitive using (Level ; lzero ; lsuc ; _⊔_ ; Prop) public
 open import Haskell.Prelude public hiding (Double)
-open import Haskell.Extra.Sigma public using (Σ ; _,_) renaming (_,_ to _Σ,_)
+open import Haskell.Extra.Sigma public using (Σ) renaming (_,_ to _Σ,_)
 open import Haskell.Prim.Thunk public hiding (↑_)
 
 module PublicAgdaPrimitive = Agda.Primitive
