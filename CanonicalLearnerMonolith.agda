@@ -4355,6 +4355,8 @@ learnerBendManifest = record
       ∷ quote Integer
       ∷ quote Nat
       ∷ quote Word
+      ∷ quote NatRangeStream
+      ∷ quote BitOperation
       ∷ quote ⊤
       ∷ quote ⊥
       ∷ quote List
