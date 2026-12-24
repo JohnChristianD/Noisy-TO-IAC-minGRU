@@ -77,7 +77,7 @@ jobs:
             (
               set +e
               /usr/bin/time -v agda2hs --disable-backend --trace-imports=2 --profile=definitions -j1 -v deriveBend:1 CanonicalLearnerMonolith.agda >"$log" 2>&1
-              printf "%s\\n" "$?" > "$status_file"
+              printf '%s\n' "$?" > "$status_file"
             ) &
             agda_pid=$!
             started="$(date +%s)"
@@ -140,7 +140,7 @@ jobs:
           nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
             cd "$1"
             echo "=== Stock Agda proof-module check ==="
-            /usr/bin/time -v agda TheoremsMonolith.agda
+            /usr/bin/time -v agda --trace-imports=2 --profile=modules TheoremsMonolith.agda
           ' check "$CHECK_DIR"
 
       - name: Save Nix store
