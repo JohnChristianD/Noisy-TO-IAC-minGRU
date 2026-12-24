@@ -109,22 +109,11 @@ jobs:
                   f'collectAndCheck 4096 {wl} [] (cotangentRoots learnerBendManifest) '
                   '>>=TC λ _ → typeError (strErr "PROBE_COTANGENT_CLOSURE_DONE" ∷ [])',
           }
-          markers = {
-              "macro-entry": "PROBE_MACRO_ENTRY",
-              "metatheory-axiom": "PROBE_METATHEORY_DONE",
-              "root-get-type": "PROBE_ROOT_TYPE_DONE",
-              "root-get-definition": "PROBE_ROOT_DEFINITION_DONE",
-              "audit-init": "PROBE_AUDIT_INIT_DONE",
-              "audit-step": "PROBE_AUDIT_STEP_DONE",
-              "runtime-closure": "PROBE_RUNTIME_CLOSURE_DONE",
-              "cotangent-closure": "PROBE_COTANGENT_CLOSURE_DONE",
-          }
           source = path.read_text()
           start = source.index("    deriveBend hole =\n")
           end = source.index("\n\nopen ReflectionAudit public", start)
           body = "    deriveBend hole =\n      " + cases[label] + "\n"
           path.write_text(source[:start] + body + source[end:])
-          print(markers[label])
           PY
             local marker
             marker="$(python3 - "$label" <<'PY'
