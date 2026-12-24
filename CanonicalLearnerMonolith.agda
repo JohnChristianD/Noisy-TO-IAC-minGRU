@@ -1,9 +1,6 @@
 {-# OPTIONS
 --erasure
 --no-projection-like
---type-in-type
---no-termination-check
---no-positivity-check
 --prop
 --sized-types
 --no-eta-equality
