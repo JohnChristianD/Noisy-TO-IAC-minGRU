@@ -188,8 +188,12 @@ jobs:
           path = Path(sys.argv[1])
           label = sys.argv[2]
           anchors = {
-              "pre-model": "record ParamState : Set where",
-              "pre-policy": "data PolicyAction : Set where",
+              "pre-sparse-mask": "data SparseMask : Set where",
+              "pre-mask-builder": "sparseMaskBuildRange :",
+              "pre-network-mask": "data SparseNetworkMask : Set where",
+              "pre-initializer": "data SparseInitResult : Set where",
+              "pre-actor-critic": "bartoActorCriticTraceParams :",
+              "pre-model-step": "stepModelTerminal :",
               "pre-manifest": "record BendManifest : Set where",
           }
           anchor = anchors[label]
@@ -213,37 +217,13 @@ jobs:
             fi
           }
 
-          check_prefix pre-model
-          check_prefix pre-policy
+          check_prefix pre-sparse-mask
+          check_prefix pre-mask-builder
+          check_prefix pre-network-mask
+          check_prefix pre-initializer
+          check_prefix pre-actor-critic
+          check_prefix pre-model-step
           check_prefix pre-manifest
-
-          # Stock Agda check on the same short prefix; stock Agda has no -j1 flag.
-          stock_log="$RUNNER_TEMP/agda-prefix-stock.log"
-          cp "$backup" "$source"
-          python3 - "$source" <<'PY'
-          from pathlib import Path
-          import sys
-
-          path = Path(sys.argv[1])
-          source = path.read_text()
-          anchor = "record BendManifest : Set where"
-          if source.count(anchor) != 1:
-              raise SystemExit("Expected unique pre-manifest boundary")
-          path.write_text(source[:source.index(anchor)])
-          PY
-          set +e
-          timeout -s INT -k 10s 60s nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            agda --trace-imports=2 CanonicalLearnerMonolith.agda
-          ' probe "$CHECK_DIR" >"$stock_log" 2>&1
-          stock_status=$?
-          set -e
-          if [ "$stock_status" -eq 0 ]; then
-            echo "AGDA_STOCK_PREFIX_PASSED"
-          else
-            echo "AGDA_STOCK_PREFIX_FAILED status=$stock_status"
-            tail -n 35 "$stock_log" || true
-          fi
 
       - name: Typecheck and execute deriveBend without Haskell backend
         if: false
