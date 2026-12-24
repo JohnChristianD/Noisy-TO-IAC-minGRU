@@ -5922,7 +5922,9 @@ module ReflectionAudit where
                 owning datatype. That edge is already covered by the
                 parent data-type audit, not a runtime recursion edge.
               -}
-              else returnTC ([] , removeName d (refsPolType ty))
+              else
+                let (_ , typeRefs) = auditPolTypeAndRefs ty []
+                in returnTC ([] , removeName d typeRefs)
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
