@@ -136,7 +136,7 @@ jobs:
       # Save dependency interfaces even when the learner source check fails;
       # a later source fix can reuse the same version-locked toolchain cache.
       - name: Save Agda compiler caches
-        if: ${{ !cancelled() && steps.validate.outcome != 'skipped' && steps.agda-cache.outputs.cache-hit != 'true' }}
+        if: ${{ always() && !cancelled() && steps.validate.outcome != 'skipped' && steps.agda-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
