@@ -3,13 +3,18 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/2074cc672349f14240fb7ea90d509e0b643e9dd4";
+    agda = {
+      url = "github:agda/agda/v2.9.0";
+      flake = false;
+    };
     agda2hs-upstream = {
       url = "github:agda/agda2hs/3d1e377a6926bb37f2d776b55a8823b21b33d222";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.agda.follows = "agda";
     };
   };
 
-  outputs = { nixpkgs, agda2hs-upstream, ... }:
+  outputs = { nixpkgs, agda, agda2hs-upstream, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -41,6 +46,11 @@
             exec ${ghc}/bin/ghc -O2 -fasm ${cpuFlags} "$@"
           '';
         };
+
+      # Build standalone Agda from the exact source revision used by Agda2HS.
+      agdaFor = system:
+        let pkgs = pkgsFor system;
+        in pkgs.haskellPackages.callCabal2nix "Agda" agda { };
 
       baseLibFor = system:
         agda2hs-upstream.packages.${system}.base-lib;
@@ -127,6 +137,7 @@
       packages = forAllSystems (system:
         let command = agda2hsCommand system;
         in {
+          agda = agdaFor system;
           agda2hs = command;
           default = command;
         });
@@ -149,9 +160,10 @@
           pkgs = pkgsFor system;
           ghc = ghcCommandFor system;
           command = agda2hsCommand system;
+          agdaPackage = agdaFor system;
         in {
           agda-ci = pkgs.mkShell {
-            packages = [ command ghc pkgs.agda ];
+            packages = [ agdaPackage command ghc ];
           };
           default = pkgs.mkShell {
             packages = [ command ghc ];
