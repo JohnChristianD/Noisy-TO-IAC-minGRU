@@ -4657,6 +4657,18 @@ module ReflectionAudit where
   isVisibleArg (arg-info hidden _)    = False
   isVisibleArg (arg-info instance′ _) = False
 
+  {-
+    Agda's reconstructed getDefinition rebuilds every function clause. The
+    affine audit only needs that for hidden/instance runtime parameters;
+    erased and irrelevant parameters are deliberately skipped throughout.
+  -}
+  needsReconstructedDefinition : Refl.Type -> Bool
+  needsReconstructedDefinition
+    (Refl.pi (arg info _) (Refl.abs _ codomain)) =
+      (isRuntimeArg info && not (isVisibleArg info)) ||
+      needsReconstructedDefinition codomain
+  needsReconstructedDefinition _ = False
+
   smallNatEq : Nat -> Nat -> Bool
   smallNatEq zero zero = True
   smallNatEq zero (suc _) = False
@@ -5812,38 +5824,23 @@ module ReflectionAudit where
             (strErr "Reusable type has a non-Data or non-positive field: " ∷
              strErr (primShowQName ctor) ∷ [])
 
-  validateCopyableDataType : Name -> Definition -> TC ⊤
-  validateCopyableDataType fn definition = caseDefinition definition
-    where
-      caseDefinition : Definition -> TC ⊤
-      caseDefinition (data-type parameters cs) =
-        getType fn
-          >>=TC \ ty ->
-            if isDataTypeSig ty
-              then validateCopyableDataConstructors fn parameters cs
-              else typeError (strErr "Reusable datatype does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDefinition (record-type ctor _) =
-        getType fn
-          >>=TC \ ty ->
-            if isDataTypeSig ty
-              then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
-              else typeError (strErr "Reusable record does not return a Set sort: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDefinition axiom =
-        getType fn
-          >>=TC \ ty ->
-            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
-              then returnTC tt
-              else typeError (strErr "Reusable axiom is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDefinition prim-fun =
-        getType fn
-          >>=TC \ ty ->
-            if nameMember fn (reusableDataTypes learnerBendManifest) && isTypeUniverseTerm ty
-              then returnTC tt
-              else typeError (strErr "Reusable primitive is not an atomic Set type: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDefinition (function _) =
-        typeError (strErr "Reusable type is a function definition: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDefinition (data-cons _ _) =
-        typeError (strErr "Reusable type name resolves to a constructor: " ∷ strErr (primShowQName fn) ∷ [])
+  validateCopyableDataType : Name -> Refl.Type -> Definition -> TC ⊤
+  validateCopyableDataType fn ty (data-type parameters constructors) =
+    if isDataTypeSig ty
+      then validateCopyableDataConstructors fn parameters constructors
+      else typeError
+        (strErr "Reusable datatype does not return a Set sort: " ∷
+         strErr (primShowQName fn) ∷ [])
+  validateCopyableDataType fn ty (record-type ctor _) =
+    if isDataTypeSig ty
+      then validateCopyableDataConstructors fn (typeParameterCount ty) (ctor ∷ [])
+      else typeError
+        (strErr "Reusable record does not return a Set sort: " ∷
+         strErr (primShowQName fn) ∷ [])
+  validateCopyableDataType fn _ _ =
+    typeError
+      (strErr "Reusable type name does not resolve to a datatype or record: " ∷
+       strErr (primShowQName fn) ∷ [])
 
   isTypeHead : Name -> Term -> Bool
   isTypeHead expected (def actual []) = primQNameEquality expected actual
@@ -5880,69 +5877,66 @@ module ReflectionAudit where
   -}
   auditSingleFn : List Name -> Name -> TC (List Occur × List Name)
   auditSingleFn wl fn =
-    Refl.withReconstructed True (getDefinition fn)
-      >>=TC \ d -> caseDef d
+    getType fn >>=TC \ ty ->
+      Refl.withReconstructed (needsReconstructedDefinition ty)
+        (getDefinition fn) >>=TC \ definition ->
+          caseDef ty definition
     where
-      caseDef : Definition -> TC (List Occur × List Name)
-      caseDef (function cs) =
-        getType fn
-          >>=TC \ ty ->
-            let (occs , (affineOK , clauseRefs)) =
-                  auditTopClausesRefs wl (isPrimitiveCopyBoundary fn) cs []
-                (polOK , typeRefs) = auditPolTypeAndRefs ty []
-                refs = appendNames clauseRefs typeRefs
-            in if not polOK then
-                 typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
-               else if not affineOK then
-                 typeError
-                   (strErr "Affine-use violation in " ∷
-                    strErr (primShowQName fn) ∷
-                    strErr "; audit stage: " ∷
-                    strErr (clauseAuditStatusMessage
-                      (firstClauseAuditFailure wl (isPrimitiveCopyBoundary fn) cs)) ∷
-                    (strErr "; rejected shape heads: " ∷
-                     map (λ nm -> strErr (primShowQName nm))
-                       (firstClauseShapeBadHeads wl cs)))
-               else returnTC (occs , refs)
-      caseDef (data-type parameters cs) =
-        if isAgda2HsErasedConstraint fn
-          then returnTC ([] , cs)
-          else validateCopyableDataType fn (data-type parameters cs) >>TC
-               returnTC ([] , cs)
-      caseDef (record-type c fields) =
-        validateCopyableDataType fn (record-type c fields) >>TC
-          returnTC ([] , c ∷ [])
-      caseDef (data-cons d _) =
-        getType fn
-          >>=TC \ ty ->
-            if not (auditStrictlyPositive d ty)
-              then typeError (strErr "Non-positive or dead-wall constructor: " ∷ strErr (primShowQName fn) ∷ [])
-              {-
-                The constructor's result type necessarily names its
-                owning datatype. That edge is already covered by the
-                parent data-type audit, not a runtime recursion edge.
-              -}
-              else
-                let (_ , typeRefs) = auditPolTypeAndRefs ty []
-                in returnTC ([] , removeName d typeRefs)
-      caseDef axiom =
+      caseDef : Refl.Type -> Definition -> TC (List Occur × List Name)
+      caseDef ty (function clauses) =
+        let (occs , (affineOK , clauseRefs)) =
+              auditTopClausesRefs wl (isPrimitiveCopyBoundary fn) clauses []
+            (polOK , typeRefs) = auditPolTypeAndRefs ty []
+            refs = appendNames clauseRefs typeRefs
+        in if not polOK then
+             typeError (strErr "Bend/QTT live-dead wall violation in " ∷ strErr (primShowQName fn) ∷ [])
+           else if not affineOK then
+             typeError
+               (strErr "Affine-use violation in " ∷
+                strErr (primShowQName fn) ∷
+                strErr "; audit stage: " ∷
+                strErr (clauseAuditStatusMessage
+                  (firstClauseAuditFailure wl (isPrimitiveCopyBoundary fn) clauses)) ∷
+                (strErr "; rejected shape heads: " ∷
+                 map (λ nm -> strErr (primShowQName nm))
+                   (firstClauseShapeBadHeads wl clauses)))
+           else returnTC (occs , refs)
+      caseDef ty (data-type parameters constructors)
+        with isAgda2HsErasedConstraint fn
+      ... | True = returnTC ([] , constructors)
+      ... | False =
+        validateCopyableDataType fn ty (data-type parameters constructors) >>TC
+          returnTC ([] , constructors)
+      caseDef ty (record-type ctor fields) =
+        validateCopyableDataType fn ty (record-type ctor fields) >>TC
+          returnTC ([] , ctor ∷ [])
+      caseDef ty (data-cons owner _) =
+        if not (auditStrictlyPositive owner ty)
+          then typeError
+            (strErr "Non-positive or dead-wall constructor: " ∷
+             strErr (primShowQName fn) ∷ [])
+          else
+            let (_ , typeRefs) = auditPolTypeAndRefs ty []
+            in returnTC ([] , removeName owner typeRefs)
+      caseDef ty axiom =
         if trustedAxiom fn || trustedInstance fn
           then returnTC ([] , [])
-        else getType fn
-          >>=TC \ ty ->
-            if (nameMember fn (reusableDataTypes learnerBendManifest) || isUniverseTypeName fn) && isTypeUniverseTerm ty
-              then returnTC ([] , [])
-              else typeError (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
-      caseDef prim-fun =
+        else if (nameMember fn (reusableDataTypes learnerBendManifest) ||
+                 isUniverseTypeName fn) && isTypeUniverseTerm ty
+          then returnTC ([] , [])
+          else typeError
+            (strErr "Un-whitelisted or non-atomic axiom in affine runtime closure: " ∷
+             strErr (primShowQName fn) ∷ [])
+      caseDef ty prim-fun =
         if trustedPrimitive fn
           then returnTC ([] , [])
-        else getType fn
-          >>=TC \ ty ->
-            if isWordConversionType ty ||
-               ((nameMember fn (reusableDataTypes learnerBendManifest) ||
-                 isUniverseTypeName fn) && isTypeUniverseTerm ty)
-              then returnTC ([] , [])
-              else typeError (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷ strErr (primShowQName fn) ∷ [])
+        else if isWordConversionType ty ||
+                ((nameMember fn (reusableDataTypes learnerBendManifest) ||
+                  isUniverseTypeName fn) && isTypeUniverseTerm ty)
+          then returnTC ([] , [])
+          else typeError
+            (strErr "Un-whitelisted or non-atomic primitive in affine runtime closure: " ∷
+             strErr (primShowQName fn) ∷ [])
 
   {-
     The root lists define reachable programs. Every referenced function is
