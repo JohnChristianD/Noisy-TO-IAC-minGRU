@@ -1170,9 +1170,16 @@ open Metatheory public
 data Squash (A : Set) : Prop where
   squash : A -> Squash A
 
-@0 KleeneTrace : @0 Nat -> Nat -> Nat -> Nat -> Set
-KleeneTrace program input fuel output =
-  qStep program input fuel ≡ halt output
+data KleeneTrace : @0 Nat -> @0 Nat -> @0 Nat -> @0 Nat -> Set where
+  kleeneTrace : ∀ {@0 program input fuel output} ->
+    @0 (qStep program input fuel ≡ halt output) ->
+    KleeneTrace program input fuel output
+
+kleeneTraceFromStep :
+  ∀ {program input fuel output} ->
+  qStep program input fuel ≡ halt output ->
+  KleeneTrace program input fuel output
+kleeneTraceFromStep = kleeneTrace
 
 {-
   CT is proposition-valued: both the program witness and each
@@ -1491,7 +1498,9 @@ mlFindKleeneRun program input (suc (suc bound))
 ... | mlNone with qStep program input (suc bound) in stepEq
 ...   | pending = mlNone
 ...   | halt output =
-  mlSome (mkMLTTKleeneRun (suc bound) output stepEq)
+  mlSome
+    (mkMLTTKleeneRun
+      (suc bound) output (kleeneTraceFromStep stepEq))
 
 mlNoRunBeforeFirstStep :
   (program input : Nat) ->
