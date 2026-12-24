@@ -11,7 +11,6 @@ open import Agda.Builtin.Nat public
 open import Agda.Builtin.Bool public
 open import Agda.Builtin.List public
 open import Agda.Builtin.Maybe public
-open import Agda.Builtin.Sigma public
 open import Agda.Builtin.Equality public
 
 {-
