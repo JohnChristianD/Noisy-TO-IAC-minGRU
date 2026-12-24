@@ -11,7 +11,6 @@ open import Agda.Builtin.Nat public
 open import Agda.Builtin.Bool public
 open import Agda.Builtin.List public
 open import Agda.Builtin.Maybe public
-open import Agda.Builtin.Sigma public
 open import Agda.Builtin.Equality public
 
 {-
@@ -1056,27 +1055,20 @@ module RSEDPhysicalFoundations (Q : RationalRingInterface) where
     --------------------------------------------------------------------
   -}
 
-  minkowskiQuadrance₄ : Relativity.Rational4Vector → Rational
-  minkowskiQuadrance₄ = Relativity.minkowskiQuadrance
-
-  minkowskiDot₄ :
-    Relativity.Rational4Vector → Relativity.Rational4Vector → Rational
-  minkowskiDot₄ = Relativity.minkowskiDot
-
   minkowskiGramDeterminant₄ :
     Relativity.Rational4Vector → Relativity.Rational4Vector → Rational
   minkowskiGramDeterminant₄ u v =
-    (minkowskiQuadrance₄ u *ℚ minkowskiQuadrance₄ v) -ℚ
-    (minkowskiDot₄ u v *ℚ minkowskiDot₄ u v)
+    (Relativity.minkowskiQuadrance u *ℚ Relativity.minkowskiQuadrance v) -ℚ
+    (Relativity.minkowskiDot u v *ℚ Relativity.minkowskiDot u v)
 
   rationalMinkowskiSpread₄ :
     (u v : Relativity.Rational4Vector) →
-    Nonzero (minkowskiQuadrance₄ u *ℚ minkowskiQuadrance₄ v) →
+    Nonzero (Relativity.minkowskiQuadrance u *ℚ Relativity.minkowskiQuadrance v) →
     RationalFraction
   rationalMinkowskiSpread₄ u v denominator-proof =
     fraction
       (minkowskiGramDeterminant₄ u v)
-      (minkowskiQuadrance₄ u *ℚ minkowskiQuadrance₄ v)
+      (Relativity.minkowskiQuadrance u *ℚ Relativity.minkowskiQuadrance v)
       denominator-proof
 
   {-

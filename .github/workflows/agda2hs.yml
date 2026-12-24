@@ -11,14 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   check:
-    name: Agda2HS end-to-end
+    name: Agda2HS backend, Haskell typecheck, and proof module
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -28,60 +28,98 @@ jobs:
           extra-conf: |
             auto-optimise-store = false
 
-      - name: Restore Nix store
-        id: nix-store-cache
-        uses: nix-community/cache-nix-action/restore@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
-        with:
-          primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-agda2hs-no-links-v2-
+      - name: Uninstall existing Agda and Agda2HS
+        run: |
+          set -euo pipefail
+          mapfile -t installed < <(nix profile list | awk '$1 == "Name:" { print $2 }')
+          for package in agda2hs agda; do
+            for name in "${installed[@]}"; do
+              normalized="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+              if [[ "$normalized" == "$package" || "$normalized" == "$package"-* ]]; then
+                nix profile remove "$name"
+                echo "Removed previous Nix profile package: $name"
+              fi
+            done
+          done
+          nix profile wipe-history
+          nix-collect-garbage
+          rm -rf "$GITHUB_WORKSPACE/.cache/agda-data" \
+                 "$GITHUB_WORKSPACE/.cache/agda2hs-base" \
+                 "$HOME/.cache/agda-data" \
+                 "$HOME/.cache/agda2hs-base"
 
-      - name: Check Agda2HS frontend and proof module
+      - name: Install Agda from locked Nix source
+        run: |
+          set -euo pipefail
+          nix profile install .#agda
+          nix profile list
+
+      - name: Install Agda2HS from locked Nix source
+        run: |
+          set -euo pipefail
+          nix profile install .#agda2hs
+          nix profile list
+
+      - name: Enable swap for Agda typechecking
+        run: |
+          set -euo pipefail
+          swapfile="$RUNNER_TEMP/agda2hs.swap"
+          sudo fallocate -l 12G "$swapfile"
+          sudo chmod 600 "$swapfile"
+          sudo mkswap "$swapfile"
+          sudo swapon "$swapfile"
+          free -h
+          swapon --show
+
+      - name: Prepare isolated source directory
+        run: |
+          set -euo pipefail
+          check_dir="$RUNNER_TEMP/agda2hs-check-$GITHUB_RUN_ID"
+          rm -rf "$check_dir"
+          mkdir -p "$check_dir"
+          cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
+          echo "CHECK_DIR=$check_dir" >> "$GITHUB_ENV"
+
+      - name: Validate Agda2HS, generated Haskell, and proof module
         env:
           XDG_CACHE_HOME: ${{ github.workspace }}/.cache
         run: |
           set -euo pipefail
-          check_dir="$(mktemp -d)"
-          trap 'rm -rf "$check_dir"' EXIT
-          cp CanonicalLearnerMonolith.agda TheoremsMonolith.agda .agda-lib "$check_dir/"
+          nix develop --quiet .#agda-ci -c bash -euo pipefail <<'BASH'
+          cd "$CHECK_DIR"
 
-          python3 - "$check_dir/CanonicalLearnerMonolith.agda" <<'PY'
-          from pathlib import Path
-          import sys
+          echo "=== Nix-provided Agda and Agda2HS ==="
+          command -v agda
+          command -v agda2hs
+          agda --version
+          agda2hs_version="$(agda2hs --disable-backend --numeric-version)"
+          agda_version="$(agda --numeric-version)"
+          echo "Agda2HS/Agda dependency version: $agda2hs_version"
+          echo "Standalone Agda version: $agda_version"
+          test "$agda_version" = "$agda2hs_version"
 
-          path = Path(sys.argv[1])
-          source = path.read_text()
-          needle = "\n@0 learnerBendCertificate : BendCertificate"
-          if source.count(needle) != 1:
-              raise SystemExit("Expected unique deriveBend invocation boundary; refusing probe")
-          marker = (
-              "\nprobeBeforeDeriveBend : Nat\n"
-              "probeBeforeDeriveBend = PROBE_BEFORE_DERIVE_BEND\n"
-          )
-          path.write_text(source.replace(needle, marker + needle, 1))
-          PY
+          # Agda writes interface files beside its primitive library. The
+          # Nix store is read-only, so share Agda2HS' writable data directory
+          # with the standalone proof-module check in this parent shell.
+          export Agda_datadir="$XDG_CACHE_HOME/agda-data/$agda_version"
+          mkdir -p "$Agda_datadir"
+          if [[ ! -d "$Agda_datadir/lib/prim" ]]; then
+            agda2hs --disable-backend --setup
+          fi
+          test -d "$Agda_datadir/lib/prim"
 
-          probe_log="$RUNNER_TEMP/before-derive-bend.log"
-          nix develop --quiet .#agda-ci -c bash -euo pipefail -c '
-            cd "$1"
-            set +e
-            agda2hs --disable-backend CanonicalLearnerMonolith.agda > "$2" 2>&1
-            status=$?
-            set -e
-            cat "$2"
-            if grep -Fq "error: [NotInScope]" "$2" &&
-               grep -Fq "PROBE_BEFORE_DERIVE_BEND" "$2"; then
-              echo "Agda2HS frontend checked through the deriveBend macro definition."
-            else
-              echo "Agda2HS frontend probe failed before its expected boundary (status=$status)."
-              if [ "$status" -eq 0 ]; then exit 1; else exit "$status"; fi
-            fi
+          echo "=== Agda2HS generation ==="
+          /usr/bin/time -v agda2hs --trace-imports=2 -j2 CanonicalLearnerMonolith.agda
+          test -s CanonicalLearnerMonolith.hs
 
-            agda TheoremsMonolith.agda
-          ' check "$check_dir" "$probe_log"
+          echo "=== GHC typecheck of generated Haskell ==="
+          base_lib_file="$(find "$XDG_CACHE_HOME/agda2hs-base" -name '*.agda-lib' -print -quit)"
+          test -n "$base_lib_file"
+          base_root="$(dirname "$base_lib_file")"
+          mkdir -p ghc-build
+          ghc --make -no-link -fforce-recomp -outputdir ghc-build -i. -i"$base_root" CanonicalLearnerMonolith.hs
 
-      - name: Save Nix store
-        if: always() && steps.nix-store-cache.outcome == 'success' && steps.nix-store-cache.outputs.hit-primary-key != 'true'
-        uses: nix-community/cache-nix-action/save@b16f249a0248efec86dd9d4224cb75f1ffa48bcc
-        with:
-          primary-key: nix-${{ runner.os }}-agda2hs-no-links-v2-${{ hashFiles('flake.nix', 'flake.lock') }}
-          gc-max-store-size-linux: 12G
+          echo "=== Stock Agda proof-module check ==="
+          /usr/bin/time -v agda --trace-imports=2 --profile=modules TheoremsMonolith.agda
+          BASH
+

@@ -3,13 +3,18 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/2074cc672349f14240fb7ea90d509e0b643e9dd4";
+    agda = {
+      url = "github:agda/agda/v2.9.0";
+      flake = false;
+    };
     agda2hs-upstream = {
       url = "github:agda/agda2hs/3d1e377a6926bb37f2d776b55a8823b21b33d222";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.agda.follows = "agda";
     };
   };
 
-  outputs = { nixpkgs, agda2hs-upstream, ... }:
+  outputs = { nixpkgs, agda, agda2hs-upstream, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -20,9 +25,15 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
       pkgsFor = system: import nixpkgs { inherit system; };
 
+      # Agda2HS 1.5's own Nix flake builds with pkgs.haskellPackages.
+      # At this locked Nixpkgs revision, that resolves to GHC 9.10.3.
+      # Pin the identical package set for standalone Agda and generated Haskell.
+      haskellPackagesFor = system:
+        (pkgsFor system).haskell.packages.ghc9103;
+
       ghcFor = system:
-        let pkgs = pkgsFor system;
-        in (pkgs.haskellPackages.ghcWithPackages.override {
+        let haskellPackages = haskellPackagesFor system;
+        in (haskellPackages.ghcWithPackages.override {
           useLLVM = false;
         }) (_ps: [ ]);
 
@@ -31,16 +42,27 @@
         let
           pkgs = pkgsFor system;
           ghc = ghcFor system;
-          # Pinned GHC 9.14 native backend supports AVX2. Keep FMA disabled:
+          # Match Agda2HS 1.5's Nix-selected GHC 9.10.3. Keep FMA disabled:
           # -mavx2 does not imply -mfma, avoiding fused intermediate rounding.
           cpuFlags = if pkgs.stdenv.hostPlatform.isx86_64 then "-mavx2" else "";
         in pkgs.writeShellApplication {
           name = "ghc";
           runtimeInputs = [ ghc ];
           text = ''
+            actual_version="$("${ghc}/bin/ghc" --numeric-version)"
+            echo "Nix-selected GHC: $actual_version"
+            if [[ "$actual_version" != "9.10.3" ]]; then
+              echo "Expected Agda2HS Nix compiler GHC 9.10.3, got $actual_version" >&2
+              exit 1
+            fi
             exec ${ghc}/bin/ghc -O2 -fasm ${cpuFlags} "$@"
           '';
         };
+
+      # Build standalone Agda from the exact source revision used by Agda2HS.
+      agdaFor = system:
+        let haskellPackages = haskellPackagesFor system;
+        in haskellPackages.callCabal2nix "Agda" agda { };
 
       baseLibFor = system:
         agda2hs-upstream.packages.${system}.base-lib;
@@ -127,6 +149,7 @@
       packages = forAllSystems (system:
         let command = agda2hsCommand system;
         in {
+          agda = agdaFor system;
           agda2hs = command;
           default = command;
         });
@@ -149,9 +172,10 @@
           pkgs = pkgsFor system;
           ghc = ghcCommandFor system;
           command = agda2hsCommand system;
+          agdaPackage = agdaFor system;
         in {
           agda-ci = pkgs.mkShell {
-            packages = [ command ghc pkgs.agda ];
+            packages = [ agdaPackage command ghc ];
           };
           default = pkgs.mkShell {
             packages = [ command ghc ];
