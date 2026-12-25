@@ -4422,9 +4422,11 @@ learnerBendManifest = record
       ∷ []
 
   ; trustedInstances =
-      -- Native Haskell numeric class interfaces: Type₁ dictionary
-      -- metadata, not learner runtime records eligible for the Set₀ Data audit.
+      -- Existing Haskell class interfaces and their native dictionaries;
+      -- these are compiler-managed constraints, not learner runtime records.
       quote Num
+      ∷ quote Eq
+      ∷ quote Ord
       ∷ quote Haskell.Prelude.iNumNat
       ∷ quote Haskell.Prelude.iNumberNat
       ∷ quote Haskell.Prelude.iIntegralNat
@@ -4918,6 +4920,14 @@ module ReflectionAudit where
   @0 levelUniverseIsAnAuditLeaf :
     isLeafAllowed [] (quote Level) (quote Level) ≡ True
   levelUniverseIsAnAuditLeaf = refl
+
+  @0 existingEqClassIsAnAuditLeaf :
+    isLeafAllowed [] (quote Eq) (quote Eq) ≡ True
+  existingEqClassIsAnAuditLeaf = refl
+
+  @0 existingOrdClassIsAnAuditLeaf :
+    isLeafAllowed [] (quote Ord) (quote Ord) ≡ True
+  existingOrdClassIsAnAuditLeaf = refl
 
   mutual
     auditPattern : List Name -> Refl.Pattern -> Bool
