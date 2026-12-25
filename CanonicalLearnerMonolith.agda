@@ -4672,7 +4672,9 @@ module ReflectionAudit where
       typeContainsTypeArgsIn largeVars args
     typeContainsTypeIn largeVars (def nm args) =
       not (isAllowedSmallTypeHead nm) ||
-      typeContainsTypeArgsIn largeVars args
+      (if primQNameEquality nm (quote Haskell.Prim.Thunk.Thunk)
+        then typeContainsThunkArgs largeVars args
+        else typeContainsTypeArgsIn largeVars args)
     typeContainsTypeIn largeVars (con _ args) =
       typeContainsTypeArgsIn largeVars args
     typeContainsTypeIn largeVars
@@ -4682,12 +4684,9 @@ module ReflectionAudit where
               if domainBig then zero ∷ smallShiftIndices largeVars
               else smallShiftIndices largeVars
         in domainBig || typeContainsTypeIn large′ cod
-    -- Reflection's Term.lam omits its binder type. Treat a used binder
-    -- as Big; do not assume an unknown family index is freely duplicable.
-    -- An unused index contributes no occurrence to the family result.
-    typeContainsTypeIn largeVars
-      (lam _ (Refl.abs _ body)) =
-        typeContainsTypeIn (zero ∷ smallShiftIndices largeVars) body
+    -- Reflection omits Term.lam's binder domain. Outside the pinned
+    -- Thunk-family exception below, its unknown domain is conservatively Big.
+    typeContainsTypeIn _ (lam _ _) = True
     typeContainsTypeIn _ (pat-lam _ _) = True
     typeContainsTypeIn _ (agda-sort sort) =
       typeSortContainsType sort
@@ -4696,10 +4695,23 @@ module ReflectionAudit where
     typeContainsTypeIn _ unknown = True
 
     typeContainsTypeArgsIn : List Nat -> List (Arg Term) -> Bool
+    typeContainsThunkArgs : List Nat -> List (Arg Term) -> Bool
     typeContainsTypeArgsIn _ [] = False
     typeContainsTypeArgsIn largeVars (arg _ term ∷ args) =
       typeContainsTypeIn largeVars term ||
       typeContainsTypeArgsIn largeVars args
+
+    -- Pinned Haskell.Prim.Thunk.Thunk has family parameter
+    -- (a : @0 Size → Type ℓ). Reflection omits its known-erased Size domain.
+    -- Scope this Small-binder interpretation to that exact trusted type head.
+    typeContainsThunkArgs _ [] = False
+    typeContainsThunkArgs largeVars
+      (arg _ (lam _ (Refl.abs _ body)) ∷ args) =
+        typeContainsTypeIn (smallShiftIndices largeVars) body ||
+        typeContainsTypeArgsIn largeVars args
+    typeContainsThunkArgs largeVars (arg _ term ∷ args) =
+      typeContainsTypeIn largeVars term ||
+      typeContainsThunkArgs largeVars args
 
   isCopyableDataTypeIn : List Nat -> Term -> Bool
   isCopyableDataTypeIn largeVars ty =
@@ -5467,11 +5479,11 @@ module ReflectionAudit where
         (Refl.abs (Refl.primShowQName (quote Int)) (var zero []))) ≡ False
   lambdaFamilyUsingUnknownBinderIsBig = refl
 
-  @0 lambdaFamilyIgnoringUnknownBinderIsSmall :
+  @0 unusedUnknownLambdaDomainIsStillBig :
     isCopyableDataType
       (lam visible
-        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Nat) []))) ≡ True
-  lambdaFamilyIgnoringUnknownBinderIsSmall = refl
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Nat) []))) ≡ False
+  unusedUnknownLambdaDomainIsStillBig = refl
 
   @0 UniverseDomainMakesDependentFunctionBig :
     isCopyableDataType
