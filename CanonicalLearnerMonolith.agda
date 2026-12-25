@@ -5743,8 +5743,8 @@ module ReflectionAudit where
           in if not polOK then
                typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditPolType) ∷ [])
              else if not affineOK then
-               quoteTC (auditTopClauseReports wl (isPrimitiveCopyBoundary fn) clauses) >>=TC \ report ->
-                 typeError (Refl.nameErr fn ∷ Refl.termErr report ∷ [])
+               (quoteTC (auditTopClauseReports wl (isPrimitiveCopyBoundary fn) clauses) >>=TC \ report ->
+                 typeError (Refl.nameErr fn ∷ Refl.termErr report ∷ []))
              else returnTC (occs , refs)
       caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
