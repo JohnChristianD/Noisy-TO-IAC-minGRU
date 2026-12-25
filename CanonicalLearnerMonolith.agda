@@ -5209,6 +5209,23 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup o1 cs
     in (res , ok1 && okR)
 
+  auditClauseReport : List Name -> Bool -> Refl.Telescope -> List (Arg Refl.Pattern) -> Term -> List Bool
+  auditClauseReport wl allowDup tel ps body =
+    let pok = auditPatterns wl ps
+        revTel = reverseList tel
+        erasedIdxs = collectErasedIdxs zero revTel
+        (bcs , bok) = auditTermVec wl erasedIdxs allowDup body
+        copyFlags = copyableTelDomains tel
+        (_ , (inOk , remCs)) = peelTel revTel copyFlags bcs
+    in pok ∷ bok ∷ inOk ∷ allZeroCounts remCs ∷ []
+
+  auditTopClauseReports : List Name -> Bool -> List Clause -> List (List Bool)
+  auditTopClauseReports _ _ [] = []
+  auditTopClauseReports _ _ (absurd-clause _ _ ∷ _) = []
+  auditTopClauseReports wl allowDup (clause tel ps body ∷ cs) =
+    auditClauseReport wl allowDup tel ps body ∷
+    auditTopClauseReports wl allowDup cs
+
   mutual
     refsTermAcc : Term -> List Name -> List Name
     refsTermAcc (var _ es) rest = refsElimsAcc es rest
@@ -5726,7 +5743,8 @@ module ReflectionAudit where
           in if not polOK then
                typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditPolType) ∷ [])
              else if not affineOK then
-               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditTopClauses) ∷ [])
+               quoteTC (auditTopClauseReports wl (isPrimitiveCopyBoundary fn) clauses) >>=TC \ report ->
+                 typeError (Refl.nameErr fn ∷ Refl.termErr report ∷ [])
              else returnTC (occs , refs)
       caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
