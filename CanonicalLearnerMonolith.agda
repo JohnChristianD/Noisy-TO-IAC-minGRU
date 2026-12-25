@@ -4883,7 +4883,12 @@ module ReflectionAudit where
     trustedPrimitive fn ||
     trustedInstance fn ||
     trustedUniverse fn ||
+    isUniverseTypeName fn ||
     (isRawDup fn && nameMember fn adapters)
+
+  @0 levelUniverseIsAnAuditLeaf :
+    isLeafAllowed [] (quote Level) (quote Level) ≡ True
+  levelUniverseIsAnAuditLeaf = refl
 
   mutual
     auditPattern : List Name -> Refl.Pattern -> Bool
