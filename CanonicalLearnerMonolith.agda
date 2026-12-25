@@ -4672,9 +4672,12 @@ module ReflectionAudit where
               if domainBig then zero ∷ smallShiftIndices largeVars
               else smallShiftIndices largeVars
         in domainBig || typeContainsTypeIn large′ cod
-    -- Reflection's Term.lam omits its binder type. Treat it as Big
-    -- rather than infer Small from a body whose captured domain is unknown.
-    typeContainsTypeIn _ (lam _ _) = True
+    -- Reflection's Term.lam omits its binder type. Treat a used binder
+    -- as Big; do not assume an unknown family index is freely duplicable.
+    -- An unused index contributes no occurrence to the family result.
+    typeContainsTypeIn largeVars
+      (lam _ (Refl.abs _ body)) =
+        typeContainsTypeIn (zero ∷ smallShiftIndices largeVars) body
     typeContainsTypeIn _ (pat-lam _ _) = True
     typeContainsTypeIn _ (agda-sort sort) =
       typeSortContainsType sort
@@ -5440,6 +5443,18 @@ module ReflectionAudit where
         (Refl.abs (Refl.primShowQName (quote Int))
           (agda-sort (Refl.set (def (quote lzero) []))))) ≡ False
   BoolFunctionToTypeIsBig = refl
+
+  @0 lambdaFamilyUsingUnknownBinderIsBig :
+    isCopyableDataType
+      (lam visible
+        (Refl.abs (Refl.primShowQName (quote Int)) (var zero []))) ≡ False
+  lambdaFamilyUsingUnknownBinderIsBig = refl
+
+  @0 lambdaFamilyIgnoringUnknownBinderIsSmall :
+    isCopyableDataType
+      (lam visible
+        (Refl.abs (Refl.primShowQName (quote Int)) (def (quote Nat) []))) ≡ True
+  lambdaFamilyIgnoringUnknownBinderIsSmall = refl
 
   @0 UniverseDomainMakesDependentFunctionBig :
     isCopyableDataType
