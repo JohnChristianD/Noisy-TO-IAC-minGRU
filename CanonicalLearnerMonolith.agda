@@ -1983,6 +1983,15 @@ withParam (MkParam w actorTrace criticTrace) k =
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
 
+dupParamStates : List ParamState -> (List ParamState × List ParamState)
+dupParamStates parameters = parameters , parameters
+
+@0 dupParamStatesSpec :
+  ∀ parameters -> dupParamStates parameters ≡ (parameters , parameters)
+dupParamStatesSpec parameters = refl
+
+{-# COMPILE AGDA2HS dupParamStates #-}
+
 record NetworkShape : Set where
   no-eta-equality; pattern
   constructor MkNetworkShape
@@ -4128,18 +4137,22 @@ updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
   actorGradient criticGradient parameters =
   withHyper h
     (λ gamma actorLambda criticLambda _ learningRate l2Decay _ →
-      let delta =
-            fixedSub
-              (fixedAdd reward (fixedMul gamma nextSoftValue))
-              currentSoftValue
-          actorGammaLambda = fixedMul gamma actorLambda
-          criticGammaLambda = fixedMul gamma criticLambda
-          tracesNext = bartoActorCriticTraceParams
-            actorGammaLambda criticGammaLambda
-            parameters actorGradient criticGradient
-          direction = bartoActorCriticDirection delta tracesNext
-      in sgdDecoupledWeightDecayStream learningRate l2Decay
-           tracesNext direction)
+      split2 dupInt gamma (λ gammaForDelta gammaForTrace →
+        split2 dupInt gammaForTrace (λ gammaForActor gammaForCritic →
+          let delta =
+                fixedSub
+                  (fixedAdd reward (fixedMul gammaForDelta nextSoftValue))
+                  currentSoftValue
+              actorGammaLambda = fixedMul gammaForActor actorLambda
+              criticGammaLambda = fixedMul gammaForCritic criticLambda
+              tracesNext = bartoActorCriticTraceParams
+                actorGammaLambda criticGammaLambda
+                parameters actorGradient criticGradient
+          in split2 dupParamStates tracesNext
+               (λ tracesForDirection tracesForUpdate →
+                 sgdDecoupledWeightDecayStream learningRate l2Decay
+                   tracesForUpdate
+                   (bartoActorCriticDirection delta tracesForDirection))))
 
 {-# COMPILE AGDA2HS updateBartoActorCriticTransition #-}
 
@@ -4542,6 +4555,7 @@ learnerBendManifest = record
       ∷ (quote split2 , quote dupInteger)
       ∷ (quote split2 , quote dupNat)
       ∷ (quote split2 , quote dupBool)
+      ∷ (quote split2 , quote dupParamStates)
       ∷ []
   }
 {-
@@ -5487,6 +5501,13 @@ module ReflectionAudit where
           (def (quote Int) []) ∷ [])) ≡ True
   listOfIntsIsReusableData = refl
 
+  @0 listOfParamStatesIsReusableData :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (def (quote ParamState) []) ∷ [])) ≡ True
+  listOfParamStatesIsReusableData = refl
+
   @0 listOfUnlistedConstraintIsNotReusable :
     isCopyableDataType
       (def (quote List)
@@ -5786,9 +5807,9 @@ module ReflectionAudit where
               refs = appendNames (refsClauses clauses) (refsPolType ty)
               polOK = auditPolType ty
           in if not polOK then
-               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditPolType) ∷ [])
+               typeError (Refl.nameErr fn ∷ [])
              else if not affineOK then
-               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditTopClauses) ∷ [])
+               typeError (Refl.nameErr fn ∷ [])
              else returnTC (occs , refs)
       caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
