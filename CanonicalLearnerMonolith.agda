@@ -4152,7 +4152,7 @@ updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
                (λ tracesForDirection tracesForUpdate →
                  sgdDecoupledWeightDecayStream learningRate l2Decay
                    tracesForUpdate
-                   (bartoActorCriticDirection delta tracesForDirection))))
+                   (bartoActorCriticDirection delta tracesForDirection)))))
 
 {-# COMPILE AGDA2HS updateBartoActorCriticTransition #-}
 
