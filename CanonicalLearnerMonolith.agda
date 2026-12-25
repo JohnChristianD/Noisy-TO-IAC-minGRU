@@ -5724,9 +5724,9 @@ module ReflectionAudit where
               refs = appendNames (refsClauses clauses) (refsPolType ty)
               polOK = auditPolType ty
           in if not polOK then
-               typeError (Refl.nameErr fn ∷ [])
+               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditPolType) ∷ [])
              else if not affineOK then
-               typeError (Refl.nameErr fn ∷ [])
+               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditTopClauses) ∷ [])
              else returnTC (occs , refs)
       caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
