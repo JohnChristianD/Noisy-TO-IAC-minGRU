@@ -5741,11 +5741,12 @@ module ReflectionAudit where
       caseDef (data-cons d _) =
         if nameMember d (reusableDataTypes learnerBendManifest) ||
            isAgda2HsErasedConstraint d
-          then validateDeclaredConstructor d fn >>TC
-            getType fn >>=TC \ ty ->
-              if not (auditStrictlyPositive d ty)
-                then typeError (Refl.nameErr fn ∷ [])
-                else returnTC ([] , removeName d (refsPolType ty))
+          then
+            (validateDeclaredConstructor d fn >>TC
+              (getType fn >>=TC \ ty ->
+                if not (auditStrictlyPositive d ty)
+                  then typeError (Refl.nameErr fn ∷ [])
+                  else returnTC ([] , removeName d (refsPolType ty))))
           else typeError (Refl.nameErr d ∷ [])
       caseDef axiom =
         if trustedAxiom fn || trustedInstance fn
