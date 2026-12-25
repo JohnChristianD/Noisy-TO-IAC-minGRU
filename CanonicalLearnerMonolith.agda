@@ -4606,10 +4606,13 @@ module ReflectionAudit where
     nameMember nm (trustedUniverses learnerBendManifest)
   isSortOrLevel _ = False
 
-  isErasedDomain : Arg Refl.Type -> Bool
-  isErasedDomain (arg (arg-info _ (modality Refl.irrelevant _)) _) = True
-  isErasedDomain (arg (arg-info _ (modality relevant q)) _) =
+  isErasedArgInfo : ArgInfo -> Bool
+  isErasedArgInfo (arg-info _ (modality Refl.irrelevant _)) = True
+  isErasedArgInfo (arg-info _ (modality relevant q)) =
     not (isQuantityRuntime q)
+
+  isErasedDomain : Arg Refl.Type -> Bool
+  isErasedDomain (arg info _) = isErasedArgInfo info
 
   isRuntimeArg : ArgInfo -> Bool
   isRuntimeArg (arg-info _ (modality relevant quantity-ω)) = True
@@ -4706,12 +4709,16 @@ module ReflectionAudit where
     -- Scope this Small-binder interpretation to that exact trusted type head.
     typeContainsThunkArgs _ [] = False
     typeContainsThunkArgs largeVars
-      (arg _ (lam _ (Refl.abs _ body)) ∷ args) =
-        typeContainsTypeIn (smallShiftIndices largeVars) body ||
-        typeContainsTypeArgsIn largeVars args
-    typeContainsThunkArgs largeVars (arg _ term ∷ args) =
-      typeContainsTypeIn largeVars term ||
-      typeContainsThunkArgs largeVars args
+      (arg info (lam _ (Refl.abs _ body)) ∷ args) =
+        if isErasedArgInfo info
+          then typeContainsThunkArgs largeVars args
+          else typeContainsTypeIn (smallShiftIndices largeVars) body ||
+               typeContainsThunkArgs largeVars args
+    typeContainsThunkArgs largeVars (arg info term ∷ args) =
+      if isErasedArgInfo info
+        then typeContainsThunkArgs largeVars args
+        else typeContainsTypeIn largeVars term ||
+             typeContainsThunkArgs largeVars args
 
   isCopyableDataTypeIn : List Nat -> Term -> Bool
   isCopyableDataTypeIn largeVars ty =
@@ -5230,24 +5237,6 @@ module ReflectionAudit where
         (res , okR) = auditTopClausesAcc wl allowDup o1 cs
     in (res , ok1 && okR)
 
-  auditClauseReport : List Name -> Bool -> Refl.Telescope -> List (Arg Refl.Pattern) -> Term -> List Bool
-  auditClauseReport wl allowDup tel ps body =
-    let pok = auditPatterns wl ps
-        revTel = reverseList tel
-        erasedIdxs = collectErasedIdxs zero revTel
-        typeIdxs = collectTypeIdxs zero revTel
-        (bcs , bok) = auditTermVec wl erasedIdxs typeIdxs allowDup body
-        copyFlags = copyableTelDomains tel
-        (_ , (inOk , remCs)) = peelTel revTel copyFlags bcs
-    in pok ∷ bok ∷ inOk ∷ allZeroCounts remCs ∷ []
-
-  auditTopClauseReports : List Name -> Bool -> List Clause -> List (List Bool)
-  auditTopClauseReports _ _ [] = []
-  auditTopClauseReports _ _ (absurd-clause _ _ ∷ _) = []
-  auditTopClauseReports wl allowDup (clause tel ps body ∷ cs) =
-    auditClauseReport wl allowDup tel ps body ∷
-    auditTopClauseReports wl allowDup cs
-
   mutual
     refsTermAcc : Term -> List Name -> List Name
     refsTermAcc (var _ es) rest = refsElimsAcc es rest
@@ -5471,6 +5460,21 @@ module ReflectionAudit where
   @0 wordIsReusableData :
     isCopyableDataType (def (quote Word) []) ≡ True
   wordIsReusableData = refl
+  @0 thunkWithErasedSizeIndexIsCopyable :
+    isCopyableDataType
+      (def (quote Haskell.Prim.Thunk.Thunk)
+        (arg (arg-info hidden (modality relevant quantity-ω))
+          (def (quote lzero) []) ∷
+         arg (arg-info visible (modality relevant quantity-ω))
+          (lam visible
+            (Refl.abs (Refl.primShowQName (quote Nat))
+              (def (quote NatRangeStream)
+                (arg (arg-info visible (modality relevant quantity-0))
+                  (var (suc zero) []) ∷ [])))) ∷
+         arg (arg-info visible (modality relevant quantity-0))
+          (def (quote ∞) []) ∷ [])) ≡ True
+  thunkWithErasedSizeIndexIsCopyable = refl
+
 
   @0 emptyIsReusableData :
     isCopyableDataType (def (quote ⊥) []) ≡ True
@@ -5706,11 +5710,10 @@ module ReflectionAudit where
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
     getType ctor
       >>=TC \ ty ->
-        if not (auditStrictlyPositive owner ty)
-          then typeError (Refl.nameErr ctor ∷ Refl.nameErr (quote auditStrictlyPositive) ∷ [])
-          else if not (auditCopyableDataFields owner parameters [] [] ty)
-            then typeError (Refl.nameErr ctor ∷ Refl.nameErr (quote auditCopyableDataFields) ∷ [])
-            else validateCopyableDataConstructors owner parameters ctors
+        if auditStrictlyPositive owner ty &&
+           auditCopyableDataFields owner parameters [] [] ty
+          then validateCopyableDataConstructors owner parameters ctors
+          else typeError (Refl.nameErr ctor ∷ [])
 
   validateCopyableDataType : Name -> TC ⊤
   validateCopyableDataType fn =
@@ -5783,11 +5786,9 @@ module ReflectionAudit where
               refs = appendNames (refsClauses clauses) (refsPolType ty)
               polOK = auditPolType ty
           in if not polOK then
-               typeError (Refl.nameErr fn ∷ Refl.nameErr (quote auditPolType) ∷ [])
+               typeError (Refl.nameErr fn ∷ [])
              else if not affineOK then
-               (quoteTC (auditTopClauseReports wl (isPrimitiveCopyBoundary fn) clauses) >>=TC \ report ->
-                 normalise report >>=TC \ reduced ->
-                   typeError (Refl.nameErr fn ∷ Refl.termErr reduced ∷ []))
+               typeError (Refl.nameErr fn ∷ [])
              else returnTC (occs , refs)
       caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
