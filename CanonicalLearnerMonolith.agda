@@ -5706,16 +5706,11 @@ module ReflectionAudit where
   validateCopyableDataConstructors owner parameters (ctor ∷ ctors) =
     getType ctor
       >>=TC \ ty ->
-        if auditStrictlyPositive owner ty &&
-           auditCopyableDataFields owner parameters [] [] ty
-          then validateCopyableDataConstructors owner parameters ctors
-          else
-            (quoteTC
-              ( auditStrictlyPositive owner ty
-              , auditCopyableDataFields owner parameters [] [] ty
-              ) >>=TC \ report ->
-              normalise report >>=TC \ reduced ->
-                typeError (Refl.nameErr ctor ∷ Refl.termErr reduced ∷ []))
+        if not (auditStrictlyPositive owner ty)
+          then typeError (Refl.nameErr ctor ∷ Refl.nameErr (quote auditStrictlyPositive) ∷ [])
+          else if not (auditCopyableDataFields owner parameters [] [] ty)
+            then typeError (Refl.nameErr ctor ∷ Refl.nameErr (quote auditCopyableDataFields) ∷ [])
+            else validateCopyableDataConstructors owner parameters ctors
 
   validateCopyableDataType : Name -> TC ⊤
   validateCopyableDataType fn =
