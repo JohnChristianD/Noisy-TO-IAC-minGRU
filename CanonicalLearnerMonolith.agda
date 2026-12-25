@@ -4672,9 +4672,9 @@ module ReflectionAudit where
               if domainBig then zero ∷ smallShiftIndices largeVars
               else smallShiftIndices largeVars
         in domainBig || typeContainsTypeIn large′ cod
-    typeContainsTypeIn largeVars
-      (lam _ (Refl.abs _ body)) =
-        typeContainsTypeIn (smallShiftIndices largeVars) body
+    -- Reflection's Term.lam omits its binder type. Treat it as Big
+    -- rather than infer Small from a body whose captured domain is unknown.
+    typeContainsTypeIn _ (lam _ _) = True
     typeContainsTypeIn _ (pat-lam _ _) = True
     typeContainsTypeIn _ (agda-sort sort) =
       typeSortContainsType sort
@@ -5668,6 +5668,19 @@ module ReflectionAudit where
   auditSingleFn wl fn =
     getDefinition fn >>=TC caseDef
     where
+      caseFunction : Definition -> TC (List Occur × List Name)
+      caseFunction (function clauses) =
+        getType fn >>=TC \ ty ->
+          let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) clauses
+              refs = appendNames (refsClauses clauses) (refsPolType ty)
+              polOK = auditPolType ty
+          in if not polOK then
+               typeError (Refl.nameErr fn ∷ [])
+             else if not affineOK then
+               typeError (Refl.nameErr fn ∷ [])
+             else returnTC (occs , refs)
+      caseFunction _ = typeError (Refl.nameErr fn ∷ [])
+
       caseDef : Definition -> TC (List Occur × List Name)
       caseDef (function _) =
         Refl.withReconstructed True (getDefinition fn) >>=TC caseFunction
@@ -5706,19 +5719,6 @@ module ReflectionAudit where
                  isUniverseTypeName fn) && isTypeUniverseTerm ty)
               then returnTC ([] , [])
               else typeError (Refl.nameErr fn ∷ [])
-
-      caseFunction : Definition -> TC (List Occur × List Name)
-      caseFunction (function clauses) =
-        getType fn >>=TC \ ty ->
-          let (occs , affineOK) = auditTopClauses wl (isPrimitiveCopyBoundary fn) clauses
-              refs = appendNames (refsClauses clauses) (refsPolType ty)
-              polOK = auditPolType ty
-          in if not polOK then
-               typeError (Refl.nameErr fn ∷ [])
-             else if not affineOK then
-               typeError (Refl.nameErr fn ∷ [])
-             else returnTC (occs , refs)
-      caseFunction _ = typeError (Refl.nameErr fn ∷ [])
 
   {-
     The root lists define reachable programs. Every referenced function is
