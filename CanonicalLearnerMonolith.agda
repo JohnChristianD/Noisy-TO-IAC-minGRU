@@ -5558,10 +5558,10 @@ module ReflectionAudit where
     copyableTelDomains
       ( record { fst = "A" ; snd =
           arg (arg-info visible (modality relevant quantity-ω))
-            (agda-sort (Refl.set (def (quote lzero) []))))
+            (agda-sort (Refl.set (def (quote lzero) []))) }
       ∷ record { fst = "x" ; snd =
           arg (arg-info visible (modality relevant quantity-ω))
-            (var zero []))
+            (var zero []) }
       ∷ []) ≡ False ∷ False ∷ []
   SetTypeParameterMakesDependentElementBig = refl
 
@@ -5573,10 +5573,10 @@ module ReflectionAudit where
               (Refl.set
                 (def (quote lsuc)
                   (arg (arg-info visible (modality relevant quantity-ω))
-                    (def (quote lzero) []) ∷ [])))))
+                    (def (quote lzero) []) ∷ [])))) }
       ∷ record { fst = "x" ; snd =
           arg (arg-info visible (modality relevant quantity-ω))
-            (var zero []))
+            (var zero []) }
       ∷ []) ≡ False ∷ False ∷ []
   LargerSetTypeUsesSameOccurrenceBoundary = refl
 
