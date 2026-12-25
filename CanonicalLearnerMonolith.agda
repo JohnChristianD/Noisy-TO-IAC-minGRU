@@ -4641,6 +4641,16 @@ module ReflectionAudit where
   smallReverse : ∀ {A : Set} -> List A -> List A
   smallReverse xs = smallReverseAcc [] xs
 
+  -- A type-free syntax tree is reusable only when each named type head
+  -- belongs to the closed Data/runtime-interface manifest.
+  isAllowedSmallTypeHead : Name -> Bool
+  isAllowedSmallTypeHead nm =
+    nameMember nm (reusableDataTypes learnerBendManifest) ||
+    nameMember nm (trustedPrimitives learnerBendManifest) ||
+    nameMember nm (trustedInstances learnerBendManifest) ||
+    nameMember nm (trustedUniverses learnerBendManifest) ||
+    primQNameEquality nm (quote Level)
+
   {-
     One hereditary occurrence scan defines the small/big frontier. Every
     Set/Type sort is the same frontier, independent of universe index and
@@ -4661,7 +4671,7 @@ module ReflectionAudit where
       smallNatMember index largeVars ||
       typeContainsTypeArgsIn largeVars args
     typeContainsTypeIn largeVars (def nm args) =
-      primQNameEquality nm (quote Level) ||
+      not (isAllowedSmallTypeHead nm) ||
       typeContainsTypeArgsIn largeVars args
     typeContainsTypeIn largeVars (con _ args) =
       typeContainsTypeArgsIn largeVars args
@@ -5396,6 +5406,13 @@ module ReflectionAudit where
         (arg (arg-info hidden (modality relevant quantity-0))
           (def (quote Int) []) ∷ [])) ≡ True
   listOfIntsIsReusableData = refl
+
+  @0 listOfUnlistedConstraintIsNotReusable :
+    isCopyableDataType
+      (def (quote List)
+        (arg (arg-info hidden (modality relevant quantity-0))
+          (def (quote IsTrue) []) ∷ [])) ≡ False
+  listOfUnlistedConstraintIsNotReusable = refl
 
   @0 listOfSmallFunctionsIsReusableData :
     isCopyableDataType
