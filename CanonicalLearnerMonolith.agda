@@ -2466,9 +2466,6 @@ normalPairValue useSecond (first , second) =
 
 {-# COMPILE AGDA2HS normalPairValue #-}
 
-normalPairBoth : (Int × Int) -> List Int
-normalPairBoth (first , second) = first ∷ second ∷ []
-
 normalValuesFromRange :
   Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
@@ -2553,7 +2550,6 @@ episodePerturbationForHistory _ _ _ _ _ history =
 
 
 
-{-# COMPILE AGDA2HS normalPairBoth #-}
 {-# COMPILE AGDA2HS normalValuesFromRange #-}
 {-# COMPILE AGDA2HS normalValues #-}
 
