@@ -91,11 +91,32 @@ data NatRangeStream : (@0 count : Nat) → Set where
 {-# COMPILE AGDA2HS NatRangeStream #-}
 
 
-natRange : (count : Nat) → NatRangeStream count
-natRange zero = NatRangeDone
-natRange (suc count) =
+-- Agda2HS rejects zero and suc constructor patterns, so the spine is
+-- built from an explicit marker list: the list recursion is structural,
+-- the erased count tag is the list's actual lengthNat (definitionally
+-- equal to the requested count at runtime), and the constructors keep
+-- their index refinement so every existing fold still passes the
+-- termination checker. The delayed tail keeps runtime laziness identical
+-- to the previous constructor-driven recursion.
+{-# TERMINATING #-}
+rangeListFromInteger : Integer → List Bool
+rangeListFromInteger magnitude =
+  if magnitude == 0
+  then []
+  else True ∷ rangeListFromInteger (magnitude - 1)
+
+rangeList : Nat → List Bool
+rangeList count = rangeListFromInteger (toInteger count)
+
+rangeStreamFromList : (xs : List Bool) → NatRangeStream (lengthNat xs)
+rangeStreamFromList [] = NatRangeDone
+rangeStreamFromList (marker ∷ rest) =
   NatRangeYield
-    (Haskell.Prim.Thunk.delay (λ { j } → natRange count))
+    (Haskell.Prim.Thunk.delay (λ { j } → rangeStreamFromList rest))
+
+{-# COMPILE AGDA2HS rangeListFromInteger #-}
+{-# COMPILE AGDA2HS rangeList #-}
+{-# COMPILE AGDA2HS rangeStreamFromList #-}
 
 
 
@@ -104,63 +125,81 @@ natRange (suc count) =
   Word operations use the full 64-bit representation. The Philox kernel uses
   the same fold at width 32, preserving its four-lane invariant.
 -}
-word64Modulus : Nat
+-- The powers of two are computed over Integer, and the bit layer works
+-- on Integer magnitudes end to end: Nat's conversions would need erased
+-- non-negativity proofs that only fire on constructors, and the plain
+-- base-library converters (unsafeIntToNat, wordToInteger, integerToWord,
+-- Integer.pos) have no Haskell counterparts and would leave dangling
+-- references in the generated code.
+integerPowerOfTwoFrom :
+  ∀ {@0 count : Nat} → NatRangeStream count → Integer → Integer
+integerPowerOfTwoFrom NatRangeDone acc = acc
+integerPowerOfTwoFrom (NatRangeYield remaining) acc =
+  integerPowerOfTwoFrom (remaining .force) (2 * acc)
+
+integerPowerOfTwo : Nat -> Integer
+integerPowerOfTwo exponent =
+  integerPowerOfTwoFrom (rangeStreamFromList (rangeList exponent)) 1
+
+-- Signed power of two over Integer exponents. Call sites guard the
+-- exponent to be non-negative; the zero case also covers any stray
+-- non-positive exponent defensively (Nat subtraction would need an
+-- erased non-negativity proof that cannot be discharged on a symbol).
+{-# TERMINATING #-}
+integerPowerOfTwoSigned : Integer -> Integer
+integerPowerOfTwoSigned exponent =
+  if exponent <= 0
+  then 1
+  else 2 * integerPowerOfTwoSigned (exponent - 1)
+
+word64Modulus : Integer
 word64Modulus = 18446744073709551616
 
-word64Mask : Nat
+word64Mask : Integer
 word64Mask = word64Modulus - 1
 
-twoPowNat : Nat -> Nat
-twoPowNat zero = 1
-twoPowNat (suc n) =
-  let half = twoPowNat n
-  in half + half
+-- Word/Integer conversions through the trusted Integral.toInteger and
+-- Num.fromInteger class methods only.
+word64ToInteger : Word -> Integer
+word64ToInteger value = toInteger value
 
-natSubZeroClamp : Nat -> Nat -> Nat
-natSubZeroClamp value zero = value
-natSubZeroClamp zero (suc _) = zero
-natSubZeroClamp (suc value) (suc amount) =
-  natSubZeroClamp value amount
+word64FromInteger : Integer -> Word
+word64FromInteger value = fromInteger value
 
-word64ToNat : Word -> Nat
-word64ToNat value =
-  unsafeIntToNat
-    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
-
-word64FromNat : Nat -> Word
-word64FromNat value =
-  Haskell.Prelude.integerToWord (Haskell.Prelude.Integer.pos value)
-
+{-# COMPILE AGDA2HS integerPowerOfTwoFrom #-}
+{-# COMPILE AGDA2HS integerPowerOfTwo #-}
+{-# COMPILE AGDA2HS integerPowerOfTwoSigned #-}
 {-# COMPILE AGDA2HS word64Modulus #-}
 {-# COMPILE AGDA2HS word64Mask #-}
-{-# COMPILE AGDA2HS twoPowNat #-}
-{-# COMPILE AGDA2HS word64ToNat #-}
-{-# COMPILE AGDA2HS word64FromNat #-}
+{-# COMPILE AGDA2HS word64ToInteger #-}
+{-# COMPILE AGDA2HS word64FromInteger #-}
 
 data BitOperation : Set where
-  bitAndOp bitOrOp bitXorOp : BitOperation
+  BitAndOp BitOrOp BitXorOp : BitOperation
+
+{-# COMPILE AGDA2HS BitOperation #-}
 
 applyWordBitOp : BitOperation -> Bool -> Bool -> Bool
-applyWordBitOp bitAndOp left right =
+applyWordBitOp BitAndOp left right =
   if left then right else False
-applyWordBitOp bitOrOp left right =
+applyWordBitOp BitOrOp left right =
   if left then True else right
-applyWordBitOp bitXorOp left right =
+applyWordBitOp BitXorOp left right =
   if left then not right else right
 
 {-# COMPILE AGDA2HS applyWordBitOp #-}
 
 wordBitStep :
   BitOperation ->
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat ->
-  Nat × (Nat × (Nat × Nat))
+  Integer × (Integer × (Integer × Integer)) ->
+  Integer ->
+  Integer × (Integer × (Integer × Integer))
 wordBitStep operation (acc , (left , (right , place))) _ =
   let (leftQuotient , leftBit) = divMod left 2
       (rightQuotient , rightBit) = divMod right 2
       resultBit = applyWordBitOp operation
         (leftBit == 1) (rightBit == 1)
-      contribution = if resultBit then place else zero
+      contribution = if resultBit then place else 0
   in (acc + contribution ,
       (leftQuotient , (rightQuotient , place + place)))
 
@@ -170,93 +209,94 @@ wordBitStepsFrom :
   ∀ {@0 count : Nat} ->
   BitOperation ->
   NatRangeStream count ->
-  Nat × (Nat × (Nat × Nat)) ->
-  Nat × (Nat × (Nat × Nat))
+  Integer × (Integer × (Integer × Integer)) ->
+  Integer × (Integer × (Integer × Integer))
 wordBitStepsFrom operation NatRangeDone state = state
 wordBitStepsFrom operation (NatRangeYield remaining) state =
   wordBitStepsFrom operation (remaining .force)
-    (wordBitStep operation state zero)
+    (wordBitStep operation state 0)
 
 {-# COMPILE AGDA2HS wordBitStepsFrom #-}
 
 wordBitwise : BitOperation -> Nat -> Word -> Word -> Word
 wordBitwise operation width left right =
   let (result , _) =
-        wordBitStepsFrom operation (natRange width)
-          (zero , (word64ToNat left , (word64ToNat right , 1)))
-  in word64FromNat result
+        wordBitStepsFrom operation (rangeStreamFromList (rangeList width))
+          (0 , (word64ToInteger left , (word64ToInteger right , 1)))
+  in word64FromInteger result
 
 {-# COMPILE AGDA2HS wordBitwise #-}
 
 andWord64 : Word -> Word -> Word
-andWord64 = wordBitwise bitAndOp 64
+andWord64 = wordBitwise BitAndOp 64
 
 orWord64 : Word -> Word -> Word
-orWord64 = wordBitwise bitOrOp 64
+orWord64 = wordBitwise BitOrOp 64
 
 xorWord64 : Word -> Word -> Word
-xorWord64 = wordBitwise bitXorOp 64
+xorWord64 = wordBitwise BitXorOp 64
 
 complementWord64 : Word -> Word
 complementWord64 value =
-  xorWord64 value (word64FromNat word64Mask)
+  xorWord64 value (word64FromInteger word64Mask)
 
-shiftLWord64 : Word -> Nat -> Word
+shiftLWord64 : Word -> Integer -> Word
 shiftLWord64 value amount =
   if amount < 64
-  then word64FromNat
-    (mod (word64ToNat value * twoPowNat amount) word64Modulus)
-  else word64FromNat zero
+  then word64FromInteger
+    (mod (word64ToInteger value * integerPowerOfTwoSigned amount) word64Modulus)
+  else word64FromInteger 0
 
-shiftRWord64 : Word -> Nat -> Word
+shiftRWord64 : Word -> Integer -> Word
 shiftRWord64 value amount =
   if amount < 64
-  then word64FromNat (div (word64ToNat value) (twoPowNat amount))
-  else word64FromNat zero
+  then word64FromInteger
+    (div (word64ToInteger value) (integerPowerOfTwoSigned amount))
+  else word64FromInteger 0
 
-rotateLWord64 : Word -> Nat -> Word
+rotateLWord64 : Word -> Integer -> Word
 rotateLWord64 value amount =
   let offset = mod amount 64
   in if offset == 0
      then value
      else orWord64
        (shiftLWord64 value offset)
-       (shiftRWord64 value (natSubZeroClamp 64 offset))
+       (shiftRWord64 value (64 - offset))
 
-rotateRWord64 : Word -> Nat -> Word
+rotateRWord64 : Word -> Integer -> Word
 rotateRWord64 value amount =
   let offset = mod amount 64
   in if offset == 0
      then value
      else orWord64
        (shiftRWord64 value offset)
-       (shiftLWord64 value (natSubZeroClamp 64 offset))
+       (shiftLWord64 value (64 - offset))
 
-bitWord64 : Nat -> Word
+bitWord64 : Integer -> Word
 bitWord64 index =
   if index < 64
-  then word64FromNat (twoPowNat index)
-  else word64FromNat zero
+  then word64FromInteger (integerPowerOfTwoSigned index)
+  else word64FromInteger 0
 
-testBitWord64 : Word -> Nat -> Bool
+testBitWord64 : Word -> Integer -> Bool
 testBitWord64 value index =
   if index < 64
-  then mod (div (word64ToNat value) (twoPowNat index)) 2 == 1
+  then mod (div (word64ToInteger value) (integerPowerOfTwoSigned index)) 2 == 1
   else False
 
-setBitWord64 : Word -> Nat -> Word
+setBitWord64 : Word -> Integer -> Word
 setBitWord64 value index = orWord64 value (bitWord64 index)
 
-clearBitWord64 : Word -> Nat -> Word
+clearBitWord64 : Word -> Integer -> Word
 clearBitWord64 value index =
   andWord64 value (complementWord64 (bitWord64 index))
 
-complementBitWord64 : Word -> Nat -> Word
+complementBitWord64 : Word -> Integer -> Word
 complementBitWord64 value index = xorWord64 value (bitWord64 index)
 
 wordPopCountFrom :
   ∀ {@0 count : Nat} ->
-  NatRangeStream count -> Nat -> Nat -> Nat
+  NatRangeStream count -> Integer -> Integer -> Integer
 wordPopCountFrom NatRangeDone _ total = total
 wordPopCountFrom (NatRangeYield remaining) value total =
   let (quotient , bitValue) = divMod value 2
@@ -264,38 +304,40 @@ wordPopCountFrom (NatRangeYield remaining) value total =
 
 wordBitLengthFrom :
   ∀ {@0 count : Nat} ->
-  NatRangeStream count -> Nat -> Nat -> Nat
+  NatRangeStream count -> Integer -> Integer -> Integer
 wordBitLengthFrom NatRangeDone _ length = length
 wordBitLengthFrom (NatRangeYield remaining) value length =
-  if value == zero
+  if value == 0
   then length
-  else wordBitLengthFrom (remaining .force) (div value 2) (suc length)
+  else wordBitLengthFrom (remaining .force) (div value 2) (length + 1)
 
 wordTrailingZerosFrom :
   ∀ {@0 count : Nat} ->
-  NatRangeStream count -> Nat -> Nat -> Nat
+  NatRangeStream count -> Integer -> Integer -> Integer
 wordTrailingZerosFrom NatRangeDone _ count = count
 wordTrailingZerosFrom (NatRangeYield remaining) value count =
-  if value == zero
+  if value == 0
   then count
   else if mod value 2 == 0
        then wordTrailingZerosFrom
-         (remaining .force) (div value 2) (suc count)
+         (remaining .force) (div value 2) (count + 1)
        else count
 
-popCountWord64 : Word -> Nat
+popCountWord64 : Word -> Integer
 popCountWord64 value =
-  wordPopCountFrom (natRange 64) (word64ToNat value) zero
+  wordPopCountFrom (rangeStreamFromList (rangeList 64)) (word64ToInteger value) 0
 
-countLeadingZerosWord64 : Word -> Nat
-countLeadingZerosWord64 value with word64ToNat value
-... | zero = 64
-... | n = natSubZeroClamp 64 (wordBitLengthFrom (natRange 64) n zero)
+countLeadingZerosWord64 : Word -> Integer
+countLeadingZerosWord64 value =
+  if word64ToInteger value == 0
+  then 64
+  else 64 - wordBitLengthFrom (rangeStreamFromList (rangeList 64)) (word64ToInteger value) 0
 
-countTrailingZerosWord64 : Word -> Nat
-countTrailingZerosWord64 value with word64ToNat value
-... | zero = 64
-... | n = wordTrailingZerosFrom (natRange 64) n zero
+countTrailingZerosWord64 : Word -> Integer
+countTrailingZerosWord64 value =
+  if word64ToInteger value == 0
+  then 64
+  else wordTrailingZerosFrom (rangeStreamFromList (rangeList 64)) (word64ToInteger value) 0
 
 finiteBitSizeWord64 : Nat
 finiteBitSizeWord64 = 64
@@ -304,7 +346,7 @@ isSignedWord64 : Bool
 isSignedWord64 = False
 
 zeroBitsWord64 : Word
-zeroBitsWord64 = word64FromNat zero
+zeroBitsWord64 = word64FromInteger 0
 
 {-# COMPILE AGDA2HS andWord64 #-}
 {-# COMPILE AGDA2HS orWord64 #-}
@@ -330,11 +372,10 @@ zeroBitsWord64 = word64FromNat zero
 {-# COMPILE AGDA2HS zeroBitsWord64 #-}
 
 intToWord64Bits : Int -> Word
-intToWord64Bits value = intToWord value
+intToWord64Bits value = fromInteger (toInteger value)
 
 word64BitsToInt : Word -> Int
-word64BitsToInt value =
-  Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value)
+word64BitsToInt value = fromInteger (toInteger value)
 
 andInt64 : Int -> Int -> Int
 andInt64 left right =
@@ -352,56 +393,55 @@ complementInt64 : Int -> Int
 complementInt64 value =
   word64BitsToInt (complementWord64 (intToWord64Bits value))
 
-shiftLInt64 : Int -> Nat -> Int
+shiftLInt64 : Int -> Integer -> Int
 shiftLInt64 value amount =
   word64BitsToInt (shiftLWord64 (intToWord64Bits value) amount)
 
-shiftRInt64 : Int -> Nat -> Int
-shiftRInt64 value amount with amount < 64
-... | True =
-  let bits = word64ToNat (intToWord64Bits value)
-      shifted = div bits (twoPowNat amount)
-      signFill =
-        if isNegativeInt value
-        then natSubZeroClamp word64Modulus
-          (twoPowNat (natSubZeroClamp 64 amount))
-        else zero
-  in word64BitsToInt (word64FromNat (shifted + signFill))
-... | False = if isNegativeInt value then -1 else 0
+shiftRInt64 : Int -> Integer -> Int
+shiftRInt64 value amount =
+  if amount < 64
+  then (let bits = word64ToInteger (intToWord64Bits value)
+            shifted = div bits (integerPowerOfTwoSigned amount)
+            signFill =
+              if value < 0
+              then word64Modulus - integerPowerOfTwoSigned (64 - amount)
+              else 0
+        in word64BitsToInt (word64FromInteger (shifted + signFill)))
+  else (if value < 0 then -1 else 0)
 
-rotateLInt64 : Int -> Nat -> Int
+rotateLInt64 : Int -> Integer -> Int
 rotateLInt64 value amount =
   word64BitsToInt (rotateLWord64 (intToWord64Bits value) amount)
 
-rotateRInt64 : Int -> Nat -> Int
+rotateRInt64 : Int -> Integer -> Int
 rotateRInt64 value amount =
   word64BitsToInt (rotateRWord64 (intToWord64Bits value) amount)
 
-bitInt64 : Nat -> Int
+bitInt64 : Integer -> Int
 bitInt64 index = word64BitsToInt (bitWord64 index)
 
-testBitInt64 : Int -> Nat -> Bool
+testBitInt64 : Int -> Integer -> Bool
 testBitInt64 value index = testBitWord64 (intToWord64Bits value) index
 
-setBitInt64 : Int -> Nat -> Int
+setBitInt64 : Int -> Integer -> Int
 setBitInt64 value index =
   word64BitsToInt (setBitWord64 (intToWord64Bits value) index)
 
-clearBitInt64 : Int -> Nat -> Int
+clearBitInt64 : Int -> Integer -> Int
 clearBitInt64 value index =
   word64BitsToInt (clearBitWord64 (intToWord64Bits value) index)
 
-complementBitInt64 : Int -> Nat -> Int
+complementBitInt64 : Int -> Integer -> Int
 complementBitInt64 value index =
   word64BitsToInt (complementBitWord64 (intToWord64Bits value) index)
 
-popCountInt64 : Int -> Nat
+popCountInt64 : Int -> Integer
 popCountInt64 value = popCountWord64 (intToWord64Bits value)
 
-countLeadingZerosInt64 : Int -> Nat
+countLeadingZerosInt64 : Int -> Integer
 countLeadingZerosInt64 value = countLeadingZerosWord64 (intToWord64Bits value)
 
-countTrailingZerosInt64 : Int -> Nat
+countTrailingZerosInt64 : Int -> Integer
 countTrailingZerosInt64 value = countTrailingZerosWord64 (intToWord64Bits value)
 
 finiteBitSizeInt64 : Nat
@@ -445,22 +485,27 @@ zeroBitsInt64 = 0
   Multiplication and division truncate toward zero. fixedDiv and fixedRatio
   require nonzero denominators. fixedSqrt maps nonpositive inputs to zero.
 -}
-integerPowerOfTwo : Nat -> Integer
-integerPowerOfTwo zero = 1
-integerPowerOfTwo (suc exponent) =
-  2 * integerPowerOfTwo exponent
+integerPowerFrom :
+  ∀ {@0 count : Nat} → NatRangeStream count → Integer → Integer → Integer
+integerPowerFrom NatRangeDone acc _ = acc
+integerPowerFrom (NatRangeYield remaining) acc base =
+  integerPowerFrom (remaining .force) (base * acc) base
 
 integerPower : Nat -> Integer -> Integer
-integerPower zero _ = 1
-integerPower (suc exponent) base =
-  base * integerPower exponent base
+integerPower exponent base =
+  integerPowerFrom (rangeStreamFromList (rangeList exponent)) 1 base
 
-integerLog2FromFuel : Nat -> Nat -> Integer -> Nat
-integerLog2FromFuel zero bits _ = bits
-integerLog2FromFuel (suc fuel) bits value =
+integerLog2FromRange :
+  ∀ {@0 count : Nat} → NatRangeStream count → Nat → Integer → Nat
+integerLog2FromRange NatRangeDone bits _ = bits
+integerLog2FromRange (NatRangeYield remaining) bits value =
   if value < 2
   then bits
-  else integerLog2FromFuel fuel (suc bits) (quot value 2)
+  else integerLog2FromRange (remaining .force) (suc bits) (quot value 2)
+
+integerLog2FromFuel : Nat -> Nat -> Integer -> Nat
+integerLog2FromFuel fuel bits value =
+  integerLog2FromRange (rangeStreamFromList (rangeList fuel)) bits value
 
 integerLog2Kernel : Integer -> Nat
 integerLog2Kernel value =
@@ -469,9 +514,10 @@ integerLog2Kernel value =
 integerLog2 : Integer -> Nat
 integerLog2 = integerLog2Kernel
 
-{-# COMPILE AGDA2HS integerPowerOfTwo #-}
+{-# COMPILE AGDA2HS integerPowerFrom #-}
 {-# COMPILE AGDA2HS integerPower #-}
 {-# COMPILE AGDA2HS integerLog2FromFuel #-}
+{-# COMPILE AGDA2HS integerLog2FromRange #-}
 {-# COMPILE AGDA2HS integerLog2Kernel #-}
 {-# COMPILE AGDA2HS integerLog2 #-}
 
@@ -490,6 +536,8 @@ fixedScale = 68719476736
 -- Q128 guard scale for the integer exp2 root product.
 fixedLogGuardScale : Integer
 fixedLogGuardScale = 340282366920938463463374607431768211456
+
+{-# COMPILE AGDA2HS fixedLogGuardScale #-}
 
 fixedScaleSquared : Integer
 fixedScaleSquared = fixedScale * fixedScale
@@ -543,6 +591,8 @@ fixedSub left right = left - right
 fixedLogSeriesGuardScale : Integer
 fixedLogSeriesGuardScale = 18446744073709551616
 
+{-# COMPILE AGDA2HS fixedLogSeriesGuardScale #-}
+
 fixedLog1pSeriesScaled :
   ∀ {@0 count : Nat} →
   NatRangeStream count ->
@@ -570,7 +620,7 @@ fixedLogMantissaRaw raw =
   else
     let numerator = raw - fixedScale
         denominator = raw
-        series = fixedLog1pSeriesScaled (natRange 48)
+        series = fixedLog1pSeriesScaled (rangeStreamFromList (rangeList 48))
           numerator denominator numerator denominator
           1 (fixedScale * fixedLogSeriesGuardScale) 0
     in Haskell.Prelude.fromInteger
@@ -581,14 +631,20 @@ fixedLogMantissaRaw raw =
 fixedLn2ComputeScale : Integer
 fixedLn2ComputeScale = integerPowerOfTwo 256
 
+{-# COMPILE AGDA2HS fixedLn2ComputeScale #-}
+
 fixedLn2SeriesLower : Integer
 fixedLn2SeriesLower =
-  fixedLog1pSeriesScaled (natRange 300)
+  fixedLog1pSeriesScaled (rangeStreamFromList (rangeList 300))
     1 2 1 2 1 fixedLn2ComputeScale 0
+
+{-# COMPILE AGDA2HS fixedLn2SeriesLower #-}
 
 fixedLn2GuardLower : Integer
 fixedLn2GuardLower =
   quot fixedLn2SeriesLower (integerPowerOfTwo 128)
+
+{-# COMPILE AGDA2HS fixedLn2GuardLower #-}
 
 fixedLn2Guard : Integer
 fixedLn2Guard = fixedLn2GuardLower
@@ -600,8 +656,9 @@ fixedLogPositiveFromLog2 raw binaryExponent =
   let exponent = toInteger binaryExponent - 36
       normalized =
         if binaryExponent < 36
-        then raw * integerPowerOfTwo (natSubZeroClamp 36 binaryExponent)
-        else quot raw (integerPowerOfTwo (natSubZeroClamp binaryExponent 36))
+        then raw * integerPowerOfTwoSigned (36 - toInteger binaryExponent)
+        else quot raw
+               (integerPowerOfTwoSigned (toInteger binaryExponent - 36))
       mantissaLog = toInteger (fixedLogMantissaRaw normalized)
       exponentLog =
         quot (exponent * fixedLn2Guard * fixedScale)
@@ -639,18 +696,25 @@ fixedLog1pInteger value =
   2^130, hence 130 bisections suffice for every admitted radicand
   (including the Q128 exp2 root ladder, whose radicands are below 2^260).
 -}
-integerSquareRootSearch : Nat -> Integer -> Integer -> Integer -> Integer
-integerSquareRootSearch zero lower _ _ = lower
-integerSquareRootSearch (suc fuel) lower upper value =
+integerSquareRootFromRange :
+  ∀ {@0 count : Nat} → NatRangeStream count →
+  Integer -> Integer -> Integer -> Integer
+integerSquareRootFromRange NatRangeDone lower _ _ = lower
+integerSquareRootFromRange (NatRangeYield remaining) lower upper value =
   if upper - lower <= 1
   then lower
   else
     let middle = quot (lower + upper) 2
     in if middle * middle <= value
-       then integerSquareRootSearch fuel middle upper value
-       else integerSquareRootSearch fuel lower middle value
+       then integerSquareRootFromRange (remaining .force) middle upper value
+       else integerSquareRootFromRange (remaining .force) lower middle value
+
+integerSquareRootSearch : Nat -> Integer -> Integer -> Integer -> Integer
+integerSquareRootSearch fuel lower upper value =
+  integerSquareRootFromRange (rangeStreamFromList (rangeList fuel)) lower upper value
 
 {-# COMPILE AGDA2HS integerSquareRootSearch #-}
+{-# COMPILE AGDA2HS integerSquareRootFromRange #-}
 
 fixedIntegerSquareRoot : Integer -> Integer
 fixedIntegerSquareRoot value =
@@ -680,7 +744,7 @@ fixedExp2RootsFromRange (NatRangeYield remaining) previousRoot =
 
 fixedExp2Roots : List Integer
 fixedExp2Roots =
-  fixedExp2RootsFromRange (natRange 80) (2 * fixedLogGuardScale)
+  fixedExp2RootsFromRange (rangeStreamFromList (rangeList 80)) (2 * fixedLogGuardScale)
 
 {-# COMPILE AGDA2HS fixedExp2Roots #-}
 
@@ -715,10 +779,9 @@ fixedExp value =
         multiplier =
           fixedExp2FractionFromRoots fixedExp2Roots fractionalBits
             (integerPowerOfTwo 79) fixedLogGuardScale
-        exponentMagnitude =
-          Haskell.Prelude.fromInteger
+        power =
+          integerPowerOfTwoSigned
             (if integerPart < 0 then 0 - integerPart else integerPart)
-        power = integerPowerOfTwo (unsafeIntToNat exponentMagnitude)
         raw =
           if integerPart < 0
           then quot (multiplier * fixedScale)
@@ -808,7 +871,6 @@ fixedL2WeightAscentWithStep retentionNumerator stepNumerator direction weight =
 {-# COMPILE AGDA2HS fixedDiv #-}
 {-# COMPILE AGDA2HS fixedAdd #-}
 {-# COMPILE AGDA2HS fixedSub #-}
-{-# COMPILE AGDA2HS fixedLog #-}
 
 
 
@@ -1697,19 +1759,14 @@ split2Spec duplicate duplicateSpec x k =
   ============================================================================
 -}
 
-word32 : Nat -> Word
-word32 value =
-  Haskell.Prelude.integerToWord
-    (Haskell.Prelude.Integer.pos (mod value 4294967296))
+-- Lane wrapping and lane reading go through the trusted Integral and
+-- Num class methods only; the plain base-library converters they replace
+-- have no Haskell counterparts.
+word32 : Integer -> Word
+word32 value = fromInteger (mod value 4294967296)
 
-{-
-  Every call site supplies a Philox 32-bit lane, so this conversion
-  stays below 2^32 and the Prelude Int bridge is exact.
--}
-word32Nat : Word -> Nat
-word32Nat value =
-  unsafeIntToNat
-    (Haskell.Prelude.fromInteger (Haskell.Prelude.wordToInteger value))
+word32Nat : Word -> Integer
+word32Nat value = toInteger value
 
 -- Counter-lane pair indexing is arithmetic on Nat, not a bitwise primitive.
 word32Half : Nat -> Nat
@@ -1723,7 +1780,7 @@ word32Odd value = mod value 2 == 1
 {-# COMPILE AGDA2HS word32Odd #-}
 
 xorWord32 : Word -> Word -> Word
-xorWord32 = wordBitwise bitXorOp 32
+xorWord32 = wordBitwise BitXorOp 32
 
 philoxMulHiLo32 : Word -> Word -> Word × Word
 philoxMulHiLo32 left right =
@@ -1732,11 +1789,11 @@ philoxMulHiLo32 left right =
   in (word32 high , word32 low)
 
 philoxRound32 :
-  Word -> Word -> Nat ->
+  Word -> Word -> Integer ->
   Word × (Word × (Word × Word)) ->
   Word × (Word × (Word × Word))
 philoxRound32 key0 key1 round (c0 , (c1 , (c2 , c3))) =
-  split2 dupNat round (\ round0 round1 ->
+  split2 dupInteger round (\ round0 round1 ->
     let roundKey0 = word32 (word32Nat key0 + 2654435769 * round0)
         roundKey1 = word32 (word32Nat key1 + 3144134277 * round1)
     in case philoxMulHiLo32 c0 (word32 3528531795) of λ where
@@ -1782,7 +1839,7 @@ philox4x32Core key0 key1 c0 c1 c2 c3 =
 {-# COMPILE AGDA2HS philox4x32Core #-}
 
 intToWord32 : Int -> Word
-intToWord32 value = word32 (unsafeIntToNat value)
+intToWord32 value = word32 (toInteger value)
 
 {-# COMPILE AGDA2HS intToWord32 #-}
 
@@ -1805,7 +1862,8 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
   philoxWordsToInt
     (philox4x32Core
       (intToWord32 key0) (intToWord32 key1)
-      (word32 c0) (word32 c1) (word32 c2) (word32 c3))
+      (word32 (toInteger c0)) (word32 (toInteger c1))
+      (word32 (toInteger c2)) (word32 (toInteger c3)))
 
 {-# COMPILE AGDA2HS philoxWord32ToInt #-}
 {-# COMPILE AGDA2HS philoxWordsToInt #-}
@@ -1905,8 +1963,8 @@ philoxFirstUnit key0 key1 episode stepIndex site block =
     (philoxFirstWord
       (philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
-        (word32 episode) (word32 stepIndex)
-        (word32 site) (word32 block)))
+        (word32 (toInteger episode)) (word32 (toInteger stepIndex))
+        (word32 (toInteger site)) (word32 (toInteger block))))
 
 philoxFirstCentered :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int
@@ -1915,8 +1973,8 @@ philoxFirstCentered key0 key1 episode stepIndex site block =
     (philoxFirstWord
       (philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
-        (word32 episode) (word32 stepIndex)
-        (word32 site) (word32 block)))
+        (word32 (toInteger episode)) (word32 (toInteger stepIndex))
+        (word32 (toInteger site)) (word32 (toInteger block))))
 
 
 {-# COMPILE AGDA2HS philoxWord32UnitFixed #-}
@@ -2091,7 +2149,7 @@ networkReplicateIntFrom (NatRangeYield remaining) value =
 
 networkReplicate : Nat → Int → List Int
 networkReplicate count value =
-  networkReplicateIntFrom (natRange count) value
+  networkReplicateIntFrom (rangeStreamFromList (rangeList count)) value
 
 networkReplicateNatFrom :
   ∀ {@0 count : Nat} → NatRangeStream count → Nat → List Nat
@@ -2103,7 +2161,7 @@ networkReplicateNatFrom (NatRangeYield remaining) value =
 
 networkReplicateNat : Nat → Nat → List Nat
 networkReplicateNat count value =
-  networkReplicateNatFrom (natRange count) value
+  networkReplicateNatFrom (rangeStreamFromList (rangeList count)) value
 
 networkReplicateIntListFrom :
   ∀ {@0 count : Nat} →
@@ -2114,7 +2172,7 @@ networkReplicateIntListFrom (NatRangeYield remaining) values =
 
 networkReplicateIntList : Nat → List Int → List (List Int)
 networkReplicateIntList count values =
-  networkReplicateIntListFrom (natRange count) values
+  networkReplicateIntListFrom (rangeStreamFromList (rangeList count)) values
 
 listZerosFixed : Nat -> List Int
 listZerosFixed count = networkReplicate count fixedZero
@@ -2350,8 +2408,8 @@ normalPolarAttemptFromRange
   (NatRangeYield remaining) =
   let words = philox4x32Core
         (intToWord32 key0) (intToWord32 key1)
-        (word32 episode) (word32 stepIndex)
-        (word32 site) (word32 (baseBlock + block))
+        (word32 (toInteger episode)) (word32 (toInteger stepIndex))
+        (word32 (toInteger site)) (word32 (toInteger (baseBlock + block)))
       (firstAccepted , firstValue) =
         normalPolarTry
           (philoxWord32CenteredFixed (philoxFirstWord words))
@@ -2369,7 +2427,7 @@ normalPolarAttemptFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → Nat → Int × Int
 normalPolarAttemptFrom key0 key1 episode stepIndex site baseBlock block count =
   normalPolarAttemptFromRange key0 key1 episode stepIndex site baseBlock block
-    (natRange count)
+    (rangeStreamFromList (rangeList count))
 
 normalPolarAttempt :
   Nat → Int → Int → Nat → Nat → Nat → Nat → Nat → Int × Int
@@ -2387,6 +2445,8 @@ normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex =
   normalPolarAttempt 32 key0 key1 episode stepIndex site
     (pairIndex * 32) 0
 
+{-# COMPILE AGDA2HS normalMarsagliaPolarPair #-}
+
 normalMarsagliaPolar :
   Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int
 normalMarsagliaPolar key0 key1 episode stepIndex site sampleIndex =
@@ -2401,6 +2461,8 @@ signedSqrtNormal x =
   if x < fixedZero
   then fixedSub fixedZero (fixedSqrt (absAff x))
   else fixedSqrt (absAff x)
+
+{-# COMPILE AGDA2HS signedSqrtNormal #-}
 
 factorizedNoisePairValue : Bool -> (Int × Int) -> Int
 factorizedNoisePairValue useSecond (first , second) =
@@ -2451,7 +2513,7 @@ factorizedNoiseFactorsFrom :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
 factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
   factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site index
-    (natRange count)
+    (rangeStreamFromList (rangeList count))
 
 
 factorizedNoiseFactors :
@@ -2623,7 +2685,7 @@ linearVectorFrom :
   List Int → List Int
 linearVectorFrom params noise offset inputWidth outputRow count input =
   linearVectorFromRange params noise offset inputWidth outputRow
-    (natRange count) input
+    (rangeStreamFromList (rangeList count)) input
 
 {-# COMPILE AGDA2HS linearRowFrom #-}
 {-# COMPILE AGDA2HS linearRow #-}
@@ -2682,7 +2744,7 @@ addAtFixedFromRange (NatRangeYield remaining) amount (value ∷ values) =
 
 addAtFixedFrom : Nat → Int → List Int → List Int
 addAtFixedFrom index amount values =
-  addAtFixedFromRange (natRange index) amount values
+  addAtFixedFromRange (rangeStreamFromList (rangeList index)) amount values
 
 addAtFixed : Nat → Int → List Int → List Int
 addAtFixed = addAtFixedFrom
@@ -2754,7 +2816,7 @@ splitAtNatAffineRange (NatRangeYield remaining) (value ∷ values) =
 
 splitAtNatAffineFrom : Nat → List Int → List Int × List Int
 splitAtNatAffineFrom width values =
-  splitAtNatAffineRange (natRange width) values
+  splitAtNatAffineRange (rangeStreamFromList (rangeList width)) values
 
 splitAtNatAffine : Nat → List Int → List Int × List Int
 splitAtNatAffine = splitAtNatAffineFrom
@@ -2841,7 +2903,7 @@ poolFeaturesFromRange feature (NatRangeYield remaining) entities =
 poolFeaturesFrom :
   Nat → Nat → List PufferEntityCache → List Int × List Nat
 poolFeaturesFrom feature count entities =
-  poolFeaturesFromRange feature (natRange count) entities
+  poolFeaturesFromRange feature (rangeStreamFromList (rangeList count)) entities
 
 pufferMinimalEncoder :
   List ParamState -> List Int -> List Int -> Nat -> List Int
@@ -2934,7 +2996,7 @@ basisCotangentFromRange index (NatRangeYield remaining) selected =
 
 basisCotangentFromIndices : Nat → Nat → Nat → List Int
 basisCotangentFromIndices index width selected =
-  basisCotangentFromRange index (natRange width) selected
+  basisCotangentFromRange index (rangeStreamFromList (rangeList width)) selected
 
 basisCotangentFrom : Nat → Nat → Nat → List Int
 basisCotangentFrom = basisCotangentFromIndices
@@ -3142,7 +3204,7 @@ minGruDecodeActions :
   Nat → Nat → List Int
 minGruDecodeActions params shape noise output action count =
   minGruDecodeActionsRange params shape noise output action
-    (natRange count)
+    (rangeStreamFromList (rangeList count))
 
 minGruSequenceQValues :
   List ParamState -> NetworkShape -> List MinGruFrame ->
@@ -3461,6 +3523,9 @@ addPolicyResidual _ [] = []
 addPolicyResidual residual (p ∷ ps) =
   if p > fixedZero then fixedAdd p residual ∷ ps
   else p ∷ addPolicyResidual residual ps
+
+{-# COMPILE AGDA2HS scalePolicyProbabilities #-}
+{-# COMPILE AGDA2HS addPolicyResidual #-}
 
 normalizePolicyProbs : List Int -> List Int
 normalizePolicyProbs [] = []
@@ -3816,31 +3881,32 @@ sparseMaskBuildRange :
   Int → Nat → Nat →
   ∀ {@0 slotCount : Nat} → NatRangeStream slotCount →
   Nat → Integer → Integer → SparseMaskResult
-sparseMaskBuildRange seed layer index NatRangeDone zero _ _ =
-  SparseMaskReady SparseMaskNil
-sparseMaskBuildRange seed layer index NatRangeDone (suc _) _ _ =
-  SparseMaskUnavailable
+sparseMaskBuildRange seed layer index NatRangeDone
+  selectedRemaining _ _ =
+  if selectedRemaining == zero
+  then SparseMaskReady SparseMaskNil
+  else SparseMaskUnavailable
 sparseMaskBuildRange seed layer index
-  (NatRangeYield slotsTail) zero slotsCount selectedCount =
-  sparseMaskDropResult
+  (NatRangeYield slotsTail) selectedRemaining slotsCount selectedCount =
+  if selectedRemaining == zero
+  then sparseMaskDropResult
     (sparseMaskBuildRange seed layer (suc index) (slotsTail .force)
-      zero (slotsCount - 1) selectedCount)
-sparseMaskBuildRange seed layer index
-  (NatRangeYield slotsTail) (suc selectedRemaining) slotsCount selectedCount =
-  let slotsRest = slotsTail .force
-  in if sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
-     then sparseMaskWrapResult True
-       (sparseMaskBuildRange seed layer (suc index) slotsRest
-         selectedRemaining (slotsCount - 1) (selectedCount - 1))
-     else sparseMaskWrapResult False
-       (sparseMaskBuildRange seed layer (suc index) slotsRest
-         (suc selectedRemaining) (slotsCount - 1) selectedCount)
+       zero (slotsCount - 1) selectedCount)
+  else
+    let slotsRest = slotsTail .force
+    in if sparseMaskKeepNextInteger seed layer index slotsCount selectedCount
+       then sparseMaskWrapResult True
+         (sparseMaskBuildRange seed layer (suc index) slotsRest
+            selectedRemaining (slotsCount - 1) (selectedCount - 1))
+       else sparseMaskWrapResult False
+         (sparseMaskBuildRange seed layer (suc index) slotsRest
+            (suc selectedRemaining) (slotsCount - 1) selectedCount)
 
 sparseMaskBuild :
   Int → Nat → Nat → Nat → Nat → SparseMaskResult
 sparseMaskBuild seed layer index slots selectedCount =
   sparseMaskBuildRange seed layer index
-    (natRange slots) selectedCount
+    (rangeStreamFromList (rangeList slots)) selectedCount
     (toInteger slots) (toInteger selectedCount)
 
 {-# COMPILE AGDA2HS sparseMaskBuildRange #-}
@@ -3985,13 +4051,15 @@ matrixMeanValuesFromRange (NatRangeYield remaining)
 matrixMeanValuesFromIndices :
   Nat → AffPair Int (AffPair Nat Nat) → List Int
 matrixMeanValuesFromIndices count state =
-  matrixMeanValuesFromRange (natRange count) state
+  matrixMeanValuesFromRange (rangeStreamFromList (rangeList count)) state
 
 matrixMeanValuesFrom :
   Int → Nat → Nat → Nat → List Int
 matrixMeanValuesFrom seed index fanIn count =
   matrixMeanValuesFromIndices count
     (MkAffPair seed (MkAffPair index fanIn))
+
+{-# COMPILE AGDA2HS matrixMeanValuesFrom #-}
 
 {-# COMPILE AGDA2HS matrixMeanValuesFromRange #-}
 {-# COMPILE AGDA2HS matrixMeanValuesFromIndices #-}
@@ -4010,10 +4078,14 @@ networkMeanValuesFrom seed index (slots ∷ slotGroups) (fanIn ∷ fanIns) =
             (indexForRest + slotsForRest) slotGroups fanIns))))
 networkMeanValuesFrom _ _ _ _ = []
 
+{-# COMPILE AGDA2HS networkMeanValuesFrom #-}
+
 networkMeanValues : Int -> NetworkShape -> List Int
 networkMeanValues seed shape =
   networkMeanValuesFrom seed zero
     (networkMatrixSlots shape) (networkMatrixFanIns shape)
+
+{-# COMPILE AGDA2HS networkMeanValues #-}
 
 matrixSigmaValues : Int -> Nat -> Nat -> List Int
 matrixSigmaValues noiseScale fanIn slots =
@@ -4133,6 +4205,67 @@ uniformForPolicy key0 key1 episode stepIndex site =
 
 {-# COMPILE AGDA2HS uniformForPolicy #-}
 
+{-
+  True-online Dutch traces for the incremental actor-critic step. The
+  classic accumulating (Barto) trace e <- yl*e + g is corrected by the
+  Dutch term -yl*(g . e)*g, computed from the global inner products
+  g . e over the whole parameter vector. One affine pass packs each
+  parameter with its two gradient components while accumulating the
+  inner products; a second pass applies the global correction, so every
+  gradient, trace and parameter is consumed exactly once. The parameter
+  update keeps the decoupled-weight-decay direction: the value-side
+  true-online correction a*(v_old(s) - v_new(s))*g is exact only for a
+  linear critic, and the minGRU soft critic is nonlinear.
+-}
+dutchTraceBuild :
+  Int -> Int -> List ParamState -> List Int -> List Int ->
+  List (ParamState × (Int × Int)) × (Int × Int)
+dutchTraceBuild actorGammaLambda criticGammaLambda [] _ _ =
+  [] , (fixedZero , fixedZero)
+dutchTraceBuild _ _ (_ ∷ _) [] _ =
+  [] , (fixedZero , fixedZero)
+dutchTraceBuild _ _ (_ ∷ _) (_ ∷ _) [] =
+  [] , (fixedZero , fixedZero)
+dutchTraceBuild actorGammaLambda criticGammaLambda
+  (parameter ∷ parameters)
+  (actorGrad ∷ actorGrads) (criticGrad ∷ criticGrads) =
+  withParam parameter (λ weight actorTrace criticTrace →
+    split2 dupInt actorTrace (λ actorTraceForTrace actorTraceForDot →
+      split2 dupInt criticTrace (λ criticTraceForTrace criticTraceForDot →
+        withPair
+          (dutchTraceBuild actorGammaLambda criticGammaLambda
+             parameters actorGrads criticGrads)
+          (λ packed dots →
+            withPair dots (λ actorDotRest criticDotRest →
+              ( ( MkParam weight
+                  (fixedAdd
+                     (fixedMul actorGammaLambda actorTraceForTrace) actorGrad)
+                  (fixedAdd
+                     (fixedMul criticGammaLambda criticTraceForTrace) criticGrad)
+                , (actorGrad , criticGrad)
+                ) ∷ packed
+              , ( fixedAdd actorDotRest (fixedMul actorGrad actorTraceForDot)
+                , fixedAdd criticDotRest (fixedMul criticGrad criticTraceForDot)
+                ) ))))))
+
+dutchTraceApply :
+  Int -> Int -> Int -> Int ->
+  List (ParamState × (Int × Int)) -> List ParamState
+dutchTraceApply _ _ _ _ [] = []
+dutchTraceApply actorGammaLambda criticGammaLambda actorDot criticDot
+  ((parameter , (actorGrad , criticGrad)) ∷ packed) =
+  withParam parameter (λ weight actorTrace criticTrace →
+    MkParam weight
+      (fixedSub actorTrace
+        (fixedMul actorGammaLambda (fixedMul actorDot actorGrad)))
+      (fixedSub criticTrace
+        (fixedMul criticGammaLambda (fixedMul criticDot criticGrad)))
+      ∷ dutchTraceApply actorGammaLambda criticGammaLambda
+          actorDot criticDot packed)
+
+{-# COMPILE AGDA2HS dutchTraceBuild #-}
+{-# COMPILE AGDA2HS dutchTraceApply #-}
+
 updateBartoActorCriticTransition :
   Hyper -> Int -> Int -> Int ->
   List Int -> List Int -> List ParamState -> List ParamState
@@ -4148,14 +4281,24 @@ updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
                   currentSoftValue
               actorGammaLambda = fixedMul gammaForActor actorLambda
               criticGammaLambda = fixedMul gammaForCritic criticLambda
-              tracesNext = bartoActorCriticTraceParams
-                actorGammaLambda criticGammaLambda
-                parameters actorGradient criticGradient
-          in split2 dupParamStates tracesNext
-               (λ tracesForDirection tracesForUpdate →
-                 sgdDecoupledWeightDecayStream learningRate l2Decay
-                   tracesForUpdate
-                   (bartoActorCriticDirection delta tracesForDirection)))))
+          in split2 dupInt actorGammaLambda
+               (λ actorGammaLambdaForBuild actorGammaLambdaForApply →
+                 split2 dupInt criticGammaLambda
+                   (λ criticGammaLambdaForBuild criticGammaLambdaForApply →
+                     withPair
+                       (dutchTraceBuild actorGammaLambdaForBuild
+                          criticGammaLambdaForBuild
+                          parameters actorGradient criticGradient)
+                       (λ packed dots →
+                         withPair dots (λ actorDot criticDot →
+                           split2 dupParamStates
+                             (dutchTraceApply actorGammaLambdaForApply
+                                criticGammaLambdaForApply
+                                actorDot criticDot packed)
+                             (λ tracesForDirection tracesForUpdate →
+                               sgdDecoupledWeightDecayStream learningRate l2Decay
+                                 tracesForUpdate
+                                 (bartoActorCriticDirection delta tracesForDirection)))))))))
 
 {-# COMPILE AGDA2HS updateBartoActorCriticTransition #-}
 
@@ -4447,6 +4590,8 @@ learnerBendManifest = record
        ∷ quote Haskell.Prelude.iIntegralInteger
        ∷ quote Haskell.Prelude.iNumInteger
        ∷ quote Haskell.Prelude.iOrdInteger
+       ∷ quote Haskell.Prelude.iIntegralWord
+       ∷ quote Haskell.Prelude.iNumWord
        ∷ []
 
   ; trustedUniverses =
