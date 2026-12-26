@@ -4073,17 +4073,18 @@ finishSparseInit _ _ _ total retained SparseNetworkMaskUnavailable =
 finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
-  then if sparseNetworkRetainedCount mask == retained
-       then
-         let meanMask = sparseNetworkParameterBits mask
-             perturbableMask =
-               intersectMaskBits meanMask
-                 (networkParameterPerturbationMask shape)
-             means = applySparseMask meanMask (networkMeanValues seed shape)
-             params = initialParamStates perturbableMask means
-         in SparseInitReady
-              (MkModel shape params [] False 0)
-       else SparseInitMaskUnavailable total retained
+  then
+    (if sparseNetworkRetainedCount mask == retained
+     then
+       (let meanMask = sparseNetworkParameterBits mask
+            perturbableMask =
+              intersectMaskBits meanMask
+                (networkParameterPerturbationMask shape)
+            means = applySparseMask meanMask (networkMeanValues seed shape)
+            params = initialParamStates perturbableMask means
+        in SparseInitReady
+             (MkModel shape params [] False 0))
+     else SparseInitMaskUnavailable total retained)
   else SparseInitMaskUnavailable total retained
 
 {-# COMPILE AGDA2HS finishSparseInit #-}
