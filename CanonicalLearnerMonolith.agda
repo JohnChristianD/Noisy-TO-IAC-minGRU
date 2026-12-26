@@ -2025,8 +2025,8 @@ withParam (MkParam w actorTrace criticTrace perturbable) k =
 
 paramAt : Nat -> List ParamState -> ParamState
 paramAt _ [] = MkParam fixedZero fixedZero fixedZero False
-paramAt zero (parameter ∷ _) = parameter
-paramAt (suc index) (_ ∷ parameters) = paramAt index parameters
+paramAt index (parameter ∷ parameters) =
+  if index == 0 then parameter else paramAt (index - 1) parameters
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
