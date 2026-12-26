@@ -43,6 +43,7 @@ infixr 4 _×_
 infixr 4 _,_
 
 record _×_ (A B : Set) : Set where
+  pattern
   constructor _,_
   field
     fst : A
@@ -149,28 +150,6 @@ data ConatStream (A : Set) : Set where
 observeStream : {A : Set} → ConatStream A → Maybe (A × ConatStream A)
 observeStream emptyConatStream = nothing
 observeStream (consConatStream value rest) = just (value , ♭ rest)
-
-iterateConat : {A : Set} → (A → A) → Conat → A → ConatStream A
-iterateConat step horizon state with observeConat horizon
-... | nothing = emptyConatStream
-... | just remaining =
-      consConatStream state (♯ (iterateConat step remaining (step state)))
-
-mapConatStream : {A B : Set} → (A → B) → ConatStream A → ConatStream B
-mapConatStream f emptyConatStream = emptyConatStream
-mapConatStream f (consConatStream value rest) =
-  consConatStream (f value) (♯ (mapConatStream f (♭ rest)))
-
-{-
-  The bound, rather than the stream, controls recursion.  This evaluator is
-  total even for an infinite stream and is the executable observation API.
--}
-foldConatPrefix : {A R : Set} → (A → R → R) → R → Nat → ConatStream A → R
-foldConatPrefix step initial zero stream = initial
-foldConatPrefix step initial (suc n) stream with observeStream stream
-... | nothing = initial
-... | just (value , rest) =
-      step value (foldConatPrefix step initial n rest)
 
 {-
   ----------------------------------------------------------------------
