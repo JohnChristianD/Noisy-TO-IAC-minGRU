@@ -3,7 +3,6 @@
 --no-projection-like
 --prop
 --sized-types
---no-eta-equality
 --type-in-type
 #-}
 
