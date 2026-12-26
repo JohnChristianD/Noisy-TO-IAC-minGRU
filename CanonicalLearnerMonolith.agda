@@ -2224,7 +2224,8 @@ networkMatrixSlots shape =
   SparseInit keeps one retained connection in each logical block:
   encoder matrices, actor output rows, critic action-value rows, and each candidate,
   update-gate and highway block. Splitting the decoder mask ensures a sparse
-  actor mask cannot accidentally remove all critic-only noise parameters.
+  actor and critic output rows keep independent sparse masks; parameter
+  exploration later selects encoder, actor and recurrent blocks only.
 -}
 networkMaskSlots : NetworkShape -> List Nat
 networkMaskSlots shape =
@@ -2571,6 +2572,8 @@ episodePerturbationForHistory _ _ _ _ _ history =
   lastMinGruFramePerturbation history
 
 {-# COMPILE AGDA2HS episodePerturbationForHistory #-}
+
+
 
 {-# COMPILE AGDA2HS normalPairBoth #-}
 {-# COMPILE AGDA2HS normalValuesFromRange #-}
