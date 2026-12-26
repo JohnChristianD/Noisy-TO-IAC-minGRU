@@ -2469,19 +2469,6 @@ normalPairValue useSecond (first , second) =
 normalPairBoth : (Int × Int) -> List Int
 normalPairBoth (first , second) = first ∷ second ∷ []
 
-normalValuesFromRangeEven :
-  Int → Int → Nat → Nat → Nat → Nat →
-  ∀ {@0 count : Nat} → NatRangeStream count → List Int
-normalValuesFromRangeEven
-  key0 key1 episode stepIndex site index NatRangeDone = []
-normalValuesFromRangeEven
-  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  normalPairValue False
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷
-  normalValuesFromRange key0 key1 episode stepIndex site
-    (suc index) (remaining .force)
-
 normalValuesFromRange :
   Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
@@ -2489,16 +2476,11 @@ normalValuesFromRange
   key0 key1 episode stepIndex site index NatRangeDone = []
 normalValuesFromRange
   key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  if word32Odd index
-  then
-    normalPairValue True
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷
-    normalValuesFromRange key0 key1 episode stepIndex site
-      (suc index) (remaining .force)
-  else
-    normalValuesFromRangeEven key0 key1 episode stepIndex site
-      index (remaining .force)
+  normalPairValue (word32Odd index)
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷
+  normalValuesFromRange key0 key1 episode stepIndex site
+    (suc index) (remaining .force)
 
 normalValues :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
@@ -2573,7 +2555,6 @@ episodePerturbationForHistory _ _ _ _ _ history =
 
 {-# COMPILE AGDA2HS normalPairBoth #-}
 {-# COMPILE AGDA2HS normalValuesFromRange #-}
-{-# COMPILE AGDA2HS normalValuesFromRangeEven #-}
 {-# COMPILE AGDA2HS normalValues #-}
 
 
