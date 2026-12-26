@@ -3,6 +3,7 @@
 --no-projection-like
 --prop
 --sized-types
+--no-eta-equality
 --type-in-type
 #-}
 
@@ -519,15 +520,6 @@ integerLog2 = integerLog2Kernel
 {-# COMPILE AGDA2HS integerLog2FromRange #-}
 {-# COMPILE AGDA2HS integerLog2Kernel #-}
 {-# COMPILE AGDA2HS integerLog2 #-}
-
-intLog2 : Int -> Int
-intLog2 value =
-  if value <= 0
-  then 0
-  else Haskell.Prelude.fromInteger
-    (toInteger (integerLog2 (toInteger value)))
-
-{-# COMPILE AGDA2HS intLog2 #-}
 
 fixedScale : Integer
 fixedScale = 68719476736
@@ -1893,14 +1885,6 @@ withHyper (MkHyper gm actorDecay criticDecay temperature lr wd sigma) k =
 {-# COMPILE AGDA2HS Hyper #-}
 {-# COMPILE AGDA2HS withHyper #-}
 
-champHyper : Hyper
-champHyper = MkHyper (fixedRatio 199 200)
-  (fixedRatio 9 10) (fixedRatio 9 10) (fixedRatio 10 1)
-  (fixedRatio 1 1000) (fixedRatio 5 10000)
-  (fixedRatio 1 1000)
-
-{-# COMPILE AGDA2HS champHyper #-}
-
 
 {-
   ============================================================================
@@ -2303,30 +2287,12 @@ data MinGruFrame : Set where
 
 {-# COMPILE AGDA2HS MinGruFrame #-}
 
-withMinGruFrame :
-  ∀ {a : Set} -> MinGruFrame ->
-  (List Int -> List Int -> a) -> a
-withMinGruFrame (MkMinGruFrame observation noise) k =
-  k observation noise
-
-{-# COMPILE AGDA2HS withMinGruFrame #-}
-
-
 data Model : Set where
   MkModel :
     NetworkShape -> List ParamState -> List MinGruFrame ->
     Bool -> Nat -> Model
 
 {-# COMPILE AGDA2HS Model #-}
-
-withModel :
-  ∀ {a : Set} -> Model ->
-  (NetworkShape -> List ParamState -> List MinGruFrame ->
-   Bool -> Nat -> a) -> a
-withModel (MkModel shape params frames hasPending action) k =
-  k shape params frames hasPending action
-
-{-# COMPILE AGDA2HS withModel #-}
 
 modelAction : Model -> Nat
 modelAction (MkModel _ _ _ _ action) = action
@@ -2445,15 +2411,6 @@ normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex =
     (pairIndex * 32) 0
 
 {-# COMPILE AGDA2HS normalMarsagliaPolarPair #-}
-
-normalMarsagliaPolar :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Int
-normalMarsagliaPolar key0 key1 episode stepIndex site sampleIndex =
-  let pairIndex = word32Half sampleIndex
-      useSecond = word32Odd sampleIndex
-  in withPair
-       (normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex)
-       (λ first second -> if useSecond then second else first)
 
 signedSqrtNormal : Int -> Int
 signedSqrtNormal x =
@@ -4150,25 +4107,6 @@ initModel shape h seed =
 {-# COMPILE AGDA2HS initModel #-}
 
 {-# COMPILE AGDA2HS uniformInitValue #-}
-
-bartoActorCriticTraceParams :
-  Int -> Int -> List ParamState ->
-  List Int -> List Int -> List ParamState
-bartoActorCriticTraceParams _ _ [] _ _ = []
-bartoActorCriticTraceParams _ _ (_ ∷ _) [] _ = []
-bartoActorCriticTraceParams _ _ (_ ∷ _) (_ ∷ _) [] = []
-bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
-  (parameter ∷ parameters)
-  (actorGradient ∷ actorGradients)
-  (criticGradient ∷ criticGradients) =
-  withParam parameter (λ weight actorTrace criticTrace →
-    MkParam weight
-      (fixedAdd (fixedMul actorGammaLambda actorTrace) actorGradient)
-      (fixedAdd (fixedMul criticGammaLambda criticTrace) criticGradient) ∷
-    bartoActorCriticTraceParams actorGammaLambda criticGammaLambda
-      parameters actorGradients criticGradients)
-
-{-# COMPILE AGDA2HS bartoActorCriticTraceParams #-}
 
 bartoActorCriticDirection : Int -> List ParamState -> List Int
 bartoActorCriticDirection _ [] = []
