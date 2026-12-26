@@ -2473,18 +2473,14 @@ normalValuesFromRangeEven :
   Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
 normalValuesFromRangeEven
-  key0 key1 episode stepIndex site index NatRangeDone =
-  normalPairValue False
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷ []
+  key0 key1 episode stepIndex site index NatRangeDone = []
 normalValuesFromRangeEven
   key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  appendList
-    (normalPairBoth
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)))
-    (normalValuesFromRangeEven key0 key1 episode stepIndex site
-      (suc (suc index)) (remaining .force))
+  normalPairValue False
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷
+  normalValuesFromRange key0 key1 episode stepIndex site
+    (suc index) (remaining .force)
 
 normalValuesFromRange :
   Int → Int → Nat → Nat → Nat → Nat →
