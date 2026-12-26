@@ -1864,8 +1864,9 @@ philox4x32Ten key0 key1 c0 c1 c2 c3 =
   ============================================================================
   SECTION III. CENTRALIZED LEARNER HYPERPARAMETERS
 
-  Seven Q28.36 scalar settings live in one record and travel together through
-  learner transitions. Field order is shared by MkHyper and withHyper.
+  Six Q28.36 scalar settings live in one record and travel together through
+  learner transitions. Parameter-exploration scale is fixed by
+  parameterPerturbationScale, not stored as a trainable hyperparameter.
   ============================================================================
 -}
 
@@ -1873,14 +1874,14 @@ record Hyper : Set where
   no-eta-equality; pattern
   constructor MkHyper
   field
-    gamma actorLambda criticLambda tau learningRate l2Decay noiseScale : Int
+    gamma actorLambda criticLambda tau learningRate l2Decay : Int
 open Hyper public
 
 withHyper :
   ∀ {a : Set} -> Hyper ->
-  (Int -> Int -> Int -> Int -> Int -> Int -> Int -> a) -> a
-withHyper (MkHyper gm actorDecay criticDecay temperature lr wd sigma) k =
-  k gm actorDecay criticDecay temperature lr wd sigma
+  (Int -> Int -> Int -> Int -> Int -> Int -> a) -> a
+withHyper (MkHyper gm actorDecay criticDecay temperature lr wd) k =
+  k gm actorDecay criticDecay temperature lr wd
 
 {-# COMPILE AGDA2HS Hyper #-}
 {-# COMPILE AGDA2HS withHyper #-}
@@ -2014,15 +2015,26 @@ record ParamState : Set where
   constructor MkParam
   field
     pWeight pActorTrace pCriticTrace : Int
+    pPerturbable : Bool
 open ParamState public
 
 withParam :
-  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> a) -> a
-withParam (MkParam w actorTrace criticTrace) k =
-  k w actorTrace criticTrace
+  ∀ {a : Set} -> ParamState -> (Int -> Int -> Int -> Bool -> a) -> a
+withParam (MkParam w actorTrace criticTrace perturbable) k =
+  k w actorTrace criticTrace perturbable
+
+paramAtFrom : Integer -> List ParamState -> ParamState
+paramAtFrom _ [] = MkParam fixedZero fixedZero fixedZero False
+paramAtFrom index (parameter ∷ parameters) =
+  if index == 0 then parameter else paramAtFrom (index - 1) parameters
+
+paramAt : Nat -> List ParamState -> ParamState
+paramAt index parameters = paramAtFrom (toInteger index) parameters
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
+{-# COMPILE AGDA2HS paramAtFrom #-}
+{-# COMPILE AGDA2HS paramAt #-}
 
 dupParamStates : List ParamState -> (List ParamState × List ParamState)
 dupParamStates parameters = parameters , parameters
@@ -2146,6 +2158,17 @@ networkReplicateNat : Nat → Nat → List Nat
 networkReplicateNat count value =
   networkReplicateNatFrom (rangeStreamFromList (rangeList count)) value
 
+networkReplicateBoolFrom :
+  ∀ {@0 count : Nat} → NatRangeStream count → Bool → List Bool
+networkReplicateBoolFrom NatRangeDone _ = []
+networkReplicateBoolFrom (NatRangeYield remaining) value =
+  split2 dupBool value (λ headValue tailValue →
+    headValue ∷ networkReplicateBoolFrom (remaining .force) tailValue)
+
+networkReplicateBool : Nat → Bool → List Bool
+networkReplicateBool count value =
+  networkReplicateBoolFrom (rangeStreamFromList (rangeList count)) value
+
 networkReplicateIntListFrom :
   ∀ {@0 count : Nat} →
   NatRangeStream count → List Int → List (List Int)
@@ -2187,15 +2210,6 @@ networkGruLayerSlots : NetworkShape -> Nat
 networkGruLayerSlots shape =
   3 * networkHiddenDim shape * networkHiddenDim shape
 
-networkCriticNoisePrefix : NetworkShape -> Nat
-networkCriticNoisePrefix shape =
-  networkEncoderSlots shape +
-  networkHiddenDim shape * networkActionCount shape
-
-networkCriticNoiseSuffix : NetworkShape -> Nat
-networkCriticNoiseSuffix shape =
-  networkRecurrentLayers shape * networkGruLayerSlots shape
-
 networkMatrixSlots : NetworkShape -> List Nat
 networkMatrixSlots shape =
   if networkPufferMinimalShape shape
@@ -2214,7 +2228,8 @@ networkMatrixSlots shape =
   SparseInit keeps one retained connection in each logical block:
   encoder matrices, actor output rows, critic action-value rows, and each candidate,
   update-gate and highway block. Splitting the decoder mask ensures a sparse
-  actor mask cannot accidentally remove all critic-only noise parameters.
+  actor and critic output rows keep independent sparse masks; parameter
+  exploration later selects encoder, actor and recurrent blocks only.
 -}
 networkMaskSlots : NetworkShape -> List Nat
 networkMaskSlots shape =
@@ -2248,6 +2263,27 @@ networkMatrixFanIns shape =
 networkWeightCount : NetworkShape -> Nat
 networkWeightCount shape = networkSumNat (networkMatrixSlots shape)
 
+networkParameterPerturbationMask : NetworkShape -> List Bool
+networkParameterPerturbationMask shape =
+  let encoderSlots = networkEncoderSlots shape
+      actorSlots = networkHiddenDim shape * networkActionCount shape
+      criticSlots = actorSlots
+      recurrentSlots =
+        networkRecurrentLayers shape * networkGruLayerSlots shape
+  in appendList
+       (networkReplicateBool encoderSlots True)
+       (appendList
+         (networkReplicateBool actorSlots True)
+         (appendList
+           (networkReplicateBool criticSlots False)
+           (networkReplicateBool recurrentSlots True)))
+
+intersectMaskBits : List Bool -> List Bool -> List Bool
+intersectMaskBits [] _ = []
+intersectMaskBits _ [] = []
+intersectMaskBits (left ∷ lefts) (right ∷ rights) =
+  (left && right) ∷ intersectMaskBits lefts rights
+
 networkDecoderOffset : NetworkShape -> Nat
 networkDecoderOffset = networkEncoderSlots
 
@@ -2266,6 +2302,8 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkReplicate #-}
 {-# COMPILE AGDA2HS networkReplicateNatFrom #-}
 {-# COMPILE AGDA2HS networkReplicateNat #-}
+{-# COMPILE AGDA2HS networkReplicateBoolFrom #-}
+{-# COMPILE AGDA2HS networkReplicateBool #-}
 {-# COMPILE AGDA2HS networkReplicateIntListFrom #-}
 {-# COMPILE AGDA2HS networkReplicateIntList #-}
 {-# COMPILE AGDA2HS networkSumNat #-}
@@ -2273,12 +2311,12 @@ networkRecurrentOffset shape layer =
 {-# COMPILE AGDA2HS networkEncoderSlots #-}
 {-# COMPILE AGDA2HS networkDecoderSlots #-}
 {-# COMPILE AGDA2HS networkGruLayerSlots #-}
-{-# COMPILE AGDA2HS networkCriticNoisePrefix #-}
-{-# COMPILE AGDA2HS networkCriticNoiseSuffix #-}
 {-# COMPILE AGDA2HS networkMatrixSlots #-}
 {-# COMPILE AGDA2HS networkMaskSlots #-}
 {-# COMPILE AGDA2HS networkMatrixFanIns #-}
 {-# COMPILE AGDA2HS networkWeightCount #-}
+{-# COMPILE AGDA2HS networkParameterPerturbationMask #-}
+{-# COMPILE AGDA2HS intersectMaskBits #-}
 {-# COMPILE AGDA2HS networkDecoderOffset #-}
 {-# COMPILE AGDA2HS networkRecurrentOffset #-}
 
@@ -2286,6 +2324,15 @@ data MinGruFrame : Set where
   MkMinGruFrame : List Int -> List Int -> MinGruFrame
 
 {-# COMPILE AGDA2HS MinGruFrame #-}
+
+lastMinGruFramePerturbation : List MinGruFrame -> List Int
+lastMinGruFramePerturbation [] = []
+lastMinGruFramePerturbation (MkMinGruFrame _ perturbation ∷ []) =
+  perturbation
+lastMinGruFramePerturbation (_ ∷ frames) =
+  lastMinGruFramePerturbation frames
+
+{-# COMPILE AGDA2HS lastMinGruFramePerturbation #-}
 
 data Model : Set where
   MkModel :
@@ -2412,119 +2459,103 @@ normalMarsagliaPolarPair key0 key1 episode stepIndex site pairIndex =
 
 {-# COMPILE AGDA2HS normalMarsagliaPolarPair #-}
 
-signedSqrtNormal : Int -> Int
-signedSqrtNormal x =
-  if x < fixedZero
-  then fixedSub fixedZero (fixedSqrt (absAff x))
-  else fixedSqrt (absAff x)
+{-
+  One independent standard-normal variate per parameter is produced by the
+  Marsaglia polar sampler. Adjacent coordinates share the two outputs of one
+  accepted pair; they are otherwise independently addressed by Philox.
+-}
+normalPairValue : Bool -> (Int × Int) -> Int
+normalPairValue useSecond (first , second) =
+  if useSecond then second else first
 
-{-# COMPILE AGDA2HS signedSqrtNormal #-}
+{-# COMPILE AGDA2HS normalPairValue #-}
 
-factorizedNoisePairValue : Bool -> (Int × Int) -> Int
-factorizedNoisePairValue useSecond (first , second) =
-  signedSqrtNormal (if useSecond then second else first)
-
-{-# COMPILE AGDA2HS factorizedNoisePairValue #-}
-
-factorizedNoisePairBoth : (Int × Int) -> List Int
-factorizedNoisePairBoth (first , second) =
-  signedSqrtNormal first ∷ signedSqrtNormal second ∷ []
-
-factorizedNoiseFactorsFromRangeEven :
+normalValuesFromRange :
   Int → Int → Nat → Nat → Nat → Nat →
   ∀ {@0 count : Nat} → NatRangeStream count → List Int
-factorizedNoiseFactorsFromRangeEven
-  key0 key1 episode stepIndex site index NatRangeDone =
-  factorizedNoisePairValue False
-    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-      (word32Half index)) ∷ []
-factorizedNoiseFactorsFromRangeEven
-  key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  appendList
-    (factorizedNoisePairBoth
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)))
-    (factorizedNoiseFactorsFromRangeEven key0 key1 episode stepIndex site
-      (suc (suc index)) (remaining .force))
-
-factorizedNoiseFactorsFromRange :
-  Int → Int → Nat → Nat → Nat → Nat →
-  ∀ {@0 count : Nat} → NatRangeStream count → List Int
-factorizedNoiseFactorsFromRange
+normalValuesFromRange
   key0 key1 episode stepIndex site index NatRangeDone = []
-factorizedNoiseFactorsFromRange
+normalValuesFromRange
   key0 key1 episode stepIndex site index (NatRangeYield remaining) =
-  if word32Odd index
-  then
-    factorizedNoisePairValue True
-      (normalMarsagliaPolarPair key0 key1 episode stepIndex site
-        (word32Half index)) ∷
-    factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site
-      (suc index) (remaining .force)
-  else
-    factorizedNoiseFactorsFromRangeEven key0 key1 episode stepIndex site
-      index (remaining .force)
+  normalPairValue (word32Odd index)
+    (normalMarsagliaPolarPair key0 key1 episode stepIndex site
+      (word32Half index)) ∷
+  normalValuesFromRange key0 key1 episode stepIndex site
+    (suc index) (remaining .force)
 
-factorizedNoiseFactorsFrom :
+normalValues :
   Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
-factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count =
-  factorizedNoiseFactorsFromRange key0 key1 episode stepIndex site index
+normalValues key0 key1 episode stepIndex site index count =
+  normalValuesFromRange key0 key1 episode stepIndex site index
     (rangeStreamFromList (rangeList count))
 
+parameterPerturbationScale : Int
+parameterPerturbationScale = fixedRatio 1 500
 
-factorizedNoiseFactors :
-  Int → Int → Nat → Nat → Nat → Nat → Nat → List Int
-factorizedNoiseFactors key0 key1 episode stepIndex site index count =
-  factorizedNoiseFactorsFrom key0 key1 episode stepIndex site index count
+parameterPerturbationValue : Bool -> Int -> Int
+parameterPerturbationValue negative epsilon =
+  let scaled = fixedMul parameterPerturbationScale epsilon
+  in if negative then fixedSub fixedZero scaled else scaled
 
-factorizedNoiseRow : Int -> List Int -> List Int
-factorizedNoiseRow _ [] = []
-factorizedNoiseRow outputFactor (inputFactor ∷ inputs) =
-  fixedSub fixedZero (fixedMul inputFactor outputFactor) ∷
-  factorizedNoiseRow outputFactor inputs
+parameterPerturbationValues : Bool -> List Int -> List Int
+parameterPerturbationValues _ [] = []
+parameterPerturbationValues negative (epsilon ∷ epsilons) =
+  parameterPerturbationValue negative epsilon ∷
+  parameterPerturbationValues negative epsilons
 
-factorizedNoiseRows : List Int -> List Int -> List Int
-factorizedNoiseRows [] _ = []
-factorizedNoiseRows (outputFactor ∷ outputs) inputs =
-  appendList (factorizedNoiseRow outputFactor inputs)
-    (factorizedNoiseRows outputs inputs)
-
-factorizedMatrixNoise :
-  Int -> Int -> Nat -> Nat -> Nat -> Nat -> Nat -> List Int
-factorizedMatrixNoise key0 key1 episode stepIndex site inputDim outputDim =
-  let inputFactors =
-        factorizedNoiseFactors key0 key1 episode stepIndex site zero inputDim
-      outputFactors =
-        factorizedNoiseFactors key0 key1 episode stepIndex site
-          inputDim outputDim
-  in factorizedNoiseRows outputFactors inputFactors
+parameterNoiseSegment :
+  Int -> Int -> Nat -> Nat -> Bool -> Nat -> Nat -> List Int
+parameterNoiseSegment key0 key1 episodePair site negative start count =
+  parameterPerturbationValues negative
+    (normalValues key0 key1 episodePair zero site start count)
 
 {-
-  Critic-only NoisyNet vector. The encoder, shared recurrent trunk and actor
-  rows receive zero perturbation. The A critic action-value rows receive
-  factorized H-by-A noise. Prefix/suffix lengths align this
-  vector with the flattened encoder, decoder and recurrent parameter blocks.
+  The decoder is [A actor rows, A critic rows]. Perturb encoder, actor and
+  recurrent parameters. Keep the complete critic slice exactly zero; for
+  A=14 this includes the first critic head W_dec[14]. The episode counter is
+  paired as (2k, 2k+1): both share epsilon_k and receive opposite signs.
 -}
-modelNoiseVector :
-  Int -> Int -> Nat -> Nat -> Nat -> NetworkShape -> List Int
-modelNoiseVector key0 key1 episode stepIndex site shape =
-  appendList
-    (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
-    (appendList
-      (factorizedMatrixNoise key0 key1 episode stepIndex (site + 2)
-        (networkHiddenDim shape) (networkActionCount shape))
-      (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
+modelPerturbationVector :
+  Int -> Int -> Nat -> Nat -> NetworkShape -> List Int
+modelPerturbationVector key0 key1 episode site shape =
+  let episodePair = word32Half episode
+      negative = word32Odd episode
+      encoderSlots = networkEncoderSlots shape
+      actorSlots = networkHiddenDim shape * networkActionCount shape
+      criticSlots = actorSlots
+      recurrentOffset = encoderSlots + networkDecoderSlots shape
+      recurrentSlots =
+        networkRecurrentLayers shape * networkGruLayerSlots shape
+  in appendList
+       (parameterNoiseSegment key0 key1 episodePair site negative
+         zero encoderSlots)
+       (appendList
+         (parameterNoiseSegment key0 key1 episodePair site negative
+           encoderSlots actorSlots)
+         (appendList
+           (networkReplicate criticSlots fixedZero)
+           (parameterNoiseSegment key0 key1 episodePair site negative
+             recurrentOffset recurrentSlots)))
 
-{-# COMPILE AGDA2HS modelNoiseVector #-}
+{-# COMPILE AGDA2HS parameterPerturbationScale #-}
+{-# COMPILE AGDA2HS parameterPerturbationValue #-}
+{-# COMPILE AGDA2HS parameterPerturbationValues #-}
+{-# COMPILE AGDA2HS parameterNoiseSegment #-}
+{-# COMPILE AGDA2HS modelPerturbationVector #-}
 
-{-# COMPILE AGDA2HS factorizedNoisePairBoth #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsFromRange #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsFromRangeEven #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactorsFrom #-}
-{-# COMPILE AGDA2HS factorizedNoiseFactors #-}
-{-# COMPILE AGDA2HS factorizedNoiseRow #-}
-{-# COMPILE AGDA2HS factorizedNoiseRows #-}
-{-# COMPILE AGDA2HS factorizedMatrixNoise #-}
+episodePerturbationForHistory :
+  Int -> Int -> Nat -> Nat -> NetworkShape -> List MinGruFrame -> List Int
+episodePerturbationForHistory key0 key1 episode site shape [] =
+  modelPerturbationVector key0 key1 episode site shape
+episodePerturbationForHistory _ _ _ _ _ history =
+  lastMinGruFramePerturbation history
+
+{-# COMPILE AGDA2HS episodePerturbationForHistory #-}
+
+
+
+{-# COMPILE AGDA2HS normalValuesFromRange #-}
+{-# COMPILE AGDA2HS normalValues #-}
 
 
 
@@ -2540,13 +2571,13 @@ sgdDecoupledWeightDecayStream _ _ [] _ = []
 sgdDecoupledWeightDecayStream _ _ (_ ∷ _) [] = []
 sgdDecoupledWeightDecayStream learningRate l2Decay
   (p ∷ ps) (gradient ∷ gradients) =
-  withParam p (λ weight actorTrace criticTrace →
+  withParam p (λ weight actorTrace criticTrace perturbable →
     let weightNext =
           fixedL2WeightAscentWithStep
             (fixedL2RetentionNumerator learningRate l2Decay)
             (fixedL2StepNumerator learningRate)
             gradient weight
-    in MkParam weightNext actorTrace criticTrace ∷
+    in MkParam weightNext actorTrace criticTrace perturbable ∷
        sgdDecoupledWeightDecayStream learningRate l2Decay ps gradients)
 
 {-# COMPILE AGDA2HS sgdDecoupledWeightDecayStream #-}
@@ -2554,8 +2585,8 @@ sgdDecoupledWeightDecayStream learningRate l2Decay
 {-
   Puffer-style reverse scan. The forward pass stores each layer's input,
   previous carry and three affine projections. The backward pass traverses
-  frames and layers in reverse, accumulating parameter and noise-scale
-  cotangents directly. No expression syntax or dynamically built worklist.
+  frames and layers in reverse, accumulating base-parameter cotangents
+  directly. No expression syntax or dynamically built worklist.
 -}
 
 data PufferEntityCache : Set where
@@ -2584,11 +2615,9 @@ data MinGruFrameCache : Set where
 
 paramWeights : List ParamState -> List Int
 paramWeights [] = []
-paramWeights (mu ∷ sigma ∷ rest) =
-  withParam mu (λ wMu _ _ ->
-    withParam sigma (λ wSigma _ _ ->
-      wMu ∷ wSigma ∷ paramWeights rest))
-paramWeights _ = []
+paramWeights (parameter ∷ parameters) =
+  withParam parameter (λ weight _ _ _ ->
+    weight ∷ paramWeights parameters)
 
 {-# COMPILE AGDA2HS paramWeights #-}
 
@@ -2598,12 +2627,12 @@ modelSelectedWeights (MkModel _ params _ _ _) = paramWeights params
 {-# COMPILE AGDA2HS modelSelectedWeights #-}
 
 linearWeight : List ParamState -> List Int -> Nat -> Int
-linearWeight params noise index =
-  let values = paramWeights params
-      mean = listAtFixed (2 * index) fixedZero values
-      sigma = listAtFixed (suc (2 * index)) fixedZero values
-      epsilon = listAtFixed index fixedZero noise
-  in fixedAdd mean (fixedMul sigma epsilon)
+linearWeight params perturbation index =
+  withParam (paramAt index params) (λ weight _ _ perturbable ->
+    fixedAdd weight
+      (if perturbable
+       then listAtFixed index fixedZero perturbation
+       else fixedZero))
 
 {-# COMPILE AGDA2HS linearWeight #-}
 
@@ -2716,16 +2745,11 @@ linearBackwardInputs params noise offset inputWidth outputRow inputIndex
   let weightIndex = offset + outputRow * inputWidth + inputIndex
       weight = linearWeight params noise weightIndex
       weightGradient = fixedMul outputGradient value
-      meanIndex = 2 * weightIndex
-      sigmaIndex = suc meanIndex
       inputContribution = fixedMul outputGradient weight
-      sigmaContribution =
-        fixedMul weightGradient (listAtFixed weightIndex fixedZero noise)
       nextInputGradient =
         addAtFixed inputIndex inputContribution inputGradient
       nextParameterGradient =
-        addAtFixed sigmaIndex sigmaContribution
-          (addAtFixed meanIndex weightGradient parameterGradient)
+        addAtFixed weightIndex weightGradient parameterGradient
   in linearBackwardInputs params noise offset inputWidth outputRow
        (suc inputIndex) values outputGradient
        nextInputGradient nextParameterGradient
@@ -3714,12 +3738,11 @@ policyLogGradient temperature selected criticActionCount probabilities =
 
 {-# COMPILE AGDA2HS policyLogGradient #-}
 
-initialParamStates : List Int -> List Int -> List ParamState
+initialParamStates : List Bool -> List Int -> List ParamState
 initialParamStates [] [] = []
-initialParamStates (mean ∷ means) (sigma ∷ sigmas) =
-  MkParam mean fixedZero fixedZero ∷
-  MkParam sigma fixedZero fixedZero ∷
-  initialParamStates means sigmas
+initialParamStates (perturbable ∷ perturbables) (weight ∷ weights) =
+  MkParam weight fixedZero fixedZero perturbable ∷
+  initialParamStates perturbables weights
 initialParamStates _ _ = []
 
 
@@ -3947,9 +3970,6 @@ sparseNetworkWeightBits = sparseNetworkMaskBits
 sparseNetworkParameterBits : SparseNetworkMask -> List Bool
 sparseNetworkParameterBits = sparseNetworkMaskBits
 
-sparseNetworkSigmaParameterBits : SparseNetworkMask -> List Bool
-sparseNetworkSigmaParameterBits = sparseNetworkMaskBits
-
 {-# COMPILE AGDA2HS networkMaskBudgetsFrom #-}
 {-# COMPILE AGDA2HS networkMaskBudgets #-}
 {-# COMPILE AGDA2HS networkBudgetRetainedCount #-}
@@ -3964,7 +3984,6 @@ sparseNetworkSigmaParameterBits = sparseNetworkMaskBits
 {-# COMPILE AGDA2HS sparseNetworkRetainedCount #-}
 {-# COMPILE AGDA2HS sparseNetworkWeightBits #-}
 {-# COMPILE AGDA2HS sparseNetworkParameterBits #-}
-{-# COMPILE AGDA2HS sparseNetworkSigmaParameterBits #-}
 
 applySparseMask : List Bool -> List Int -> List Int
 applySparseMask [] [] = []
@@ -4043,29 +4062,6 @@ networkMeanValues seed shape =
 
 {-# COMPILE AGDA2HS networkMeanValues #-}
 
-matrixSigmaValues : Int -> Nat -> Nat -> List Int
-matrixSigmaValues noiseScale fanIn slots =
-  networkReplicate slots
-    (fixedDiv noiseScale
-      (fixedSqrt (natToFixed (networkMaxNat 1 fanIn))))
-
-{-# COMPILE AGDA2HS matrixSigmaValues #-}
-
-{-
-  Only the critic action-value rows have trainable NoisyNet scale parameters.
-  The encoder, recurrent trunk, and actor-preference rows have exact zero noise.
--}
-networkSigmaValues : Int -> NetworkShape -> List Int
-networkSigmaValues noiseScale shape =
-  appendList
-    (networkReplicate (networkCriticNoisePrefix shape) fixedZero)
-    (appendList
-      (matrixSigmaValues noiseScale (networkHiddenDim shape)
-        (networkActionCount shape))
-      (networkReplicate (networkCriticNoiseSuffix shape) fixedZero))
-
-{-# COMPILE AGDA2HS networkSigmaValues #-}
-
 data SparseInitResult : Set where
   SparseInitReady : Model -> SparseInitResult
   SparseInitInvalidShape : SparseInitResult
@@ -4081,16 +4077,18 @@ finishSparseInit _ _ _ total retained SparseNetworkMaskUnavailable =
 finishSparseInit shape h seed total retained
   (SparseNetworkMaskReady mask) =
   if sparseNetworkSlots mask == total
-  then if sparseNetworkRetainedCount mask == retained
-       then withHyper h (λ _ _ _ _ _ _ noiseScale ->
-         let meanMask = sparseNetworkParameterBits mask
-             sigmaMask = sparseNetworkSigmaParameterBits mask
-             means = applySparseMask meanMask (networkMeanValues seed shape)
-             sigmas = applySparseMask sigmaMask (networkSigmaValues noiseScale shape)
-             params = initialParamStates means sigmas
-         in SparseInitReady
-              (MkModel shape params [] False 0))
-       else SparseInitMaskUnavailable total retained
+  then
+    (if sparseNetworkRetainedCount mask == retained
+     then
+       (let meanMask = sparseNetworkParameterBits mask
+            perturbableMask =
+              intersectMaskBits meanMask
+                (networkParameterPerturbationMask shape)
+            means = applySparseMask meanMask (networkMeanValues seed shape)
+            params = initialParamStates perturbableMask means
+        in SparseInitReady
+             (MkModel shape params [] False 0))
+     else SparseInitMaskUnavailable total retained)
   else SparseInitMaskUnavailable total retained
 
 {-# COMPILE AGDA2HS finishSparseInit #-}
@@ -4111,7 +4109,7 @@ initModel shape h seed =
 bartoActorCriticDirection : Int -> List ParamState -> List Int
 bartoActorCriticDirection _ [] = []
 bartoActorCriticDirection delta (parameter ∷ parameters) =
-  withParam parameter (λ _ actorTrace criticTrace →
+  withParam parameter (λ _ actorTrace criticTrace _ →
     fixedMul delta (fixedAdd actorTrace criticTrace) ∷
     bartoActorCriticDirection delta parameters)
 
@@ -4120,8 +4118,8 @@ bartoActorCriticDirection delta (parameter ∷ parameters) =
 clearActorCriticTraces : List ParamState -> List ParamState
 clearActorCriticTraces [] = []
 clearActorCriticTraces (parameter ∷ parameters) =
-  withParam parameter (λ weight _ _ →
-    MkParam weight fixedZero fixedZero ∷
+  withParam parameter (λ weight _ _ perturbable →
+    MkParam weight fixedZero fixedZero perturbable ∷
       clearActorCriticTraces parameters)
 
 {-# COMPILE AGDA2HS clearActorCriticTraces #-}
@@ -4166,7 +4164,7 @@ dutchTraceBuild _ _ (_ ∷ _) (_ ∷ _) [] =
 dutchTraceBuild actorGammaLambda criticGammaLambda
   (parameter ∷ parameters)
   (actorGrad ∷ actorGrads) (criticGrad ∷ criticGrads) =
-  withParam parameter (λ weight actorTrace criticTrace →
+  withParam parameter (λ weight actorTrace criticTrace perturbable →
     split2 dupInt actorTrace (λ actorTraceForTrace actorTraceForDot →
       split2 dupInt criticTrace (λ criticTraceForTrace criticTraceForDot →
         withPair
@@ -4179,6 +4177,7 @@ dutchTraceBuild actorGammaLambda criticGammaLambda
                      (fixedMul actorGammaLambda actorTraceForTrace) actorGrad)
                   (fixedAdd
                      (fixedMul criticGammaLambda criticTraceForTrace) criticGrad)
+                  perturbable
                 , (actorGrad , criticGrad)
                 ) ∷ packed
               , ( fixedAdd actorDotRest (fixedMul actorGrad actorTraceForDot)
@@ -4191,12 +4190,13 @@ dutchTraceApply :
 dutchTraceApply _ _ _ _ [] = []
 dutchTraceApply actorGammaLambda criticGammaLambda actorDot criticDot
   ((parameter , (actorGrad , criticGrad)) ∷ packed) =
-  withParam parameter (λ weight actorTrace criticTrace →
+  withParam parameter (λ weight actorTrace criticTrace perturbable →
     MkParam weight
       (fixedSub actorTrace
         (fixedMul actorGammaLambda (fixedMul actorDot actorGrad)))
       (fixedSub criticTrace
         (fixedMul criticGammaLambda (fixedMul criticDot criticGrad)))
+      perturbable
       ∷ dutchTraceApply actorGammaLambda criticGammaLambda
           actorDot criticDot packed)
 
@@ -4209,7 +4209,7 @@ updateBartoActorCriticTransition :
 updateBartoActorCriticTransition h reward currentSoftValue nextSoftValue
   actorGradient criticGradient parameters =
   withHyper h
-    (λ gamma actorLambda criticLambda _ learningRate l2Decay _ →
+    (λ gamma actorLambda criticLambda _ learningRate l2Decay →
       split2 dupInt gamma (λ gammaForDelta gammaForTrace →
         split2 dupInt gammaForTrace (λ gammaForActor gammaForCritic →
           let delta =
@@ -4246,13 +4246,13 @@ stepModelTerminal h
   let actionCount = networkActionCount shape
       actorScores = minGruSequenceActorScores params shape history
       actorProbabilities =
-        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ → tau)) actorScores
       criticActionValues = minGruSequenceActionValues params shape history
       currentSoftValue = tsallis2SoftValue criticActionValues
       actorGradient =
         minGruSequenceCotangents params shape history
           (policyLogGradient
-            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            (withHyper h (λ _ _ _ tau _ _ → tau))
             previousAction actionCount actorProbabilities)
       criticGradient =
         minGruSequenceCotangents params shape history
@@ -4277,13 +4277,13 @@ updatePendingActorCritic h reward shape params history previousAction nextSoftVa
   let actionCount = networkActionCount shape
       actorScores = minGruSequenceActorScores params shape history
       actorProbabilities =
-        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ _ → tau)) actorScores
+        sparsemaxPolicyAff (withHyper h (λ _ _ _ tau _ _ → tau)) actorScores
       criticActionValues = minGruSequenceActionValues params shape history
       currentSoftValue = tsallis2SoftValue criticActionValues
       actorGradient =
         minGruSequenceCotangents params shape history
           (policyLogGradient
-            (withHyper h (λ _ _ _ tau _ _ _ → tau))
+            (withHyper h (λ _ _ _ tau _ _ → tau))
             previousAction actionCount actorProbabilities)
       criticGradient =
         minGruSequenceCotangents params shape history
@@ -4301,9 +4301,9 @@ stepModelNonterminalAfterHyper :
   Bool -> Nat -> ModelStepResult
 stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
   observation reward shape params history hasPending previousAction =
-  let noiseVector =
-        modelNoiseVector key0 key1 episode zero noiseSite shape
-      frame = MkMinGruFrame observation noiseVector
+  let perturbation =
+        episodePerturbationForHistory key0 key1 episode noiseSite shape history
+      frame = MkMinGruFrame observation perturbation
       historyNow = appendList history (frame ∷ [])
       nextSoftValue =
         tsallis2SoftValue
@@ -4316,7 +4316,7 @@ stepModelNonterminalAfterHyper h key0 key1 episode stepIndex noiseSite
       scores = minGruSequenceActorScores paramsNext shape historyNow
       probabilities =
         sparsemaxPolicyAff
-          (withHyper h (λ _ _ _ tau _ _ _ → tau)) scores
+          (withHyper h (λ _ _ _ tau _ _ → tau)) scores
       uniform = uniformForPolicy key0 key1 episode stepIndex noiseSite
       sampled = samplePolicyAff uniform scores probabilities
   in withPolicyAction sampled (λ action _ _ →
