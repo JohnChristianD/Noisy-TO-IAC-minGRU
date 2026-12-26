@@ -2023,13 +2023,17 @@ withParam :
 withParam (MkParam w actorTrace criticTrace perturbable) k =
   k w actorTrace criticTrace perturbable
 
+paramAtFrom : Integer -> List ParamState -> ParamState
+paramAtFrom _ [] = MkParam fixedZero fixedZero fixedZero False
+paramAtFrom index (parameter ∷ parameters) =
+  if index == 0 then parameter else paramAtFrom (index - 1) parameters
+
 paramAt : Nat -> List ParamState -> ParamState
-paramAt _ [] = MkParam fixedZero fixedZero fixedZero False
-paramAt index (parameter ∷ parameters) =
-  if index == 0 then parameter else paramAt (index - 1) parameters
+paramAt index parameters = paramAtFrom (toInteger index) parameters
 
 {-# COMPILE AGDA2HS ParamState #-}
 {-# COMPILE AGDA2HS withParam #-}
+{-# COMPILE AGDA2HS paramAtFrom #-}
 {-# COMPILE AGDA2HS paramAt #-}
 
 dupParamStates : List ParamState -> (List ParamState × List ParamState)
