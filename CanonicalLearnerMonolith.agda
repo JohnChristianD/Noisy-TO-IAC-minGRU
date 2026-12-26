@@ -2327,15 +2327,7 @@ lastMinGruFramePerturbation (MkMinGruFrame _ perturbation ∷ []) =
 lastMinGruFramePerturbation (_ ∷ frames) =
   lastMinGruFramePerturbation frames
 
-episodePerturbationForHistory :
-  Int -> Int -> Nat -> Nat -> NetworkShape -> List MinGruFrame -> List Int
-episodePerturbationForHistory key0 key1 episode site shape [] =
-  modelPerturbationVector key0 key1 episode site shape
-episodePerturbationForHistory _ _ _ _ _ history =
-  lastMinGruFramePerturbation history
-
 {-# COMPILE AGDA2HS lastMinGruFramePerturbation #-}
-{-# COMPILE AGDA2HS episodePerturbationForHistory #-}
 
 data Model : Set where
   MkModel :
@@ -2570,6 +2562,15 @@ modelPerturbationVector key0 key1 episode site shape =
 {-# COMPILE AGDA2HS parameterPerturbationValues #-}
 {-# COMPILE AGDA2HS parameterNoiseSegment #-}
 {-# COMPILE AGDA2HS modelPerturbationVector #-}
+
+episodePerturbationForHistory :
+  Int -> Int -> Nat -> Nat -> NetworkShape -> List MinGruFrame -> List Int
+episodePerturbationForHistory key0 key1 episode site shape [] =
+  modelPerturbationVector key0 key1 episode site shape
+episodePerturbationForHistory _ _ _ _ _ history =
+  lastMinGruFramePerturbation history
+
+{-# COMPILE AGDA2HS episodePerturbationForHistory #-}
 
 {-# COMPILE AGDA2HS normalPairBoth #-}
 {-# COMPILE AGDA2HS normalValuesFromRange #-}
